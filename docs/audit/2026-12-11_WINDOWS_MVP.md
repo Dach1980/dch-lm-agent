@@ -68,3 +68,6 @@ Operator requests compact chat summaries with links to repository reports. Desig
 
 ## 2.3.0 GitHub report candidate
 Dedicated read-task and create-only report tools, configured repository/branch, explicit opt-in remote publication separate from local read-only, confirmation per request, token encrypted with Windows safeStorage and never included in model settings, fixed API host/no redirects, task/report path restrictions, commit-pinned link, local draft on publication attempt, secret pattern screening (not exhaustive). Linux typecheck/build PASS; 67/67 tests incl 13 mocked GitHub API/policy tests. Live token/DPAPI and actual publication on Windows NOT TESTED. Branch agent-reports contains TEST-13; do not use confidential data. Remaining Bash Windows regression (11), full audit UI/verification (12). No main changes.
+
+## Windows 2.3.0 preview published
+Run 48714151911 build and prerelease jobs PASS; tag v2.3.0-preview-1072cce3, source commit 1072cce332ccbbd6ab27c4473ff67c7fa34e0209. Live Windows GitHub credentials/report publication and report preview completeness pending operator acceptance. TEST-13 in agent-reports commit fd4e1533bb327d4a9712cc83296079c71b9b2937. No actual report generated yet.
