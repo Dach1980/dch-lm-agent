@@ -91,3 +91,7 @@ Operator transcript shows local read_file and list_dir instead of github_read_ta
 ### TEST-11 — повторная диагностика доступности GitHub
 
 Оператор подтвердил скриншотом: tools enabled, read-only off, GitHub enabled, repository Dach1980/dch-lm-agent, branch agent-reports, token saved. Модель перечислила github_publish_report, но исключила github_read_task. Проверка исходника preview/v2.3.0: buildTools всегда добавляет github_read_task при githubEnabled, а github_publish_report только дополнительно; файл задания на agent-reports существует. Причина на уровне фактического LM Studio request/template пока не доказана. TEST-11 BLOCKED, предложена проверка в новом чате через текстовый tool calling; не менять права токена и не обходить подтверждения. Для будущего релиза — объективная инвентаризация отправляемых инструментов и диагностирование transport/template.
+
+
+## 2.3.1 — settings and tool calling hotfix
+Operator reports collapsed system prompt and bare task path in textual mode. Prevent flex shrink, set resizable minimum height, Save awaits persistence. Chat request includes exact registered inventory and explicit GitHub textual call example; historical arguments decoded as objects. Bare paths remain non-executable. Typecheck, 69 tests and Linux build PASS; Windows and real LM Studio acceptance pending.

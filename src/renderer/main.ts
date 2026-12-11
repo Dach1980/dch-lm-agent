@@ -320,7 +320,13 @@ async function init() {
 
   const dlg = $('settings') as HTMLDialogElement
   $('openSettings').onclick = () => dlg.showModal()
-  $('closeSettings').onclick = () => dlg.close()
+  $('closeSettings').onclick = async () => {
+    const btn = $('closeSettings') as HTMLButtonElement
+    btn.disabled = true
+    try { await saveSettings(); dlg.close() }
+    catch { setStatus(false, 'Не удалось сохранить настройки'); $('status').scrollIntoView({block:'nearest'}) }
+    finally { btn.disabled = false }
+  }
   $('input').addEventListener('input', () => { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px' })
   $('newChat').onclick = () => { if (busy) return; chat = newChat(); atts = []; drawChips(); renderChat(); drawList() }
   inp('search').oninput = drawList

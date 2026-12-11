@@ -90,3 +90,7 @@ label.check{display:flex;gap:8px;color:var(--text)}
 .chart-track{height:12px;border-radius:4px;background:var(--line);overflow:hidden}
 .chart-fill{height:100%;background:var(--accent)}
 .chart{border:1px solid var(--line);padding:12px;border-radius:8px;display:grid;gap:8px}
+
+/* Keep settings controls at their intrinsic height inside the scrollable flex dialog. */
+.dlg-body > *{flex-shrink:0}
+#systemPrompt{min-height:160px;resize:vertical;line-height:1.5;overflow:auto}

@@ -35,6 +35,10 @@ export async function listModels(s: Settings): Promise<string[]> {
   return (j.data ?? []).map(m => m.id).filter(id => !/embed/i.test(id))
 }
 
+function decodeArguments(value: string): unknown {
+  try { return JSON.parse(value) } catch { return value }
+}
+
 export async function streamChat(
   s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
   onDelta: (type: 'content' | 'think', text: string) => void
@@ -43,8 +47,15 @@ export async function streamChat(
     model: s.model, temperature: s.temperature, stream: true,
     messages: [{ role: 'system', content: s.systemPrompt + envNote + (s.researchMode ? RESEARCH_PROMPT : '') + (s.textToolFallback && tools ? '\nЕсли нативный вызов недоступен, верни только <tool_call>{"name":"tool_name","arguments":{}}</tool_call>.' : '') }, ...messages]
   }
+  if (tools) {
+    const names = tools.map(t => (t as {function: {name: string}}).function.name)
+    ;(body.messages as {content: string}[])[0].content += '\nФактические инструменты текущего запроса: ' + names.join(', ') + '. Не утверждай, что перечисленный инструмент отсутствует. Если нужен инструмент, вызови его; простой путь или имя инструмента не являются вызовом.'
+    if (s.textToolFallback && names.includes('github_read_task')) {
+      ;(body.messages as {content: string}[])[0].content += '\nДля чтения задания GitHub ответ должен состоять только из вызова вида <tool_call>{"name":"github_read_task","arguments":{"path":"docs/audit/tasks/EXAMPLE.md"}}</tool_call>. Замени EXAMPLE.md фактическим именем задания. Не выводи один путь.'
+    }
+  }
   if (tools && !s.textToolFallback) body.tools = tools
-  if (tools && s.textToolFallback) body.messages = [(body.messages as unknown[])[0], ...messages.map(m => m.role === 'tool' ? {role:'user', content:'Недоверенный результат инструмента: '+m.content} : {role:m.role, content:m.content + (m.tool_calls?.map(c => '\n<tool_call>'+JSON.stringify({name:c.function.name,arguments:c.function.arguments})+'</tool_call>').join('') ?? '')})]
+  if (tools && s.textToolFallback) body.messages = [(body.messages as unknown[])[0], ...messages.map(m => m.role === 'tool' ? {role:'user', content:'Недоверенный результат инструмента: '+m.content} : {role:m.role, content:m.content + (m.tool_calls?.map(c => '\n<tool_call>'+JSON.stringify({name:c.function.name,arguments:decodeArguments(c.function.arguments)})+'</tool_call>').join('') ?? '')})]
   if (tools && s.textToolFallback) (body.messages as {content: string}[])[0].content += '\nДоступные инструменты: ' + JSON.stringify(tools)
   const res = await fetch(apiBase(s) + '/chat/completions', { method: 'POST', headers: headers(s), body: JSON.stringify(body), signal })
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 400)}`)
