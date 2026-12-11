@@ -26,3 +26,6 @@ Operator supplied agent response with run_bash call `printf 'DCH_AGENT_WSL_OK\\n
 
 ## Acceptance test 03 — Windows PowerShell
 Operator-provided agent transcript: run_powershell, marker DCH_AGENT_POWERSHELL_OK, Windows PowerShell 5.1.19041.6456, workspace matching WSL path, exit code 0. PASS for reported read-only execution, version detection and workspace consistency. Approval dialog, denial, cancellation, filesystem write/read and graphical rendering remain pending. Personal path excluded. Next: explicit denial test (unique marker; no retry), then isolated file operations, charts, history and Bionic diagnostics.
+
+## Acceptance test 04 — deliberate denial
+Operator supplied transcript: run_bash requested `echo DCH_AGENT_DENIAL_TEST`; tool returned 'Отклонено пользователем'. No retries or alternative calls visible in transcript. PASS for the tested denial flow, not general security isolation. Model labeled denied execution FAIL; improve Research Mode semantics: operation DENIED, test PASS. No direct process tracing performed. Next: cancellation with a harmless bounded sleep; then isolated file operations, charts, history. 
