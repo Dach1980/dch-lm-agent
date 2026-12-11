@@ -9,6 +9,8 @@ import { runShell } from './shells'
 import { isReadOnlyTool } from './tool-policy'
 import { githubToken } from './github-secret'
 import { target, taskPath, reportPath, reportText, readTask, publishReport } from './github'
+import { discoverMcp, localMcpUrl } from './mcp-discovery'
+import { profileData } from './analytics'
 import { loadSettings } from './settings'
 
 const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]) => ({
@@ -18,6 +20,7 @@ const cmdArg = { command: { type: 'string' } }
 
 export function buildTools(info: ShellInfo, readOnly = true, s?: Settings) {
   const t = [
+    fn('analyze_data', 'Детерминированный анализ CSV/JSON/JSONL в рабочей папке (до 2 МБ), статистика и SHA256; без записи', {path:{type:'string'},format:{type:'string',enum:['csv','json','jsonl']},delimiter:{type:'string',enum:[',',';','\t']}}, ['path','format']),
     fn('list_dir', 'Показать файлы в папке внутри рабочей директории', { path: { type: 'string', description: '"." — корень' } }, ['path']),
     fn('read_file', 'Прочитать текстовый файл из рабочей директории', { path: { type: 'string' } }, ['path']),
     fn('write_file', 'Создать или перезаписать текстовый файл в рабочей директории', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content'])
@@ -26,7 +29,8 @@ export function buildTools(info: ShellInfo, readOnly = true, s?: Settings) {
     t.push(fn('github_read_task','Прочитать Markdown-задание из выбранного GitHub репозитория', {path:{type:'string'}}, ['path']))
     if (s.githubPublish) t.push(fn('github_publish_report','Опубликовать новый Markdown-отчёт после явного подтверждения пользователя; возвращает ссылку', {task_id:{type:'string'},content:{type:'string'}}, ['task_id','content']))
   }
-  if (readOnly) return t.filter(x => isReadOnlyTool(x.function.name) || x.function.name === 'github_read_task' || x.function.name === 'github_publish_report')
+  if (s?.mcpUrl) t.push(fn('mcp_discover','Получить список MCP-инструментов и схем с настроенного локального endpoint; требует подтверждения, не вызывает инструменты',{},[]))
+  if (readOnly) return t.filter(x => isReadOnlyTool(x.function.name) || x.function.name === 'mcp_discover' || x.function.name === 'github_read_task' || x.function.name === 'github_publish_report')
   if (info.platform === 'win32') {
     if (info.powershell) t.push(fn('run_powershell', 'Выполнить команду PowerShell в рабочей папке (требует подтверждения)', cmdArg, ['command']))
     if (info.distros.length) t.push(fn('run_bash', 'Выполнить команду bash в Ubuntu (WSL) в рабочей папке (требует подтверждения)', cmdArg, ['command']))
@@ -82,8 +86,18 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
       try { return 'Отчёт опубликован: '+await publishReport(s,token,p,content,ctl.signal) }
       catch { return 'Публикация не подтверждена. Черновик сохранён локально: '+path.basename(p)+'; проверьте GitHub перед повтором.' }
     }
+    if (name === 'mcp_discover') {
+      if (!s.mcpUrl || Object.keys(a).length) return 'Заблокировано: MCP не настроен или аргументы не пусты'
+      const url=localMcpUrl(s.mcpUrl)
+      if (!(await approve(win,'Получить список MCP-инструментов',url.href))) return 'Отклонено пользователем'
+      if (ctl.signal.aborted) return 'Остановлено'
+      const current=loadSettings()
+      if(!current.toolsEnabled||current.mcpUrl!==s.mcpUrl) return 'Заблокировано: настройки изменились'
+      return await discoverMcp(s.mcpUrl,ctl.signal)
+    }
     if (s.readOnly && !isReadOnlyTool(name)) return "Заблокировано политикой только чтение"
     if (!buildTools(info, s.readOnly, s).some(t => t.function.name === name)) return 'Инструмент недоступен'
+    if (name === 'analyze_data') return JSON.stringify(profileData(s.workDir,a))
     if (!s.readOnly) fs.mkdirSync(s.workDir, { recursive: true })
     if (name === 'list_dir') {
       const items = fs.readdirSync(safePath(s.workDir, a.path), { withFileTypes: true })

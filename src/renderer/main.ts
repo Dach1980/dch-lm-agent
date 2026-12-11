@@ -38,7 +38,7 @@ async function saveSettings() {
     baseUrl: inp('baseUrl').value, apiKey: inp('apiKey').value, workDir: inp('workDir').value,
     temperature: Number.isFinite(inp('temperature').valueAsNumber) ? inp('temperature').valueAsNumber : 0.7,
     systemPrompt: ($('systemPrompt') as HTMLTextAreaElement).value,
-    toolsEnabled: inp('toolsEnabled').checked, readOnly: inp('readOnly').checked, githubEnabled: inp('githubEnabled').checked, githubPublish: inp('githubPublish').checked, githubRepo: inp('githubRepo').value.trim(), githubBranch: inp('githubBranch').value.trim(), autoApproveWrites: inp('autoApproveWrites').checked,
+    mcpUrl: inp('mcpUrl').value.trim(), toolsEnabled: inp('toolsEnabled').checked, readOnly: inp('readOnly').checked, githubEnabled: inp('githubEnabled').checked, githubPublish: inp('githubPublish').checked, githubRepo: inp('githubRepo').value.trim(), githubBranch: inp('githubBranch').value.trim(), autoApproveWrites: inp('autoApproveWrites').checked,
     theme: ($('theme') as HTMLSelectElement).value,
     wslDistro: $('wslDistro').childElementCount ? ($('wslDistro') as HTMLSelectElement).value : S.wslDistro,
     model: ($('model') as HTMLSelectElement).value || S.model
@@ -307,6 +307,7 @@ async function init() {
   inp('toolsEnabled').checked = S.toolsEnabled
   inp('readOnly').checked = S.readOnly
   inp('githubEnabled').checked = S.githubEnabled
+  inp('mcpUrl').value = S.mcpUrl
   inp('githubPublish').checked = S.githubPublish
   inp('githubRepo').value = S.githubRepo
   inp('githubBranch').value = S.githubBranch
@@ -328,7 +329,7 @@ async function init() {
     $('shellInfo').textContent = `PowerShell: ${info.powershell ?? 'не найден'}. WSL: ${info.distros.join(', ') || 'не найден'}.`
   })
   inp('autoApproveWrites').checked = S.autoApproveWrites
-  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'readOnly', 'githubEnabled', 'githubPublish', 'githubRepo', 'githubBranch', 'autoApproveWrites', 'researchMode', 'textToolFallback', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
+  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'readOnly', 'mcpUrl', 'githubEnabled', 'githubPublish', 'githubRepo', 'githubBranch', 'autoApproveWrites', 'researchMode', 'textToolFallback', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
 
   const dlg = $('settings') as HTMLDialogElement
   $('openSettings').onclick = () => dlg.showModal()
