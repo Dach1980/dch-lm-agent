@@ -35,3 +35,6 @@ Operator transcript shows run_bash `echo DCH_STOP_TEST_STARTED; sleep 30; echo D
 
 ## Acceptance test 06 — multi-step file tools
 Operator-supplied transcript reports list_dir returned empty workspace, write_file created dch_agent_test_06.txt with DCH_AGENT_FILE_OK after requesting approval, read_file returned exact marker. PASS for reported list/write/read and round-trip; no shell calls or overwrites visible. Test file retained. Personal path redacted. Not an independent filesystem inspection or proof of general path isolation. Next: render dch-chart using supplied synthetic data, then history persistence after restart.
+
+## Acceptance test 07 — chart generation
+Operator supplied copied answer with demo values PyMuPDF 95, Xberg 87, Tesseract 78, correctly normalized to 100%, 91.6%, 82.1%. Model reports dch-chart JSON block generated and no tools used. PASS for values, table and normalization; actual graphical bars not independently observed, rendering remains PARTIAL pending screenshot. Next: confirm chart visually, then reopen existing chat after restart and check history. No source modifications.
