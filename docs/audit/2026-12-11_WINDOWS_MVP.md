@@ -112,3 +112,6 @@ Windows CI run 48724011975: build and immutable prerelease publication PASS; act
 Operator reports same bare JSON after v2.3.2 publication. Root cause not proven: previous instance may remain running (single-instance lock), or LM Studio response channel/format differs. Add version to window title and explicit user /task command (GitHub ТЗ button prefills it), invoking existing policy-checked and confirmed github_read_task before model generation, retaining tool result in chat. No automatic execution from reasoning text. 78 tests, typecheck and build PASS; real Windows acceptance pending.
 
 Windows preview run 48725414508: success. Direct task feature remains pending real operator acceptance. Prerelease tag uses legacy version label v2.3.0-preview-59db131c; binaries 2.3.3.
+
+### 2.3.3 — actual operator acceptance
+Direct /task retrieval PASS: github_read_task returned TEST-11 from GitHub and model reasoned over its content. However text compatibility mode again returned bare `.` instead of list_dir call; Bash not executed, TEST-11 not completed. Recommend switching to native tool calling in fresh chat, which previously passed WSL/PowerShell/file and TEST-13 publication. No further release before distinguishing model/transport behavior.
