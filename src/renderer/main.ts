@@ -33,7 +33,7 @@ function setStatus(ok: boolean, text: string) { const s = $('status'); s.textCon
 
 async function saveSettings() {
   S = {
-    ...S,
+    ...S, researchMode: inp('researchMode').checked, textToolFallback: inp('textToolFallback').checked,
     baseUrl: inp('baseUrl').value, apiKey: inp('apiKey').value, workDir: inp('workDir').value,
     temperature: Number.isFinite(inp('temperature').valueAsNumber) ? inp('temperature').valueAsNumber : 0.7,
     systemPrompt: ($('systemPrompt') as HTMLTextAreaElement).value,
@@ -43,6 +43,7 @@ async function saveSettings() {
     model: ($('model') as HTMLSelectElement).value || S.model
   }
   applyTheme()
+  updateWorkspace()
   await api.setSettings(S)
 }
 
@@ -279,8 +280,15 @@ async function send() {
 }
 
 /* ---------- инициализация ---------- */
+function updateWorkspace() {
+  $('workspacePath').textContent = S.workDir
+  $('modeStatus').textContent = S.researchMode ? 'Research Mode' : 'Обычный чат'
+}
 async function init() {
   S = await api.getSettings()
+  inp('researchMode').checked = S.researchMode
+  inp('textToolFallback').checked = S.textToolFallback
+  updateWorkspace()
   for (const k of ['baseUrl', 'apiKey', 'workDir'] as const) inp(k).value = S[k]
   inp('temperature').value = String(S.temperature)
   ;($('systemPrompt') as HTMLTextAreaElement).value = S.systemPrompt
@@ -299,7 +307,7 @@ async function init() {
     $('shellInfo').textContent = `PowerShell: ${info.powershell ?? 'не найден'}. WSL: ${info.distros.join(', ') || 'не найден'}.`
   })
   inp('autoApproveWrites').checked = S.autoApproveWrites
-  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'autoApproveWrites', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
+  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'autoApproveWrites', 'researchMode', 'textToolFallback', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
 
   const dlg = $('settings') as HTMLDialogElement
   $('openSettings').onclick = () => dlg.showModal()
