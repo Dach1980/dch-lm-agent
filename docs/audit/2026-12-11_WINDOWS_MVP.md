@@ -80,3 +80,6 @@ Operator reports GitHub task read, list_dir and marker read PASS. Publication ex
 
 ## TEST-13 permission diagnosis
 Operator screenshot confirms existing fine-grained PAT limited to read access to code and metadata for Dach1980/dch-lm-agent. Missing Contents write permission explains inability to create reports; exact HTTP response from original PUT remains unknown. Recommend changing only Contents to read/write, retaining single-repository scope and no user permissions. No token captured or modified by ChatGPT. Retest after operator saves changes.
+
+## TEST-13 final acceptance — PASS
+Operator reported successful github_publish_report after correcting PAT permissions. Independent GitHub fetch at commit b687707e246528357fe02dbe6d64a5dd655c663f and agent-reports both returned docs/audit/reports/TEST-13-5f2b5447-4681-40f3-b9d8-037a02537abe.md, identical blob df27551189bbcdd894260433d0516d52deb052cf. Report matches task, marker DCH_AGENT_FILE_OK, no premature publication PASS in draft. Round trip accepted; local evidence operator-reported, remote publication independently verified. Next: TEST-11 Bash regression via report workflow; TEST-12 audit remains pending. No code changes.
