@@ -104,3 +104,5 @@ Screenshots after restart confirm readable expanded system prompt, Save button, 
 
 ## 2.3.2 — bare JSON tool compatibility
 Operator Qwen4 response is an exact JSON object {name, arguments}, without tool_call tags. Parser previously rejected it. Accept isolated bare JSON in explicit text compatibility mode, with same allowlist, object arguments, size bound, exact fields; reject fenced/embedded examples and unknown tools. Existing execution confirmation unchanged. Typecheck/build and 74 tests passed, including recorded response. TEST-11 real execution pending.
+
+Windows CI run 48724011975: build and immutable prerelease publication PASS; actual binaries version 2.3.2, workflow tag v2.3.0-preview-36e2d895 (legacy label). User requests separate direct Portable and Setup links. Real TEST-11 pending.
