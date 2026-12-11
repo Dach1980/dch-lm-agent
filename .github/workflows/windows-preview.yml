@@ -27,7 +27,7 @@ jobs:
           if-no-files-found: error
   prerelease:
     needs: build
-    if: github.ref == 'refs/heads/preview/v2.2.0'
+    if: github.ref == 'refs/heads/preview/v2.3.0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -42,5 +42,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          tag="v2.2.0-preview-${SHA:0:8}"
-          gh release create "$tag" release/*.exe --target "$SHA" --prerelease --title "DCH LM Agent 2.2.0 preview" --notes "Unsigned Windows x64 engineering preview. Automated build and unit tests passed; real LM Studio, WSL and Bionic acceptance pending."
+          tag="v2.3.0-preview-${SHA:0:8}"
+          gh release create "$tag" release/*.exe --target "$SHA" --prerelease --title "DCH LM Agent 2.3.0 preview" --notes "Unsigned Windows x64 engineering preview. Automated build and unit tests passed; real LM Studio, WSL and Bionic acceptance pending."

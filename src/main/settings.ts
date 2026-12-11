@@ -6,7 +6,7 @@ import type { Settings } from '../shared/types'
 
 export const DEFAULTS: Settings = {
   baseUrl: 'http://localhost:1234/v1', apiKey: '', model: '', temperature: 0.7,
-  researchMode: true, textToolFallback: false, theme: 'system', wslDistro: '', toolsEnabled: true, readOnly: true, autoApproveWrites: false, workDir: path.join(os.homedir(), 'LMAgent'),
+  researchMode: true, textToolFallback: false, theme: 'system', wslDistro: '', toolsEnabled: true, readOnly: true, githubEnabled: false, githubPublish: false, githubRepo: "Dach1980/dch-lm-agent", githubBranch: "agent-reports", autoApproveWrites: false, workDir: path.join(os.homedir(), 'LMAgent'),
   systemPrompt: 'Ты — локальный ИИ-агент. Отвечай на языке пользователя. Для работы с файлами и командами используй инструменты; все файлы лежат в рабочей папке.'
 }
 const file = () => path.join(app.getPath('userData'), 'settings.json')

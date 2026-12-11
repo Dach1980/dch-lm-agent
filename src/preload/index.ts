@@ -5,6 +5,7 @@ const inv = <T>(ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a) as 
 const api = {
   getSettings: () => inv<Settings>('settings:get'),
   setSettings: (s: Settings) => inv<void>('settings:set', s),
+  github: { openReport:(url:string)=>inv<void>('github:open-report',url), setToken: (t:string)=>inv<void>('github:token:set',t), status:()=>inv<boolean>('github:token:status'), clear:()=>inv<void>('github:token:clear') },
   pickDir: () => inv<string | null>('dir:pick'),
   detect: () => inv<string | null>('lm:detect'),
   models: () => inv<{ ok: true; models: string[] } | { ok: false; error: string }>('lm:models'),

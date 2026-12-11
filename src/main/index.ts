@@ -9,6 +9,14 @@ import { loadSettings, saveSettings } from './settings'
 import { deleteChat, getChat, listChats, saveChat } from './store'
 import { detectShells } from './shells'
 import { buildTools, envNote, runTool } from './tools'
+import {setGithubToken,hasGithubToken,clearGithubToken} from './github-secret'
+ipcMain.handle('github:token:set', (_e, token:unknown)=>setGithubToken(token))
+ipcMain.handle('github:token:status', ()=>hasGithubToken())
+ipcMain.handle('github:token:clear', ()=>clearGithubToken())
+ipcMain.handle('github:open-report', async (_e, url:unknown)=>{
+  if(typeof url!=='string'||!/^https:\/\/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\/blob\/[a-f0-9]{40}\/docs\/audit\/reports\/[A-Za-z0-9_-]+\.md$/.test(url)) return
+  await shell.openExternal(url)
+})
 
 let win: BrowserWindow | null = null
 const aborts = new Map<string, AbortController>()
@@ -67,7 +75,7 @@ ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; wi
   aborts.set(p.id, ctrl)
   try {
     const s = loadSettings()
-    const r = await streamChat(s, p.messages, p.withTools && s.toolsEnabled ? buildTools(shellInfo, s.readOnly) : null, envNote(shellInfo, s), ctrl.signal,
+    const r = await streamChat(s, p.messages, p.withTools && s.toolsEnabled ? buildTools(shellInfo, s.readOnly, s) : null, envNote(shellInfo, s), ctrl.signal,
       (type, text) => e.sender.send('chat:delta', { id: p.id, type, text }))
     return { ok: true, ...r }
   } catch (err) {

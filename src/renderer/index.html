@@ -57,6 +57,12 @@
     <label for="workDir">Рабочая папка</label>
     <div class="row"><input id="workDir" spellcheck="false"><button id="pickDir">Выбрать</button><button id="revealDir">Открыть</button></div>
     <label class="check"><input id="readOnly" type="checkbox"> Только чтение (блокирует запись и любые команды оболочки)</label>
+    <label class="check"><input id="githubEnabled" type="checkbox"> GitHub — чтение заданий</label>
+    <label for="githubRepo">Репозиторий GitHub (owner/repo)</label><input id="githubRepo">
+    <label for="githubBranch">Ветка GitHub</label><input id="githubBranch">
+    <label for="githubToken">GitHub PAT (не отправляется модели)</label><input id="githubToken" type="password" autocomplete="off">
+    <div class="row"><button id="githubSave">Сохранить токен</button><button id="githubClear">Удалить токен</button></div><p id="githubStatus" class="hint"></p>
+    <label class="check"><input id="githubPublish" type="checkbox"> Разрешить публикацию отчётов в GitHub с подтверждением (отдельно от локального режима только чтение)</label>
     <input id="autoApproveWrites" type="checkbox" hidden disabled>
     <p class="hint">Запись файлов и команды всегда требуют подтверждения. Терминал не является песочницей.</p>
     <div id="explorerRow"><label class="check"><input id="explorerMenu" type="checkbox"> Пункт «Спросить DCH LM Agent» в меню Проводника</label><p class="hint" id="explorerNote"></p></div>

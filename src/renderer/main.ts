@@ -37,7 +37,7 @@ async function saveSettings() {
     baseUrl: inp('baseUrl').value, apiKey: inp('apiKey').value, workDir: inp('workDir').value,
     temperature: Number.isFinite(inp('temperature').valueAsNumber) ? inp('temperature').valueAsNumber : 0.7,
     systemPrompt: ($('systemPrompt') as HTMLTextAreaElement).value,
-    toolsEnabled: inp('toolsEnabled').checked, readOnly: inp('readOnly').checked, autoApproveWrites: inp('autoApproveWrites').checked,
+    toolsEnabled: inp('toolsEnabled').checked, readOnly: inp('readOnly').checked, githubEnabled: inp('githubEnabled').checked, githubPublish: inp('githubPublish').checked, githubRepo: inp('githubRepo').value.trim(), githubBranch: inp('githubBranch').value.trim(), autoApproveWrites: inp('autoApproveWrites').checked,
     theme: ($('theme') as HTMLSelectElement).value,
     wslDistro: $('wslDistro').childElementCount ? ($('wslDistro') as HTMLSelectElement).value : S.wslDistro,
     model: ($('model') as HTMLSelectElement).value || S.model
@@ -294,6 +294,14 @@ async function init() {
   ;($('systemPrompt') as HTMLTextAreaElement).value = S.systemPrompt
   inp('toolsEnabled').checked = S.toolsEnabled
   inp('readOnly').checked = S.readOnly
+  inp('githubEnabled').checked = S.githubEnabled
+  inp('githubPublish').checked = S.githubPublish
+  inp('githubRepo').value = S.githubRepo
+  inp('githubBranch').value = S.githubBranch
+  const ghStatus = async()=>{ $('githubStatus').textContent = await api.github.status() ? 'Токен сохранён' : 'Токен не настроен' }
+  await ghStatus()
+  $('githubSave').onclick=async()=>{try{await api.github.setToken(inp('githubToken').value);await ghStatus()}catch{$('githubStatus').textContent='Не удалось сохранить токен'}finally{inp('githubToken').value=''}}
+  $('githubClear').onclick=async()=>{await api.github.clear();await ghStatus()}
   ;($('theme') as HTMLSelectElement).value = S.theme
   applyTheme()
   api.shells().then(async info => {
@@ -308,7 +316,7 @@ async function init() {
     $('shellInfo').textContent = `PowerShell: ${info.powershell ?? 'не найден'}. WSL: ${info.distros.join(', ') || 'не найден'}.`
   })
   inp('autoApproveWrites').checked = S.autoApproveWrites
-  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'readOnly', 'autoApproveWrites', 'researchMode', 'textToolFallback', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
+  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'readOnly', 'githubEnabled', 'githubPublish', 'githubRepo', 'githubBranch', 'autoApproveWrites', 'researchMode', 'textToolFallback', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
 
   const dlg = $('settings') as HTMLDialogElement
   $('openSettings').onclick = () => dlg.showModal()
@@ -342,6 +350,8 @@ async function init() {
   }
   $('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } })
   $('chat').addEventListener('click', e => {
+    const link=(e.target as HTMLElement).closest('a')
+    if(link){e.preventDefault(); void api.github.openReport(link.href); return}
     const b = e.target as HTMLElement
     if (!b.classList.contains('copy')) return
     navigator.clipboard.writeText(b.parentElement!.querySelector('code')!.textContent ?? '')
