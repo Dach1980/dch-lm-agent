@@ -20,3 +20,6 @@ Operator screenshots confirm Portable launch and visible UI; LM Studio API conne
 
 ## Acceptance test 01 — Qwen4 generation and formatting
 Operator supplied generated Russian technical comparison of PyMuPDF, Tesseract and Xberg. Text generation, headings, Markdown table, Bash code block, copy-button appearance and checklist observed in supplied output. Model marked unknown Xberg characteristics NOT TESTED and reported commands not executed. Technical claims, actual copy action, streaming latency and token rate not independently verified. Next: controlled read-only Bash tool invocation with unique marker and approval, then PowerShell, file tools, chart rendering, history, and Bionic checkpoint.
+
+## Acceptance test 02 — Ubuntu WSL execution
+Operator supplied agent response with run_bash call `printf 'DCH_AGENT_WSL_OK\\n'; uname -a; pwd`, returned marker DCH_AGENT_WSL_OK, kernel 6.18.58.1-microsoft-standard-WSL2, x86_64, Windows-mounted workspace under /mnt/c, exit code 0. PASS (operator-reported): native tool call, WSL execution, workspace mapping, result interpretation. Approval dialog and denial not independently confirmed; no claim of filesystem isolation. Minor output text artifact 'xácented'. Hostname and personal path omitted. Next: PowerShell read-only call plus explicit confirmation and denial tests.
