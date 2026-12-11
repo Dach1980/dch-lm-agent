@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
-<title>LM Agent</title>
+<title>DCH LM Agent</title>
 </head>
 <body>
 <div id="app">
   <aside>
-    <div class="brand"><span class="spark">✻</span> LM Agent</div>
+    <div class="brand"><span class="spark">✻</span> DCH LM Agent</div>
     <button id="newChat" class="new">+ Новый чат</button>
     <input id="search" placeholder="Поиск по чатам">
     <nav id="chatList"></nav>
@@ -16,7 +16,7 @@
     <button id="openSettings" class="side-btn">Настройки</button>
   </aside>
   <main>
-    <div id="chat"></div>
+    <header class="workspace"><strong>Инженерная рабочая среда</strong><span id="workspacePath"></span><span id="modeStatus"></span></header><div id="chat"></div>
     <div id="composerWrap">
       <div id="composer">
         <div id="chips"></div>
@@ -43,7 +43,7 @@
     <div class="row"><button id="refresh">Обновить список моделей</button></div>
     <div id="status"></div>
 
-    <label for="systemPrompt">Системный промпт</label>
+    <label class="check"><input id="researchMode" type="checkbox"> Research Mode — техническое исследование</label><label class="check"><input id="textToolFallback" type="checkbox"> Текстовый tool calling (совместимость)</label><label for="systemPrompt">Системный промпт</label>
     <textarea id="systemPrompt" rows="4"></textarea>
     <div class="row">
       <div class="col"><label for="temperature">Температура</label><input id="temperature" type="number" min="0" max="2" step="0.1"></div>
@@ -58,7 +58,7 @@
     <div class="row"><input id="workDir" spellcheck="false"><button id="pickDir">Выбрать</button><button id="revealDir">Открыть</button></div>
     <input id="autoApproveWrites" type="checkbox" hidden disabled>
     <p class="hint">Запись файлов и команды всегда требуют подтверждения. Терминал не является песочницей.</p>
-    <div id="explorerRow"><label class="check"><input id="explorerMenu" type="checkbox"> Пункт «Спросить LM Agent» в меню Проводника</label><p class="hint" id="explorerNote"></p></div>
+    <div id="explorerRow"><label class="check"><input id="explorerMenu" type="checkbox"> Пункт «Спросить DCH LM Agent» в меню Проводника</label><p class="hint" id="explorerNote"></p></div>
     <div class="row end"><button id="closeSettings" class="primary">Готово</button></div>
   </div>
 </dialog>
