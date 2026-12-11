@@ -50,3 +50,6 @@ Operator supplied Qwen4 transcript reporting Ubuntu 24.04.4, Git 2.43.0, Python 
 
 ## 2.2.0 P0 candidate
 Bash script transported via stdin, not WSL command-line argument; UTF-8 streaming decoder and explicit output length on truncation. Default read-only mode hides and blocks shell/write tools in main process; only list/read allowed. Disable explicitly for approved terminal work; not an OS sandbox. Audit request/completion correlation, denial/block/cancellation status, duration and result length only; no raw secrets/output. Linux typecheck, 54/54 tests, production bundle PASS. Windows WSL runtime remains NOT TESTED; CI release pending. No local operator repositories touched.
+
+## Windows 2.2.0 candidate CI
+Run 48711772348 completed successfully (build and prerelease jobs). Candidate commit 8e3c440e5fe0675e6150970adedf4ebbfe4420fa, tag v2.2.0-preview-8e3c440e. Windows tests and EXE packaging passed; Linux-only actual Bash stdin test skipped on Windows. Operator WSL regression and read-only GUI acceptance remain pending. Main unchanged.
