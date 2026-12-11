@@ -83,3 +83,6 @@ Operator screenshot confirms existing fine-grained PAT limited to read access to
 
 ## TEST-13 final acceptance — PASS
 Operator reported successful github_publish_report after correcting PAT permissions. Independent GitHub fetch at commit b687707e246528357fe02dbe6d64a5dd655c663f and agent-reports both returned docs/audit/reports/TEST-13-5f2b5447-4681-40f3-b9d8-037a02537abe.md, identical blob df27551189bbcdd894260433d0516d52deb052cf. Report matches task, marker DCH_AGENT_FILE_OK, no premature publication PASS in draft. Round trip accepted; local evidence operator-reported, remote publication independently verified. Next: TEST-11 Bash regression via report workflow; TEST-12 audit remains pending. No code changes.
+
+## TEST-11 task retrieval attempt — BLOCKED
+Operator transcript shows local read_file and list_dir instead of github_read_task; model reports GitHub tools unavailable and local read-only active. Task independently verified present on agent-reports. Settings/tool availability discrepancy not diagnosed; no shell or publication performed. Next: verify GitHub enabled and explicit tool invocation in fresh chat, then approved Bash regression. No source changes.
