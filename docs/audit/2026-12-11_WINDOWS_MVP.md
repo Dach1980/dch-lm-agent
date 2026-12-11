@@ -14,3 +14,6 @@ Run #1 (466a594): all steps PASS including typecheck, tests, dist:win and artifa
 
 ## Prerelease confirmation
 Run 48695672413: Windows build PASS and prerelease job PASS. Release tag v2.1.0-preview-22da7661. https://github.com/Dach1980/dch-lm-agent/releases/tag/v2.1.0-preview-22da7661 . Windows user acceptance still pending. No main merge.
+
+## User acceptance — 2026-12-11
+Operator screenshots confirm Portable launch and visible UI; LM Studio API connection and enumeration of 7 models PASS; PowerShell and Ubuntu WSL detection PASS. Actual generation, tool execution and persistence remain NOT TESTED. Research Mode enabled. UI defect: system prompt textarea too short. Next: generation and Markdown test, then isolated command execution. Screenshots not published to avoid personal paths.
