@@ -77,3 +77,6 @@ Operator confirms Portable 2.3.0 launched and GitHub settings configured. Connec
 
 ## TEST-13 operator round trip — PARTIAL
 Operator reports GitHub task read, list_dir and marker read PASS. Publication explicitly approved, tool returned unconfirmed publication and local draft TEST-13-ab9e70b5-d1ff-4b9b-b8ed-c59b8e963229.md. Independent GitHub fetch on agent-reports returned 404 for exact report path; publication not verified. Root cause unknown because client catch suppresses HTTP status. Draft prematurely asserted publication PASS; should instead state pending until receipt. Do not retry blindly. Verify PAT Contents write permission, branch configuration, and improve sanitized diagnostics. No credential disclosed.
+
+## TEST-13 permission diagnosis
+Operator screenshot confirms existing fine-grained PAT limited to read access to code and metadata for Dach1980/dch-lm-agent. Missing Contents write permission explains inability to create reports; exact HTTP response from original PUT remains unknown. Recommend changing only Contents to read/write, retaining single-repository scope and no user permissions. No token captured or modified by ChatGPT. Retest after operator saves changes.
