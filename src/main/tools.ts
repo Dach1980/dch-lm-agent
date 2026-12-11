@@ -1,3 +1,4 @@
+import { searchCorpus, compareOcr, evaluateRetrieval, extractDocument } from './engineering'
 import { app, BrowserWindow, dialog } from 'electron'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
@@ -20,6 +21,10 @@ const cmdArg = { command: { type: 'string' } }
 
 export function buildTools(info: ShellInfo, readOnly = true, s?: Settings) {
   const t = [
+    fn('extract_document','Извлечь встроенный текст PDF (до 10 МБ), постранично; без OCR',{path:{type:'string'},startPage:{type:'integer'},pageCount:{type:'integer'}},['path']),
+    fn('search_corpus','Локальный лексический поиск по явно указанным UTF-8 файлам, с номерами строк и SHA256; не векторный RAG',{paths:{type:'array',items:{type:'string'}},query:{type:'string'},limit:{type:'integer'}},['paths','query']),
+    fn('compare_ocr','Вычислить CER/WER по эталонному и распознанному текстовым файлам',{reference:{type:'string'},candidate:{type:'string'}},['reference','candidate']),
+    fn('evaluate_retrieval','Вычислить precision@k, recall@k и reciprocal rank по идентификаторам эталона и результатов',{expected:{type:'array',items:{type:'string'}},retrieved:{type:'array',items:{type:'string'}},k:{type:'integer'}},['expected','retrieved','k']),
     fn('analyze_data', 'Детерминированный анализ CSV/JSON/JSONL в рабочей папке (до 2 МБ), статистика и SHA256; без записи', {path:{type:'string'},format:{type:'string',enum:['csv','json','jsonl']},delimiter:{type:'string',enum:[',',';','\t']}}, ['path','format']),
     fn('list_dir', 'Показать файлы в папке внутри рабочей директории', { path: { type: 'string', description: '"." — корень' } }, ['path']),
     fn('read_file', 'Прочитать текстовый файл из рабочей директории', { path: { type: 'string' } }, ['path']),
@@ -97,6 +102,10 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
     }
     if (s.readOnly && !isReadOnlyTool(name)) return "Заблокировано политикой только чтение"
     if (!buildTools(info, s.readOnly, s).some(t => t.function.name === name)) return 'Инструмент недоступен'
+    if (name === 'extract_document') return 'Недоверенные данные: '+JSON.stringify(await extractDocument(s.workDir,a))
+    if (name === 'search_corpus') return 'Недоверенные данные: '+JSON.stringify(searchCorpus(s.workDir,a))
+    if (name === 'compare_ocr') return JSON.stringify(compareOcr(s.workDir,a))
+    if (name === 'evaluate_retrieval') return JSON.stringify(evaluateRetrieval(a))
     if (name === 'analyze_data') return JSON.stringify(profileData(s.workDir,a))
     if (!s.readOnly) fs.mkdirSync(s.workDir, { recursive: true })
     if (name === 'list_dir') {
