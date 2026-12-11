@@ -37,7 +37,7 @@ async function saveSettings() {
     baseUrl: inp('baseUrl').value, apiKey: inp('apiKey').value, workDir: inp('workDir').value,
     temperature: Number.isFinite(inp('temperature').valueAsNumber) ? inp('temperature').valueAsNumber : 0.7,
     systemPrompt: ($('systemPrompt') as HTMLTextAreaElement).value,
-    toolsEnabled: inp('toolsEnabled').checked, autoApproveWrites: inp('autoApproveWrites').checked,
+    toolsEnabled: inp('toolsEnabled').checked, readOnly: inp('readOnly').checked, autoApproveWrites: inp('autoApproveWrites').checked,
     theme: ($('theme') as HTMLSelectElement).value,
     wslDistro: $('wslDistro').childElementCount ? ($('wslDistro') as HTMLSelectElement).value : S.wslDistro,
     model: ($('model') as HTMLSelectElement).value || S.model
@@ -293,6 +293,7 @@ async function init() {
   inp('temperature').value = String(S.temperature)
   ;($('systemPrompt') as HTMLTextAreaElement).value = S.systemPrompt
   inp('toolsEnabled').checked = S.toolsEnabled
+  inp('readOnly').checked = S.readOnly
   ;($('theme') as HTMLSelectElement).value = S.theme
   applyTheme()
   api.shells().then(async info => {
@@ -307,7 +308,7 @@ async function init() {
     $('shellInfo').textContent = `PowerShell: ${info.powershell ?? 'не найден'}. WSL: ${info.distros.join(', ') || 'не найден'}.`
   })
   inp('autoApproveWrites').checked = S.autoApproveWrites
-  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'autoApproveWrites', 'researchMode', 'textToolFallback', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
+  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'readOnly', 'autoApproveWrites', 'researchMode', 'textToolFallback', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
 
   const dlg = $('settings') as HTMLDialogElement
   $('openSettings').onclick = () => dlg.showModal()

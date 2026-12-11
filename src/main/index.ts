@@ -67,7 +67,7 @@ ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; wi
   aborts.set(p.id, ctrl)
   try {
     const s = loadSettings()
-    const r = await streamChat(s, p.messages, p.withTools ? buildTools(shellInfo) : null, envNote(shellInfo, s), ctrl.signal,
+    const r = await streamChat(s, p.messages, p.withTools && s.toolsEnabled ? buildTools(shellInfo, s.readOnly) : null, envNote(shellInfo, s), ctrl.signal,
       (type, text) => e.sender.send('chat:delta', { id: p.id, type, text }))
     return { ok: true, ...r }
   } catch (err) {
