@@ -71,3 +71,6 @@ Dedicated read-task and create-only report tools, configured repository/branch, 
 
 ## Windows 2.3.0 preview published
 Run 48714151911 build and prerelease jobs PASS; tag v2.3.0-preview-1072cce3, source commit 1072cce332ccbbd6ab27c4473ff67c7fa34e0209. Live Windows GitHub credentials/report publication and report preview completeness pending operator acceptance. TEST-13 in agent-reports commit fd4e1533bb327d4a9712cc83296079c71b9b2937. No actual report generated yet.
+
+## 2.3.0 operator setup
+Operator confirms Portable 2.3.0 launched and GitHub settings configured. Connection, token persistence and publication are not yet verified. Next: TEST-13 round trip on agent-reports branch, synthetic marker only; local read-only remains enabled, remote publication explicitly approved. No credentials requested or recorded.
