@@ -1,6 +1,6 @@
 export interface Settings {
   baseUrl: string; apiKey: string; model: string; temperature: number
-  theme: string; wslDistro: string; toolsEnabled: boolean; autoApproveWrites: boolean; workDir: string; systemPrompt: string
+  researchMode: boolean; textToolFallback: boolean; theme: string; wslDistro: string; toolsEnabled: boolean; autoApproveWrites: boolean; workDir: string; systemPrompt: string
 }
 export interface ToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
 export interface Message { role: 'user' | 'assistant' | 'tool'; content: string; tool_calls?: ToolCall[]; tool_call_id?: string }
