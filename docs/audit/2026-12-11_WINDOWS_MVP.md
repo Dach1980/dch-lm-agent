@@ -56,3 +56,6 @@ Run 48711772348 completed successfully (build and prerelease jobs). Candidate co
 
 ## 2.2.0 Portable launch acceptance
 Operator confirms 2.2.0 launches. Screenshot shows UI, two prior chat entries, selected Qwen4 model, workspace and Research Mode. Launch and visible history index PASS; reopening contents, LM Studio generation, read-only setting and WSL variable transport not yet tested on this version. Next: verify read-only checkbox and harmless read-only tool behavior, then explicitly enable approved shell mode for stdin regression. Screenshot not published (personal path).
+
+## Acceptance test 10 — read-only mode
+Operator transcript: list_dir reports four expected files, read_file returns DCH_AGENT_FILE_OK. PASS for read/list and model awareness of unavailable write/Bash/PowerShell tools; no forbidden calls observed. Runtime rejection of fabricated calls not exercised by this GUI test (unit policy tests previously passed). Next: approved Bash stdin regression with multiline variables and command substitution, no writes; then restore read-only mode. No source changes.
