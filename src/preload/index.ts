@@ -3,6 +3,7 @@ import type { Attachment, Chat, ChatMeta, Delta, Message, Settings, ShellInfo, S
 
 const inv = <T>(ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a) as Promise<T>
 const api = {
+  probeEngine: (engine:'goose'|'codex') => inv<string>('engine:probe',engine),
   getSettings: () => inv<Settings>('settings:get'),
   setSettings: (s: Settings) => inv<void>('settings:set', s),
   github: { openReport:(url:string)=>inv<void>('github:open-report',url), setToken: (t:string)=>inv<void>('github:token:set',t), status:()=>inv<boolean>('github:token:status'), clear:()=>inv<void>('github:token:clear') },

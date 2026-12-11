@@ -1,3 +1,4 @@
+import { probeEngine } from './agent-engine'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,6 +52,21 @@ else {
   app.on('window-all-closed', () => app.quit())
 }
 
+let engineProbeBusy=false
+ipcMain.handle('engine:probe', async (_e, engine:unknown) => {
+  if(engine!=='goose'&&engine!=='codex')return 'Неизвестный движок'
+  if(engineProbeBusy)return 'Проверка уже выполняется'
+  engineProbeBusy=true
+  try {
+    const picked=await dialog.showOpenDialog({title:'Выберите доверенный '+engine+' executable',properties:['openFile'],filters:[{name:'Executable',extensions:['exe']}]})
+    if(picked.canceled||!picked.filePaths[0])return 'Отменено'
+    const exe=picked.filePaths[0]
+    const decision=await dialog.showMessageBox({type:'warning',buttons:['Проверить','Отмена'],defaultId:1,cancelId:1,message:'Запустить выбранный внешний процесс? Только initialize, без заданий и инструментов. Сам процесс не является песочницей.',detail:exe})
+    if(decision.response!==0)return 'Отменено'
+    return await probeEngine(engine,exe,app.getPath('temp'),AbortSignal.timeout(12000))
+  } catch(e) {return 'Ошибка: '+(e as Error).message}
+  finally {engineProbeBusy=false}
+})
 ipcMain.handle('settings:get', () => loadSettings())
 ipcMain.handle('settings:set', (_e, s: Partial<Settings>) => saveSettings(s))
 ipcMain.handle('dir:pick', async () => {

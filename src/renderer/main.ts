@@ -389,3 +389,11 @@ async function init() {
   refreshModels()
 }
 ready = init()
+
+for(const [id,engine] of [['probeGoose','goose'],['probeCodex','codex']] as const){
+  $(id).addEventListener('click',async()=>{
+    const status=$('engineStatus');status.textContent='Проверка '+engine+'…'
+    try {status.textContent=await api.probeEngine(engine)}
+    catch {status.textContent='Не удалось проверить движок'}
+  })
+}

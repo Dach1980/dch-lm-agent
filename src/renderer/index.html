@@ -59,6 +59,7 @@
     <div class="row"><input id="workDir" spellcheck="false"><button id="pickDir">Выбрать</button><button id="revealDir">Открыть</button></div>
     <label class="check"><input id="readOnly" type="checkbox"> Только чтение (блокирует запись и любые команды оболочки)</label>
     <label class="check"><input id="githubEnabled" type="checkbox"> GitHub — чтение заданий</label>
+    <label>Движки (экспериментальная диагностика)</label><div class="row"><button id="probeGoose">Goose ACP</button><button id="probeCodex">Codex App Server</button></div><p id="engineStatus" class="hint">DCH Native — основной. Проверка протокола без отправки заданий.</p>
     <label for="mcpUrl">MCP: локальный HTTP endpoint (необязательно; только discovery)</label><input id="mcpUrl" placeholder="http://127.0.0.1:8080/mcp">
     <label for="githubRepo">Репозиторий GitHub (owner/repo)</label><input id="githubRepo">
     <label for="githubBranch">Ветка GitHub</label><input id="githubBranch">
