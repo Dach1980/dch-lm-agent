@@ -18,3 +18,6 @@
 - Отдельно фиксировать подтверждённые результаты, план и предположения.
 - Не публиковать секреты, персональные данные и сырые чувствительные логи.
 - Не повторять уже подтверждённые тесты без основания.
+
+## Preview checkpoint
+[Windows MVP 2.1.0](2026-12-11_WINDOWS_MVP.md), PR #1. Linux 46/46 + typecheck + build PASS; Windows artifacts pending. Native engine provisional, not final selection.
