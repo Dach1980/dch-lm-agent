@@ -86,3 +86,8 @@ Operator reported successful github_publish_report after correcting PAT permissi
 
 ## TEST-11 task retrieval attempt — BLOCKED
 Operator transcript shows local read_file and list_dir instead of github_read_task; model reports GitHub tools unavailable and local read-only active. Task independently verified present on agent-reports. Settings/tool availability discrepancy not diagnosed; no shell or publication performed. Next: verify GitHub enabled and explicit tool invocation in fresh chat, then approved Bash regression. No source changes.
+
+
+### TEST-11 — повторная диагностика доступности GitHub
+
+Оператор подтвердил скриншотом: tools enabled, read-only off, GitHub enabled, repository Dach1980/dch-lm-agent, branch agent-reports, token saved. Модель перечислила github_publish_report, но исключила github_read_task. Проверка исходника preview/v2.3.0: buildTools всегда добавляет github_read_task при githubEnabled, а github_publish_report только дополнительно; файл задания на agent-reports существует. Причина на уровне фактического LM Studio request/template пока не доказана. TEST-11 BLOCKED, предложена проверка в новом чате через текстовый tool calling; не менять права токена и не обходить подтверждения. Для будущего релиза — объективная инвентаризация отправляемых инструментов и диагностирование transport/template.
