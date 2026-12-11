@@ -10,7 +10,7 @@ import { runShell } from './shells'
 import { isReadOnlyTool } from './tool-policy'
 import { githubToken } from './github-secret'
 import { target, taskPath, reportPath, reportText, readTask, publishReport } from './github'
-import { discoverMcp, localMcpUrl } from './mcp-discovery'
+import { discoverMcp, localMcpUrl, callLocalMcp, mcpAllowed } from './mcp-discovery'
 import { profileData } from './analytics'
 import { loadSettings } from './settings'
 
@@ -35,6 +35,7 @@ export function buildTools(info: ShellInfo, readOnly = true, s?: Settings) {
     if (s.githubPublish) t.push(fn('github_publish_report','Опубликовать новый Markdown-отчёт после явного подтверждения пользователя; возвращает ссылку', {task_id:{type:'string'},content:{type:'string'}}, ['task_id','content']))
   }
   if (s?.mcpUrl) t.push(fn('mcp_discover','Получить список MCP-инструментов и схем с настроенного локального endpoint; требует подтверждения, не вызывает инструменты',{},[]))
+  if(s?.mcpUrl&&s.mcpAllowedTools?.trim()&&!readOnly) t.push(fn('mcp_call','Вызвать явно разрешённый MCP-инструмент с подтверждением',{name:{type:'string'},arguments:{type:'object'}},['name','arguments']))
   if (readOnly) return t.filter(x => isReadOnlyTool(x.function.name) || x.function.name === 'mcp_discover' || x.function.name === 'github_read_task' || x.function.name === 'github_publish_report')
   if (info.platform === 'win32') {
     if (info.powershell) t.push(fn('run_powershell', 'Выполнить команду PowerShell в рабочей папке (требует подтверждения)', cmdArg, ['command']))
@@ -102,6 +103,21 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
     }
     if (s.readOnly && !isReadOnlyTool(name)) return "Заблокировано политикой только чтение"
     if (!buildTools(info, s.readOnly, s).some(t => t.function.name === name)) return 'Инструмент недоступен'
+    if(name==='mcp_call'){
+      const raw=args as {name?:unknown;arguments?:unknown}
+      const call=(typeof args==='string'?JSON.parse(args):raw) as {name?:unknown;arguments?:unknown}
+      if(typeof call?.name!=='string'||!mcpAllowed(s.mcpAllowedTools,call.name)||!call.arguments||typeof call.arguments!=='object'||Array.isArray(call.arguments))return 'Заблокировано: MCP инструмент не разрешён или аргументы неверны'
+      const url=localMcpUrl(s.mcpUrl)
+      const detail=JSON.stringify(call.arguments,null,2)
+      if(detail.length>12000)return 'Аргументы MCP превышают лимит'
+      const opts={type:'warning' as const,buttons:['Выполнить','Отклонить'],defaultId:1,cancelId:1,title:'MCP: подтверждение вызова',message:url.href+' — '+call.name,detail}
+      const decision=win?await dialog.showMessageBox(win,opts):await dialog.showMessageBox(opts)
+      if(decision.response!==0)return 'Отклонено пользователем'
+      if(ctl.signal.aborted)return 'Остановлено'
+      const current=loadSettings()
+      if(!current.toolsEnabled||current.readOnly||current.mcpUrl!==s.mcpUrl||!mcpAllowed(current.mcpAllowedTools,call.name))return 'Заблокировано: настройки изменились'
+      return await callLocalMcp(s.mcpUrl,call.name,call.arguments as Record<string,unknown>,ctl.signal)
+    }
     if (name === 'extract_document') return 'Недоверенные данные: '+JSON.stringify(await extractDocument(s.workDir,a))
     if (name === 'search_corpus') return 'Недоверенные данные: '+JSON.stringify(searchCorpus(s.workDir,a))
     if (name === 'compare_ocr') return JSON.stringify(compareOcr(s.workDir,a))
@@ -155,7 +171,7 @@ export async function runTool(s: Settings, win: BrowserWindow | null, info: Shel
   const status = result.startsWith('Заблокировано') ? 'blocked' :
     result === 'Отклонено пользователем' ? 'denied' :
     ctl.signal.aborted ? 'cancelled' : 'returned'
-  try { audit('completed', {status, elapsedMs: Date.now() - started, resultLength: result.length}) }
+  try { audit('completed', {status, elapsedMs: Date.now() - started, resultLength: result.length, resultSha256: crypto.createHash('sha256').update(result).digest('hex')}) }
   catch { return result + '\n[Ошибка записи итогового аудита]' }
   return result
 }

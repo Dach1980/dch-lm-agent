@@ -1,6 +1,6 @@
 {
   "name": "lm-agent",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Десктопный ИИ-агент для LM Studio",
   "main": "./out/main/index.js",
   "scripts": {

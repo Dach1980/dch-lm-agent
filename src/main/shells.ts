@@ -40,7 +40,7 @@ export function runShell(o: RunOpts): Promise<string> {
   if (o.signal.aborted) return Promise.resolve('Остановлено')
   const [file, args] = build(o)
   return new Promise(resolve => {
-    let out = '', reason = '', sent = 0, total = 0
+    let out = '', head = '', tail = '', reason = '', sent = 0, total = 0
     const stdout = new StringDecoder('utf8'), stderr = new StringDecoder('utf8')
     const child = spawn(file, args, { cwd: o.cwd, windowsHide: true })
     const kill = () => {
@@ -49,7 +49,7 @@ export function runShell(o: RunOpts): Promise<string> {
     }
     const timer = setTimeout(() => { reason = 'Превышено время ожидания'; kill() }, o.timeoutMs ?? 60000)
     o.signal.addEventListener('abort', () => { reason = 'Остановлено пользователем'; kill() }, { once: true })
-    const data = (t: string) => { total += t.length; out = clip(out + t); if (sent < 32000) { const piece = t.slice(0, 32000 - sent); sent += piece.length; o.onChunk(piece) } }
+    const data = (t: string) => { total += t.length; if(total<=8000)out+=t; head=(head+t).slice(0,3000); tail=(tail+t).slice(-4500); if (sent < 32000) { const piece = t.slice(0, 32000 - sent); sent += piece.length; o.onChunk(piece) } }
     child.stdout.on('data', d => data(stdout.write(d)))
     child.stderr.on('data', d => data(stderr.write(d)))
     child.stdin.on('error', () => {})
@@ -58,7 +58,7 @@ export function runShell(o: RunOpts): Promise<string> {
     child.on('close', code => {
       clearTimeout(timer)
       data(stdout.end()); data(stderr.end())
-      resolve(clip(out) + (total > 8000 ? '\n[Вывод сокращён; исходная длина: ' + total + ' символов]' : '') + (reason ? `\n[${reason}]` : `\n[код выхода: ${code}]`))
+      resolve((total>8000?head+'\n…[вывод обрезан]…\n'+tail:out) + (total > 8000 ? '\n[Вывод сокращён; исходная длина: ' + total + ' символов]' : '') + (reason ? `\n[${reason}]` : `\n[код выхода: ${code}]`))
     })
   })
 }

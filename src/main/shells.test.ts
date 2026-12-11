@@ -16,3 +16,7 @@ describe('P0 shell transport and policy', () => {
   it.each(['write_file','run_bash','run_powershell','unknown'])('blocks %s in read-only mode', name=>expect(isReadOnlyTool(name)).toBe(false))
   it.each(['list_dir','read_file'])('allows %s', name=>expect(isReadOnlyTool(name)).toBe(true))
 })
+it.skipIf(process.platform==='win32')('preserves true first and last chunks of long output',async()=>{
+ const value=await runShell({...opts,command:"printf 'FIRST\\n'; printf '%09000d' 0; printf '\\nLAST\\n'"})
+ expect(value.startsWith('FIRST')).toBe(true);expect(value).toContain('LAST');expect(value).toContain('исходная длина: 9012')
+})
