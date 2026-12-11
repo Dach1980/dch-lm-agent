@@ -23,3 +23,6 @@ Operator supplied generated Russian technical comparison of PyMuPDF, Tesseract a
 
 ## Acceptance test 02 — Ubuntu WSL execution
 Operator supplied agent response with run_bash call `printf 'DCH_AGENT_WSL_OK\\n'; uname -a; pwd`, returned marker DCH_AGENT_WSL_OK, kernel 6.18.58.1-microsoft-standard-WSL2, x86_64, Windows-mounted workspace under /mnt/c, exit code 0. PASS (operator-reported): native tool call, WSL execution, workspace mapping, result interpretation. Approval dialog and denial not independently confirmed; no claim of filesystem isolation. Minor output text artifact 'xácented'. Hostname and personal path omitted. Next: PowerShell read-only call plus explicit confirmation and denial tests.
+
+## Acceptance test 03 — Windows PowerShell
+Operator-provided agent transcript: run_powershell, marker DCH_AGENT_POWERSHELL_OK, Windows PowerShell 5.1.19041.6456, workspace matching WSL path, exit code 0. PASS for reported read-only execution, version detection and workspace consistency. Approval dialog, denial, cancellation, filesystem write/read and graphical rendering remain pending. Personal path excluded. Next: explicit denial test (unique marker; no retry), then isolated file operations, charts, history and Bionic diagnostics.
