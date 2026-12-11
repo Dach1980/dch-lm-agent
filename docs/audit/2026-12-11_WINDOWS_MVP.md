@@ -100,3 +100,7 @@ Windows preview CI run 48719866183: success. Windows executable artifact generat
 
 ### 2.3.1 — operator visual acceptance
 Screenshots after restart confirm readable expanded system prompt, Save button, retained LM Studio connection (7 models), GitHub target/branch/token and publish toggle, text compatibility enabled, read-only disabled. Visual acceptance PASS; editing/persistence of changed prompt and real TEST-11 execution not yet verified.
+
+
+## 2.3.2 — bare JSON tool compatibility
+Operator Qwen4 response is an exact JSON object {name, arguments}, without tool_call tags. Parser previously rejected it. Accept isolated bare JSON in explicit text compatibility mode, with same allowlist, object arguments, size bound, exact fields; reject fenced/embedded examples and unknown tools. Existing execution confirmation unchanged. Typecheck/build and 74 tests passed, including recorded response. TEST-11 real execution pending.

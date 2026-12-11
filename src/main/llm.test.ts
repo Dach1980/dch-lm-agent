@@ -6,7 +6,7 @@ const settings = {baseUrl:'http://localhost:1234/v1',model:'test',systemPrompt:'
 afterEach(() => vi.unstubAllGlobals())
 describe('GitHub tool transport', () => {
   it('includes exact tool inventory and example, parses complete textual calls', async () => {
-    const content = '<tool_call>{"name":"github_read_task","arguments":{"path":"docs/audit/tasks/11_BASH_REGRESSION.md"}}</tool_call>'
+    const content = '{"name":"github_read_task","arguments":{"path":"docs/audit/tasks/11_BASH_REGRESSION.md"}}'
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n'))
     vi.stubGlobal('fetch',fetch)
     const result = await streamChat(settings,[],tools,'',new AbortController().signal,()=>{})
