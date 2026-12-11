@@ -115,3 +115,6 @@ Windows preview run 48725414508: success. Direct task feature remains pending re
 
 ### 2.3.3 — actual operator acceptance
 Direct /task retrieval PASS: github_read_task returned TEST-11 from GitHub and model reasoned over its content. However text compatibility mode again returned bare `.` instead of list_dir call; Bash not executed, TEST-11 not completed. Recommend switching to native tool calling in fresh chat, which previously passed WSL/PowerShell/file and TEST-13 publication. No further release before distinguishing model/transport behavior.
+
+### TEST-11 — PASS (operator acceptance, v2.3.3 native mode)
+Operator supplied report link; independently retrieved pinned Markdown at 64ec346f3f4ac718f7affd7bd3c8e3d411b13a1a, docs/audit/reports/TEST-11-d4631d31-9ec2-40a0-a0c9-14d9345d7bc9.md. Report records 5/5 checks PASS (variable, loop, nested substitution, UTF-8 Cyrillic, exit 0), exactly one run_bash call. Report publication verified in GitHub; raw local logs not independently inspected. Native tool calling is preferred configuration. Restore read-only manually. TEST-12 remains pending.
