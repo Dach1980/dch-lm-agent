@@ -1,3 +1,4 @@
+import { chartData } from './chart'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
@@ -22,6 +23,13 @@ marked.use({
       const text = typeof first === 'string' ? first : String((first as { text?: string }).text ?? '')
       const lang = typeof first === 'string' ? (args[1] as string | undefined) : (first as { lang?: string }).lang
       const l = (lang || '').split(/\s/)[0]
+      if (l === 'dch-chart') {
+        const d = chartData(text)
+        if (d) {
+          const max = Math.max(1, ...d.items.map(i => i.value))
+          return '<div class="chart"><strong>'+esc(d.title)+'</strong>'+d.items.map(i => '<div class="chart-row"><span>'+esc(i.label)+'</span><div class="chart-track"><div class="chart-fill" style="width:'+ (i.value/max*100) +'%"></div></div><span>'+i.value+'</span></div>').join('')+'</div>'
+        }
+      }
       const html = l && hljs.getLanguage(l) ? hljs.highlight(text, { language: l }).value : esc(text)
       return `<div class="code"><button class="copy">Копировать</button><pre><code class="hljs">${html}</code></pre></div>`
     }) as never
