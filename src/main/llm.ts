@@ -1,3 +1,4 @@
+import { boundedHistory } from './context-window'
 import { RESEARCH_PROMPT } from './research'
 import { parseTextCall } from './tool-call'
 import fs from 'node:fs'
@@ -43,6 +44,9 @@ export async function streamChat(
   s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
   onDelta: (type: 'content' | 'think', text: string) => void
 ): Promise<{ content: string; tool_calls: ToolCall[] }> {
+  const bounded=boundedHistory(messages)
+  messages=bounded.messages
+  if(bounded.omitted) envNote+='\nСтарые сообщения исключены из текущего контекста (сохранены в истории): '+bounded.omitted+'. Не предполагай их содержание; запроси checkpoint при необходимости.'
   const body: Record<string, unknown> = {
     model: s.model, temperature: s.temperature, stream: true,
     messages: [{ role: 'system', content: s.systemPrompt + envNote + (s.researchMode ? RESEARCH_PROMPT : '') + (s.textToolFallback && tools ? '\nЕсли нативный вызов недоступен, верни только <tool_call>{"name":"tool_name","arguments":{}}</tool_call>.' : '') }, ...messages]

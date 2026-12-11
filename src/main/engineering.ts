@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { safePath } from './paths'
 const fileName=z.string().min(1).max(1024)
 const hash=(b:Buffer)=>createHash('sha256').update(b).digest('hex')
-function readBounded(root:string,p:string,max=2_000_000) {
+export function readBounded(root:string,p:string,max=2_000_000) {
  const target=safePath(root,p)
  if(!fs.statSync(target).isFile())throw Error('Not a regular file')
  const fd=fs.openSync(target,'r')
@@ -18,7 +18,7 @@ function readBounded(root:string,p:string,max=2_000_000) {
   return buf.subarray(0,n)
  }finally{fs.closeSync(fd)}
 }
-function textFile(root:string,p:string){
+export function textFile(root:string,p:string){
  if(!['.txt','.md','.json','.csv','.jsonl'].includes(path.extname(p).toLowerCase()))throw Error('Expected UTF-8 text artifact')
  const b=readBounded(root,p)
  return {text:new TextDecoder('utf-8',{fatal:true}).decode(b).replace(/^\uFEFF/,''),sha256:hash(b)}

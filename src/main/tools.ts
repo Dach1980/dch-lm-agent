@@ -1,3 +1,5 @@
+import {vectorSearch,vectorArgs,embeddingUrl} from './vector-search'
+import {inspectOffice,inspectDxf} from './office'
 import { searchCorpus, compareOcr, evaluateRetrieval, extractDocument } from './engineering'
 import { app, BrowserWindow, dialog } from 'electron'
 import fs from 'node:fs'
@@ -21,6 +23,9 @@ const cmdArg = { command: { type: 'string' } }
 
 export function buildTools(info: ShellInfo, readOnly = true, s?: Settings) {
   const t = [
+    fn('vector_search','Поиск по явно указанным текстовым файлам через локальный embedding model; требует подтверждения',{paths:{type:'array',items:{type:'string'}},query:{type:'string'},model:{type:'string'},limit:{type:'integer'}},['paths','query','model']),
+    fn('inspect_office','Извлечь текст DOCX или обзор листов XLSX без вычисления формул',{path:{type:'string'}},['path']),
+    fn('inspect_dxf','Инвентаризация сущностей и слоёв ASCII DXF без разворачивания блоков',{path:{type:'string'}},['path']),
     fn('extract_document','Извлечь встроенный текст PDF (до 10 МБ), постранично; без OCR',{path:{type:'string'},startPage:{type:'integer'},pageCount:{type:'integer'}},['path']),
     fn('search_corpus','Локальный лексический поиск по явно указанным UTF-8 файлам, с номерами строк и SHA256; не векторный RAG',{paths:{type:'array',items:{type:'string'}},query:{type:'string'},limit:{type:'integer'}},['paths','query']),
     fn('compare_ocr','Вычислить CER/WER по эталонному и распознанному текстовым файлам',{reference:{type:'string'},candidate:{type:'string'}},['reference','candidate']),
@@ -118,6 +123,20 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
       if(!current.toolsEnabled||current.readOnly||current.mcpUrl!==s.mcpUrl||!mcpAllowed(current.mcpAllowedTools,call.name))return 'Заблокировано: настройки изменились'
       return await callLocalMcp(s.mcpUrl,call.name,call.arguments as Record<string,unknown>,ctl.signal)
     }
+    if(name==='vector_search'){
+      const v=vectorArgs(a),url=embeddingUrl(s.baseUrl)
+      const detail=JSON.stringify(v,null,2)
+      if(detail.length>8000)return 'Аргументы превышают лимит'
+      const opts={type:'question' as const,buttons:['Разрешить','Отклонить'],defaultId:1,cancelId:1,title:'Локальные эмбеддинги',message:'Передать содержимое указанных файлов локальному LM Studio: '+url.href,detail}
+      const result=win?await dialog.showMessageBox(win,opts):await dialog.showMessageBox(opts)
+      if(result.response!==0)return 'Отклонено пользователем'
+      if(ctl.signal.aborted)return 'Остановлено'
+      const current=loadSettings()
+      if(!current.toolsEnabled||current.baseUrl!==s.baseUrl||current.workDir!==s.workDir)return 'Заблокировано: настройки изменились'
+      return 'Недоверенные данные: '+JSON.stringify(await vectorSearch(s.workDir,s.baseUrl,s.apiKey,v,ctl.signal))
+    }
+    if(name==='inspect_office')return 'Недоверенные данные: '+JSON.stringify(await inspectOffice(s.workDir,a))
+    if(name==='inspect_dxf')return 'Недоверенные данные: '+JSON.stringify(inspectDxf(s.workDir,a))
     if (name === 'extract_document') return 'Недоверенные данные: '+JSON.stringify(await extractDocument(s.workDir,a))
     if (name === 'search_corpus') return 'Недоверенные данные: '+JSON.stringify(searchCorpus(s.workDir,a))
     if (name === 'compare_ocr') return JSON.stringify(compareOcr(s.workDir,a))
