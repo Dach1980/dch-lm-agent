@@ -13,6 +13,7 @@ let S: Settings
 let chat = newChat()
 let list: ChatMeta[] = []
 let busy = false
+let stopped = false
 let curId = ''
 let curTool = ''
 let atts: Attachment[] = []
@@ -138,7 +139,7 @@ function drawList() {
     del.title = 'Удалить чат'
     del.onclick = async e => {
       e.stopPropagation()
-      if (busy) return
+      if (busy || !confirm('Удалить этот чат?')) return
       await api.chats.remove(c.id)
       if (c.id === chat.id) { chat = newChat(); renderChat() }
       refreshList()
@@ -191,7 +192,7 @@ async function addAttachment(p: string) {
   const a = await api.attach.read(p)
   if (a.kind === 'missing' || atts.some(x => x.path === a.path)) return
   atts.push(a)
-  if (a.kind === 'dir') { inp('workDir').value = a.path; await saveSettings() }
+  // Folder attachments never change workspace implicitly.
   drawChips()
 }
 function drawChips() {
@@ -201,7 +202,7 @@ function drawChips() {
     const chip = document.createElement('span')
     chip.className = 'chip'
     const name = document.createElement('button')
-    name.textContent = a.kind === 'dir' ? a.name + ' · рабочая папка' : a.name
+    name.textContent = a.kind === 'dir' ? a.name + ' · папка' : a.name
     name.title = a.path + ' — показать в проводнике'
     name.onclick = () => api.reveal(a.path)
     const x = document.createElement('button')
@@ -223,13 +224,14 @@ function setBusy(b: boolean) {
 }
 
 async function send() {
-  if (busy) { api.abort(curId); api.abort(curTool); return }
+  if (busy) { stopped = true; api.abort(curId); api.abort(curTool); return }
   const text = (($('input') as HTMLTextAreaElement).value).trim()
   if (!text) return
   if (!($('model') as HTMLSelectElement).value) { ($('settings') as HTMLDialogElement).showModal(); return setStatus(false, 'Нет доступных моделей: проверьте адрес и нажмите «Обновить список моделей»') }
   await saveSettings()
   ;($('input') as HTMLTextAreaElement).value = ''
   $('input').style.height = 'auto'
+  stopped = false
   setBusy(true)
   const content = atts.map(attBlock).join('\n') + (atts.length ? '\n' : '') + text
   atts = []
@@ -237,7 +239,7 @@ async function send() {
   chat.messages.push({ role: 'user', content })
   addMsg('user').body.textContent = shown(content)
   try {
-    for (let step = 0; step < 12; step++) {
+    for (let step = 0; step < 12 && !stopped; step++) {
       const id = 'r' + Date.now()
       curId = id
       const m = addMsg('assistant')
@@ -258,10 +260,12 @@ async function send() {
       if (!r.tool_calls.length) { if (!r.content.trim()) m.body.textContent = '(пустой ответ)'; break }
       if (!r.content.trim()) m.el.remove()
       for (const tc of r.tool_calls) {
+        if (stopped) { chat.messages.push({ role: 'tool', tool_call_id: tc.id, content: 'Остановлено' }); continue }
         const card = addTool(tc.function.name, tc.function.arguments)
         curTool = 't' + Date.now() + tc.id
         cards.set(curTool, card)
         const out = await api.runTool({ id: curTool, name: tc.function.name, args: tc.function.arguments })
+        cards.delete(curTool)
         card.setResult(out)
         chat.messages.push({ role: 'tool', tool_call_id: tc.id, content: out })
       }

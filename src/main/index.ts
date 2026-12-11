@@ -19,9 +19,11 @@ let shellInfo: ShellInfo = { platform: process.platform, powershell: null, distr
 function createWindow() {
   win = new BrowserWindow({
     width: 1240, height: 800, minWidth: 860, minHeight: 540, backgroundColor: '#14181f', title: 'LM Agent',
-    webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false }
+    webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
   win.setMenuBarVisibility(false)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', e => e.preventDefault())
   win.webContents.on('did-finish-load', () => { if (pending.length) { win?.webContents.send('attach:paths', pending); pending = [] } })
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(path.join(__dirname, '../renderer/index.html'))
