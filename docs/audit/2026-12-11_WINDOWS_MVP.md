@@ -17,3 +17,6 @@ Run 48695672413: Windows build PASS and prerelease job PASS. Release tag v2.1.0-
 
 ## User acceptance — 2026-12-11
 Operator screenshots confirm Portable launch and visible UI; LM Studio API connection and enumeration of 7 models PASS; PowerShell and Ubuntu WSL detection PASS. Actual generation, tool execution and persistence remain NOT TESTED. Research Mode enabled. UI defect: system prompt textarea too short. Next: generation and Markdown test, then isolated command execution. Screenshots not published to avoid personal paths.
+
+## Acceptance test 01 — Qwen4 generation and formatting
+Operator supplied generated Russian technical comparison of PyMuPDF, Tesseract and Xberg. Text generation, headings, Markdown table, Bash code block, copy-button appearance and checklist observed in supplied output. Model marked unknown Xberg characteristics NOT TESTED and reported commands not executed. Technical claims, actual copy action, streaming latency and token rate not independently verified. Next: controlled read-only Bash tool invocation with unique marker and approval, then PowerShell, file tools, chart rendering, history, and Bionic checkpoint.
