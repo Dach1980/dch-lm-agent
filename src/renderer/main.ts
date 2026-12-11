@@ -2,6 +2,7 @@ import 'highlight.js/styles/github-dark.css'
 import './style.css'
 import type { Attachment, Chat, ChatMeta, Delta, Message, Settings } from '../shared/types'
 import { renderMd } from './markdown'
+import { taskCommand } from './task-command'
 
 const $ = (id: string) => document.getElementById(id)!
 const inp = (id: string) => $(id) as HTMLInputElement
@@ -240,6 +241,17 @@ async function send() {
   chat.messages.push({ role: 'user', content })
   addMsg('user').body.textContent = shown(content)
   try {
+    const task = taskCommand(text)
+    if (task) {
+      const tc = {id:'direct_'+Date.now(),type:'function' as const,function:{name:'github_read_task',arguments:JSON.stringify({path:task})}}
+      const card = addTool(tc.function.name,tc.function.arguments)
+      chat.messages.push({role:'assistant',content:'',tool_calls:[tc]})
+      curTool = 't'+tc.id
+      const out = await api.runTool({id:curTool,name:tc.function.name,args:tc.function.arguments})
+      card.setResult(out)
+      chat.messages.push({role:'tool',tool_call_id:tc.id,content:out})
+      if (stopped || !out.startsWith('Недоверенные данные GitHub;')) return
+    }
     for (let step = 0; step < 12 && !stopped; step++) {
       const id = 'r' + Date.now()
       curId = id
@@ -328,6 +340,13 @@ async function init() {
     finally { btn.disabled = false }
   }
   $('input').addEventListener('input', () => { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px' })
+  $('openTask').onclick = () => {
+    if (busy) return
+    const input = $('input') as HTMLTextAreaElement
+    input.value = '/task docs/audit/tasks/'
+    input.focus()
+    input.setSelectionRange(input.value.length,input.value.length)
+  }
   $('newChat').onclick = () => { if (busy) return; chat = newChat(); atts = []; drawChips(); renderChat(); drawList() }
   inp('search').oninput = drawList
   $('refresh').onclick = refreshModels

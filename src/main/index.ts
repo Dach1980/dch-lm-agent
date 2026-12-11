@@ -26,10 +26,11 @@ let shellInfo: ShellInfo = { platform: process.platform, powershell: null, distr
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1240, height: 800, minWidth: 860, minHeight: 540, backgroundColor: '#14181f', title: 'DCH LM Agent',
+    width: 1240, height: 800, minWidth: 860, minHeight: 540, backgroundColor: '#14181f', title: 'DCH LM Agent '+app.getVersion(),
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
   win.setMenuBarVisibility(false)
+  win.on('page-title-updated', e => e.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', e => e.preventDefault())
   win.webContents.on('did-finish-load', () => { if (pending.length) { win?.webContents.send('attach:paths', pending); pending = [] } })
