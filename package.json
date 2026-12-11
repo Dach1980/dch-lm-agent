@@ -1,6 +1,6 @@
 {
   "name": "lm-agent",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Десктопный ИИ-агент для LM Studio",
   "main": "./out/main/index.js",
   "scripts": {
@@ -9,15 +9,44 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "dist": "electron-vite build && electron-builder"
+    "dist": "electron-vite build && electron-builder",
+    "dist:win": "electron-vite build && electron-builder --win --x64 --publish never"
   },
-  "dependencies": { "dompurify": "^3.2.0", "highlight.js": "^11.10.0", "marked": "^13.0.3" },
+  "dependencies": {
+    "dompurify": "^3.2.0",
+    "highlight.js": "^11.10.0",
+    "marked": "^13.0.3"
+  },
   "devDependencies": {
-    "@types/node": "^20.16.0", "electron": "^33.2.0", "electron-builder": "^25.1.8",
-    "electron-vite": "^2.3.0", "typescript": "^5.6.0", "vite": "^5.4.0", "vitest": "^2.1.0"
+    "@types/node": "^20.16.0",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "electron-vite": "^2.3.0",
+    "typescript": "^5.6.0",
+    "vite": "^5.4.0",
+    "vitest": "^2.1.0"
   },
   "build": {
-    "appId": "local.lmagent", "productName": "LM Agent", "files": ["out/**"],
-    "win": { "target": "nsis" }, "nsis": { "oneClick": false, "perMachine": false }
-  }
+    "appId": "local.lmagent",
+    "productName": "DCH LM Agent",
+    "files": [
+      "out/**"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "artifactName": "DCH-LM-Agent-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "artifactName": "DCH-LM-Agent-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "DCH-LM-Agent-Portable-${version}-${arch}.${ext}"
+    }
+  },
+  "productName": "DCH LM Agent"
 }

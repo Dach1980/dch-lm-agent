@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Settings, ShellInfo } from '../shared/types'
@@ -45,16 +45,22 @@ export interface ToolCtl { signal: AbortSignal; onChunk: (t: string) => void }
 export async function runTool(s: Settings, win: BrowserWindow | null, info: ShellInfo, name: string, args: unknown, ctl: ToolCtl): Promise<string> {
   try {
     if (ctl.signal.aborted || !s.toolsEnabled) return 'Инструмент отключён или остановлен'
+    try { fs.appendFileSync(path.join(app.getPath('userData'), 'tool-audit.jsonl'), JSON.stringify({time:new Date().toISOString(), tool:name.slice(0,80), event:'requested'})+'\n') } catch { return 'Не удалось записать журнал действий' }
     const a = (typeof args === 'string' ? JSON.parse(args || '{}') : args ?? {}) as Record<string, string>
     if (!a || typeof a !== 'object' || Array.isArray(a)) return 'Некорректные аргументы'
     if (['list_dir', 'read_file', 'write_file'].includes(name) && typeof a.path !== 'string') return 'Некорректный путь'
     if (name === 'write_file' && typeof a.content !== 'string') return 'Некорректное содержимое'
+    if (!buildTools(info).some(t => t.function.name === name)) return 'Инструмент недоступен'
     fs.mkdirSync(s.workDir, { recursive: true })
     if (name === 'list_dir') {
       const items = fs.readdirSync(safePath(s.workDir, a.path), { withFileTypes: true })
       return items.map(d => (d.isDirectory() ? d.name + '/' : d.name)).join('\n') || '(пусто)'
     }
-    if (name === 'read_file') return fs.readFileSync(safePath(s.workDir, a.path), 'utf8').slice(0, 20000)
+    if (name === 'read_file') {
+      const p = safePath(s.workDir, a.path)
+      if (!fs.statSync(p).isFile()) return 'Не обычный файл'
+      const fd = fs.openSync(p, 'r'); try { const b = Buffer.alloc(20000); const n = fs.readSync(fd,b,0,b.length,0); return b.subarray(0,n).toString('utf8') } finally { fs.closeSync(fd) }
+    }
     if (name === 'write_file') {
       const p = safePath(s.workDir, a.path)
       if (!(await approve(win, 'Агент хочет записать файл', p + '\n\n' + a.content))) return 'Отклонено пользователем'

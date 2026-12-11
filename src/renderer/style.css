@@ -75,3 +75,18 @@ label.check{display:flex;gap:8px;color:var(--text)}
 .chip{display:inline-flex;align-items:center;background:var(--bubble);border-radius:10px;font-size:13px}
 .chip button{border:0;padding:3px 8px;border-radius:10px}
 .chip button:first-child{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* DCH engineering workspace */
+:root{--accent:#167c9b;--side:#eaf0f4}
+:root[data-theme=dark]{--accent:#59b8d7;--side:#19232c}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--accent:#59b8d7;--side:#19232c}}
+.brand,.empty h2,.msg.assistant .body{font-family:"Segoe UI",system-ui,sans-serif}
+.workspace{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#workspacePath{color:var(--muted);overflow-wrap:anywhere;flex:1;min-width:80px;font-size:12px}
+#modeStatus{border:1px solid var(--accent);color:var(--accent);padding:3px 8px;border-radius:6px;font-size:12px}
+.body table{display:block;max-width:100%;overflow-x:auto}
+.body th{background:var(--side)}
+.chart-row{display:grid;grid-template-columns:minmax(75px,1fr) 2fr auto;gap:8px;align-items:center;font-size:13px}
+.chart-track{height:12px;border-radius:4px;background:var(--line);overflow:hidden}
+.chart-fill{height:100%;background:var(--accent)}
+.chart{border:1px solid var(--line);padding:12px;border-radius:8px;display:grid;gap:8px}

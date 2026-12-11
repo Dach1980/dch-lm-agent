@@ -1,0 +1,40 @@
+# MVP Windows 2.1.0 — 2026-12-11
+Baseline f5e7c92; preview/windows-mvp; PR #1.
+## Implemented
+Native engine retained provisionally; Research Mode prompt; explicit textual tool calling with isolated allowlisted JSON; original DCH workspace header and palette; validated bar chart blocks; bounded file reads; request-only audit metadata (no arguments); duplicate active request protection. NSIS and portable x64 workflow.
+## Evidence
+Linux: npm run typecheck PASS; npm test 46/46 PASS (6 files); npm run build PASS. Existing local dependencies, no new dependencies. Windows artifact/GUI, real LM Studio/Qwen4, WSL and Bionic E2E NOT TESTED. GitHub workflow commit 466a594. CI runs not yet returned.
+## Remaining
+Main-side agent orchestration, strict IPC, safeStorage, full audit results, context management, projects, MCP, GitHub/VS Code integration, terminal sessions, diagram/checklist rendering, installer runtime/cleanup and dependency audit. Shell is not sandboxed.
+## Acceptance
+Download both x64 artifacts after CI, verify install/portable, connection to LM Studio, model selection, native and textual calls, file approval/deny, stop, charts, history. Then continue Bionic task 11 from current checkpoint. No production release until verification.
+
+## Windows CI result
+Run #1 (466a594): all steps PASS including typecheck, tests, dist:win and artifact upload. Artifact 16478777244, 165497979 bytes, SHA256 2158199cc2ba6efec35b3542716b06561ff24de4148969ae2140a1301628cb42. https://github.com/Dach1980/dch-lm-agent/actions/runs/48695488313 . Real installed execution remains NOT TESTED. Separate prerelease automation commit 22da766, run 48695672413; publishing pending.
+
+## Prerelease confirmation
+Run 48695672413: Windows build PASS and prerelease job PASS. Release tag v2.1.0-preview-22da7661. https://github.com/Dach1980/dch-lm-agent/releases/tag/v2.1.0-preview-22da7661 . Windows user acceptance still pending. No main merge.
+
+## User acceptance — 2026-12-11
+Operator screenshots confirm Portable launch and visible UI; LM Studio API connection and enumeration of 7 models PASS; PowerShell and Ubuntu WSL detection PASS. Actual generation, tool execution and persistence remain NOT TESTED. Research Mode enabled. UI defect: system prompt textarea too short. Next: generation and Markdown test, then isolated command execution. Screenshots not published to avoid personal paths.
+
+## Acceptance test 01 — Qwen4 generation and formatting
+Operator supplied generated Russian technical comparison of PyMuPDF, Tesseract and Xberg. Text generation, headings, Markdown table, Bash code block, copy-button appearance and checklist observed in supplied output. Model marked unknown Xberg characteristics NOT TESTED and reported commands not executed. Technical claims, actual copy action, streaming latency and token rate not independently verified. Next: controlled read-only Bash tool invocation with unique marker and approval, then PowerShell, file tools, chart rendering, history, and Bionic checkpoint.
+
+## Acceptance test 02 — Ubuntu WSL execution
+Operator supplied agent response with run_bash call `printf 'DCH_AGENT_WSL_OK\\n'; uname -a; pwd`, returned marker DCH_AGENT_WSL_OK, kernel 6.18.58.1-microsoft-standard-WSL2, x86_64, Windows-mounted workspace under /mnt/c, exit code 0. PASS (operator-reported): native tool call, WSL execution, workspace mapping, result interpretation. Approval dialog and denial not independently confirmed; no claim of filesystem isolation. Minor output text artifact 'xácented'. Hostname and personal path omitted. Next: PowerShell read-only call plus explicit confirmation and denial tests.
+
+## Acceptance test 03 — Windows PowerShell
+Operator-provided agent transcript: run_powershell, marker DCH_AGENT_POWERSHELL_OK, Windows PowerShell 5.1.19041.6456, workspace matching WSL path, exit code 0. PASS for reported read-only execution, version detection and workspace consistency. Approval dialog, denial, cancellation, filesystem write/read and graphical rendering remain pending. Personal path excluded. Next: explicit denial test (unique marker; no retry), then isolated file operations, charts, history and Bionic diagnostics.
+
+## Acceptance test 04 — deliberate denial
+Operator supplied transcript: run_bash requested `echo DCH_AGENT_DENIAL_TEST`; tool returned 'Отклонено пользователем'. No retries or alternative calls visible in transcript. PASS for the tested denial flow, not general security isolation. Model labeled denied execution FAIL; improve Research Mode semantics: operation DENIED, test PASS. No direct process tracing performed. Next: cancellation with a harmless bounded sleep; then isolated file operations, charts, history. 
+
+## Acceptance test 05 — emergency stop
+Operator transcript shows run_bash `echo DCH_STOP_TEST_STARTED; sleep 30; echo DCH_STOP_TEST_FINISHED`, actual start marker followed by '[Остановлено пользователем]', no finish marker, send control restored in supplied transcript. PASS for basic UI cancellation and reported interrupted operation. Exact elapsed time and termination of all WSL descendants not independently verified. No repeat visible. Next: isolated file tool write/read/list test, charts and persistence. 
+
+## Acceptance test 06 — multi-step file tools
+Operator-supplied transcript reports list_dir returned empty workspace, write_file created dch_agent_test_06.txt with DCH_AGENT_FILE_OK after requesting approval, read_file returned exact marker. PASS for reported list/write/read and round-trip; no shell calls or overwrites visible. Test file retained. Personal path redacted. Not an independent filesystem inspection or proof of general path isolation. Next: render dch-chart using supplied synthetic data, then history persistence after restart.
+
+## Acceptance test 07 — chart generation
+Operator supplied copied answer with demo values PyMuPDF 95, Xberg 87, Tesseract 78, correctly normalized to 100%, 91.6%, 82.1%. Model reports dch-chart JSON block generated and no tools used. PASS for values, table and normalization; actual graphical bars not independently observed, rendering remains PARTIAL pending screenshot. Next: confirm chart visually, then reopen existing chat after restart and check history. No source modifications.

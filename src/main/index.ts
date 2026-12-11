@@ -18,7 +18,7 @@ let shellInfo: ShellInfo = { platform: process.platform, powershell: null, distr
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1240, height: 800, minWidth: 860, minHeight: 540, backgroundColor: '#14181f', title: 'LM Agent',
+    width: 1240, height: 800, minWidth: 860, minHeight: 540, backgroundColor: '#14181f', title: 'DCH LM Agent',
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
   win.setMenuBarVisibility(false)
@@ -62,6 +62,7 @@ ipcMain.handle('chats:delete', (_e, id: string) => deleteChat(id))
 ipcMain.on('chat:abort', (_e, id: string) => aborts.get(id)?.abort())
 ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean }): Promise<StreamResult> => {
   if (typeof p?.id !== 'string' || !Array.isArray(p.messages)) return { ok: false, error: 'Некорректный запрос' }
+  if (aborts.has(p.id)) throw new Error('Запрос уже выполняется')
   const ctrl = new AbortController()
   aborts.set(p.id, ctrl)
   try {
@@ -78,6 +79,7 @@ ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; wi
 ipcMain.handle('shells:info', async () => (shellInfo = await detectShells()))
 ipcMain.handle('tool:run', async (e, p: { id: string; name: string; args: unknown }) => {
   if (typeof p?.id !== 'string') return 'Ошибка: некорректный запрос'
+  if (aborts.has(p.id)) throw new Error('Запрос уже выполняется')
   const ctrl = new AbortController()
   aborts.set(p.id, ctrl)
   try {
