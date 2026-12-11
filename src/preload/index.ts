@@ -12,7 +12,9 @@ const api = {
   abort: (id: string) => ipcRenderer.send('chat:abort', id),
   pathOf: (f: File) => webUtils.getPathForFile(f),
   reveal: (p: string) => inv<void>('shell:reveal', p),
+  exportChat: (id: string) => inv<boolean>('chat:export', id),
   attach: {
+    pick: () => inv<string[]>('attach:pick'),
     read: (p: string) => inv<Attachment>('attach:read', p),
     onPaths: (cb: (p: string[]) => void) => { ipcRenderer.on('attach:paths', (_e, p: string[]) => cb(p)) }
   },

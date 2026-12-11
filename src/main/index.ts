@@ -93,3 +93,15 @@ ipcMain.handle('shell:reveal', (_e, p: string) => {
   if (typeof p !== 'string' || !fs.existsSync(p)) return
   if (fs.statSync(p).isDirectory()) shell.openPath(p); else shell.showItemInFolder(p)
 })
+
+ipcMain.handle('attach:pick', async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'] })
+  return r.canceled ? [] : r.filePaths
+})
+ipcMain.handle('chat:export', async (_e, id: string) => {
+  const c = getChat(id)
+  const r = await dialog.showSaveDialog(win!, { defaultPath: 'chat-' + c.id + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] })
+  if (r.canceled || !r.filePath) return false
+  fs.writeFileSync(r.filePath, '# ' + c.title + '\n\n' + c.messages.map(m => '## ' + m.role + '\n\n' + m.content).join('\n\n'), 'utf8')
+  return true
+})

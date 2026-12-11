@@ -144,7 +144,7 @@ function drawList() {
       if (c.id === chat.id) { chat = newChat(); renderChat() }
       refreshList()
     }
-    row.onclick = async () => { if (busy || c.id === chat.id) return; chat = await api.chats.get(c.id); renderChat(); drawList() }
+    row.onclick = async () => { if (busy || c.id === chat.id) return; chat = await api.chats.get(c.id); atts = []; drawChips(); renderChat(); drawList() }
     row.append(title, del)
     box.append(row)
   }
@@ -226,14 +226,14 @@ function setBusy(b: boolean) {
 async function send() {
   if (busy) { stopped = true; api.abort(curId); api.abort(curTool); return }
   const text = (($('input') as HTMLTextAreaElement).value).trim()
-  if (!text) return
+  if (!text && !atts.length) return
   if (!($('model') as HTMLSelectElement).value) { ($('settings') as HTMLDialogElement).showModal(); return setStatus(false, 'Нет доступных моделей: проверьте адрес и нажмите «Обновить список моделей»') }
   await saveSettings()
   ;($('input') as HTMLTextAreaElement).value = ''
   $('input').style.height = 'auto'
   stopped = false
   setBusy(true)
-  const content = atts.map(attBlock).join('\n') + (atts.length ? '\n' : '') + text
+  const content = atts.map(attBlock).join('\n') + (atts.length ? '\n' : '') + (text || 'Проанализируй вложения.')
   atts = []
   drawChips()
   chat.messages.push({ role: 'user', content })
@@ -305,7 +305,7 @@ async function init() {
   $('openSettings').onclick = () => dlg.showModal()
   $('closeSettings').onclick = () => dlg.close()
   $('input').addEventListener('input', () => { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px' })
-  $('newChat').onclick = () => { if (busy) return; chat = newChat(); renderChat(); drawList() }
+  $('newChat').onclick = () => { if (busy) return; chat = newChat(); atts = []; drawChips(); renderChat(); drawList() }
   inp('search').oninput = drawList
   $('refresh').onclick = refreshModels
   $('detect').onclick = async () => {
@@ -317,6 +317,8 @@ async function init() {
   }
   $('pickDir').onclick = async () => { const p = await api.pickDir(); if (p) { inp('workDir').value = p; saveSettings() } }
   $('send').onclick = send
+  $('attachFile').onclick = async () => { if (!busy) for (const p of await api.attach.pick()) await addAttachment(p) }
+  $('exportChat').onclick = async () => { if (!busy && chat.messages.length) { await persist(); await api.exportChat(chat.id) } }
   $('revealDir').onclick = () => api.reveal(inp('workDir').value)
   document.addEventListener('dragover', e => e.preventDefault())
   document.addEventListener('drop', e => {
