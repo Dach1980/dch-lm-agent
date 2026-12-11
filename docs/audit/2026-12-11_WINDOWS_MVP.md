@@ -74,3 +74,6 @@ Run 48714151911 build and prerelease jobs PASS; tag v2.3.0-preview-1072cce3, sou
 
 ## 2.3.0 operator setup
 Operator confirms Portable 2.3.0 launched and GitHub settings configured. Connection, token persistence and publication are not yet verified. Next: TEST-13 round trip on agent-reports branch, synthetic marker only; local read-only remains enabled, remote publication explicitly approved. No credentials requested or recorded.
+
+## TEST-13 operator round trip — PARTIAL
+Operator reports GitHub task read, list_dir and marker read PASS. Publication explicitly approved, tool returned unconfirmed publication and local draft TEST-13-ab9e70b5-d1ff-4b9b-b8ed-c59b8e963229.md. Independent GitHub fetch on agent-reports returned 404 for exact report path; publication not verified. Root cause unknown because client catch suppresses HTTP status. Draft prematurely asserted publication PASS; should instead state pending until receipt. Do not retry blindly. Verify PAT Contents write permission, branch configuration, and improve sanitized diagnostics. No credential disclosed.
