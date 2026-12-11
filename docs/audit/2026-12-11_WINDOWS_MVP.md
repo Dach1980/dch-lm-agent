@@ -11,3 +11,6 @@ Download both x64 artifacts after CI, verify install/portable, connection to LM 
 
 ## Windows CI result
 Run #1 (466a594): all steps PASS including typecheck, tests, dist:win and artifact upload. Artifact 16478777244, 165497979 bytes, SHA256 2158199cc2ba6efec35b3542716b06561ff24de4148969ae2140a1301628cb42. https://github.com/Dach1980/dch-lm-agent/actions/runs/48695488313 . Real installed execution remains NOT TESTED. Separate prerelease automation commit 22da766, run 48695672413; publishing pending.
+
+## Prerelease confirmation
+Run 48695672413: Windows build PASS and prerelease job PASS. Release tag v2.1.0-preview-22da7661. https://github.com/Dach1980/dch-lm-agent/releases/tag/v2.1.0-preview-22da7661 . Windows user acceptance still pending. No main merge.
