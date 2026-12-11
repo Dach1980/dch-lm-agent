@@ -53,3 +53,6 @@ Bash script transported via stdin, not WSL command-line argument; UTF-8 streamin
 
 ## Windows 2.2.0 candidate CI
 Run 48711772348 completed successfully (build and prerelease jobs). Candidate commit 8e3c440e5fe0675e6150970adedf4ebbfe4420fa, tag v2.2.0-preview-8e3c440e. Windows tests and EXE packaging passed; Linux-only actual Bash stdin test skipped on Windows. Operator WSL regression and read-only GUI acceptance remain pending. Main unchanged.
+
+## 2.2.0 Portable launch acceptance
+Operator confirms 2.2.0 launches. Screenshot shows UI, two prior chat entries, selected Qwen4 model, workspace and Research Mode. Launch and visible history index PASS; reopening contents, LM Studio generation, read-only setting and WSL variable transport not yet tested on this version. Next: verify read-only checkbox and harmless read-only tool behavior, then explicitly enable approved shell mode for stdin regression. Screenshot not published (personal path).
