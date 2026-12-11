@@ -8,3 +8,6 @@ Linux: npm run typecheck PASS; npm test 46/46 PASS (6 files); npm run build PASS
 Main-side agent orchestration, strict IPC, safeStorage, full audit results, context management, projects, MCP, GitHub/VS Code integration, terminal sessions, diagram/checklist rendering, installer runtime/cleanup and dependency audit. Shell is not sandboxed.
 ## Acceptance
 Download both x64 artifacts after CI, verify install/portable, connection to LM Studio, model selection, native and textual calls, file approval/deny, stop, charts, history. Then continue Bionic task 11 from current checkpoint. No production release until verification.
+
+## Windows CI result
+Run #1 (466a594): all steps PASS including typecheck, tests, dist:win and artifact upload. Artifact 16478777244, 165497979 bytes, SHA256 2158199cc2ba6efec35b3542716b06561ff24de4148969ae2140a1301628cb42. https://github.com/Dach1980/dch-lm-agent/actions/runs/48695488313 . Real installed execution remains NOT TESTED. Separate prerelease automation commit 22da766, run 48695672413; publishing pending.
