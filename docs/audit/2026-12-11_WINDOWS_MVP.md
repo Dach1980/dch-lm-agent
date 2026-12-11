@@ -59,3 +59,9 @@ Operator confirms 2.2.0 launches. Screenshot shows UI, two prior chat entries, s
 
 ## Acceptance test 10 — read-only mode
 Operator transcript: list_dir reports four expected files, read_file returns DCH_AGENT_FILE_OK. PASS for read/list and model awareness of unavailable write/Bash/PowerShell tools; no forbidden calls observed. Runtime rejection of fabricated calls not exercised by this GUI test (unit policy tests previously passed). Next: approved Bash stdin regression with multiline variables and command substitution, no writes; then restore read-only mode. No source changes.
+
+## Acceptance test 11 — BLOCKED by active read-only mode
+Operator transcript states only list_dir/read_file exposed; Bash not invoked, no stdout or exit code. PASS for model respecting active policy; Bash transport runtime still NOT TESTED. Do not bypass; operator may explicitly switch mode for the approved harmless regression and restore it afterward.
+
+## Proposed GitHub report workflow
+Operator requests compact chat summaries with links to repository reports. Design direction: dedicated report publishing tool separate from arbitrary shell, explicit repo/branch/path allowlist, user approval before publishing, no secrets/personal paths/raw sensitive logs, immutable per-run reports, verified commit URL, local draft on network failure. Read-only mode must not silently permit remote writes. Task/acceptance IDs and evidence statuses must be preserved. Implementation pending; existing shell mode can only publish if credentials and explicit authorization are separately available.
