@@ -1,0 +1,340 @@
+import 'highlight.js/styles/github-dark.css'
+import './style.css'
+import type { Attachment, Chat, ChatMeta, Delta, Message, Settings } from '../shared/types'
+import { renderMd } from './markdown'
+
+const $ = (id: string) => document.getElementById(id)!
+const inp = (id: string) => $(id) as HTMLInputElement
+const api = window.api
+const esc = (t: string) => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)
+const newChat = (): Chat => ({ id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: 'Новый чат', updated: Date.now(), messages: [] })
+
+let S: Settings
+let chat = newChat()
+let list: ChatMeta[] = []
+let busy = false
+let curId = ''
+let curTool = ''
+let atts: Attachment[] = []
+let ready: Promise<void> = Promise.resolve()
+const cards = new Map<string, { append: (t: string) => void }>()
+let onDelta: ((d: Delta) => void) | null = null
+api.onDelta(d => onDelta?.(d))
+api.onToolChunk(d => cards.get(d.id)?.append(d.text))
+api.attach.onPaths(paths => ready.then(() => paths.forEach(addAttachment)))
+
+const scroll = () => { const c = $('chat'); c.scrollTop = c.scrollHeight }
+function applyTheme() {
+  if (S.theme === 'light' || S.theme === 'dark') document.documentElement.dataset.theme = S.theme
+  else delete document.documentElement.dataset.theme
+}
+function setStatus(ok: boolean, text: string) { const s = $('status'); s.textContent = text; s.className = ok ? 'ok' : 'bad' }
+
+async function saveSettings() {
+  S = {
+    ...S,
+    baseUrl: inp('baseUrl').value, apiKey: inp('apiKey').value, workDir: inp('workDir').value,
+    temperature: Number.isFinite(inp('temperature').valueAsNumber) ? inp('temperature').valueAsNumber : 0.7,
+    systemPrompt: ($('systemPrompt') as HTMLTextAreaElement).value,
+    toolsEnabled: inp('toolsEnabled').checked, autoApproveWrites: inp('autoApproveWrites').checked,
+    theme: ($('theme') as HTMLSelectElement).value,
+    wslDistro: $('wslDistro').childElementCount ? ($('wslDistro') as HTMLSelectElement).value : S.wslDistro,
+    model: ($('model') as HTMLSelectElement).value || S.model
+  }
+  applyTheme()
+  await api.setSettings(S)
+}
+
+async function refreshModels() {
+  await saveSettings()
+  const r = await api.models()
+  const sel = $('model') as HTMLSelectElement
+  sel.innerHTML = ''
+  if (!r.ok) return setStatus(false, r.error)
+  r.models.forEach(id => sel.add(new Option(id, id)))
+  if (r.models.includes(S.model)) sel.value = S.model; else S.model = sel.value
+  await api.setSettings(S)
+  setStatus(true, r.models.length ? `Подключено, моделей: ${r.models.length}` : 'Подключено, но в LM Studio не загружена ни одна модель')
+}
+
+/* ---------- сообщения ---------- */
+function addMsg(role: 'user' | 'assistant') {
+  $('chat').querySelector('.empty')?.remove()
+  const el = document.createElement('div')
+  el.className = 'msg ' + role
+  const body = document.createElement('div')
+  body.className = 'body'
+  el.append(body)
+  $('chat').append(el)
+  let thinkEl: HTMLDetailsElement | null = null
+  return {
+    el, body,
+    think(t: string) {
+      if (!thinkEl) {
+        thinkEl = document.createElement('details')
+        thinkEl.innerHTML = '<summary>Рассуждения модели</summary><div></div>'
+        el.prepend(thinkEl)
+      }
+      thinkEl.lastElementChild!.textContent = t
+    }
+  }
+}
+
+function addTool(name: string, args: string) {
+  const d = document.createElement('details')
+  d.className = 'tool'
+  let short = args
+  try { short = String(Object.values(JSON.parse(args))[0] ?? '') } catch { /* аргументы не JSON */ }
+  d.innerHTML = `<summary><b>${esc(name)}</b> ${esc(short.slice(0, 80))}</summary><pre></pre><pre></pre>`
+  d.children[1].textContent = args
+  d.children[2].textContent = 'Выполняется…'
+  $('chat').append(d)
+  scroll()
+  let started = false
+  return {
+    setResult: (t: string) => { d.children[2].textContent = t },
+    append: (t: string) => { if (!started) { d.children[2].textContent = ''; started = true } d.children[2].textContent += t; scroll() }
+  }
+}
+
+function renderChat() {
+  const c = $('chat')
+  c.innerHTML = ''
+  if (!chat.messages.length) { const h = new Date().getHours()
+    const hi = h < 5 ? 'Доброй ночи' : h < 12 ? 'Доброе утро' : h < 18 ? 'Добрый день' : 'Добрый вечер'
+    c.innerHTML = `<div class="empty"><span class="spark">✻</span><h2>${hi}.<br>Чем помочь?</h2></div>`
+    return
+  }
+  const results = new Map(chat.messages.filter(m => m.role === 'tool').map(m => [m.tool_call_id, m.content]))
+  for (const m of chat.messages) {
+    if (m.role === 'user') addMsg('user').body.textContent = shown(m.content)
+    else if (m.role === 'assistant') {
+      if (m.content.trim()) addMsg('assistant').body.innerHTML = renderMd(m.content)
+      for (const tc of m.tool_calls ?? []) addTool(tc.function.name, tc.function.arguments).setResult(results.get(tc.id) ?? '')
+    }
+  }
+  scroll()
+}
+
+/* ---------- список чатов ---------- */
+function drawList() {
+  const q = inp('search').value.toLowerCase()
+  const box = $('chatList')
+  box.innerHTML = ''
+  const day = 86400000, start = new Date().setHours(0, 0, 0, 0)
+  const groupOf = (t: number) => (t >= start ? 'Сегодня' : t >= start - day ? 'Вчера' : 'Ранее')
+  let last = ''
+  for (const c of list.filter(c => c.title.toLowerCase().includes(q))) {
+    const g = groupOf(c.updated)
+    if (g !== last) { const h = document.createElement('div'); h.className = 'group'; h.textContent = g; box.append(h); last = g }
+    const row = document.createElement('div')
+    row.className = 'chat-item' + (c.id === chat.id ? ' active' : '')
+    const title = document.createElement('span')
+    title.textContent = c.title
+    title.title = 'Двойной щелчок — переименовать'
+    title.ondblclick = e => { e.stopPropagation(); rename(c, row, title) }
+    const del = document.createElement('button')
+    del.textContent = '×'
+    del.title = 'Удалить чат'
+    del.onclick = async e => {
+      e.stopPropagation()
+      if (busy) return
+      await api.chats.remove(c.id)
+      if (c.id === chat.id) { chat = newChat(); renderChat() }
+      refreshList()
+    }
+    row.onclick = async () => { if (busy || c.id === chat.id) return; chat = await api.chats.get(c.id); renderChat(); drawList() }
+    row.append(title, del)
+    box.append(row)
+  }
+}
+
+function rename(c: ChatMeta, row: HTMLElement, title: HTMLElement) {
+  const field = document.createElement('input')
+  field.value = c.title
+  field.onclick = e => e.stopPropagation()
+  let done = false
+  const finish = async (ok: boolean) => {
+    if (done) return
+    done = true
+    const name = field.value.trim()
+    if (ok && name && name !== c.title) {
+      const full = c.id === chat.id ? chat : await api.chats.get(c.id)
+      full.title = name
+      await api.chats.save(full)
+      if (c.id === chat.id) chat.title = name
+    }
+    refreshList()
+  }
+  field.onkeydown = e => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false) }
+  field.onblur = () => finish(true)
+  row.replaceChild(field, title)
+  field.focus()
+  field.select()
+}
+async function refreshList() { list = await api.chats.list(); drawList() }
+
+async function persist() {
+  const first = chat.messages.find(m => m.role === 'user')
+  if (chat.title === 'Новый чат' && first) chat.title = shown(first.content, true).trim().slice(0, 40) || 'Вложения'
+  chat.updated = Date.now()
+  await api.chats.save(chat)
+  refreshList()
+}
+
+/* ---------- вложения ---------- */
+const attBlock = (a: Attachment) => `<attachment path="${a.path}" type="${a.kind}">\n${a.kind === 'binary' ? '(бинарный файл, содержимое не показано)' : a.text}\n</attachment>`
+const shown = (c: string, strip = false) =>
+  c.replace(/<attachment path="([^"]*)"[^>]*>[\s\S]*?<\/attachment>\n?/g, (_m, p: string) => (strip ? '' : `[Вложение: ${p.split(/[\\/]/).pop()}]\n`))
+
+async function addAttachment(p: string) {
+  const a = await api.attach.read(p)
+  if (a.kind === 'missing' || atts.some(x => x.path === a.path)) return
+  atts.push(a)
+  if (a.kind === 'dir') { inp('workDir').value = a.path; await saveSettings() }
+  drawChips()
+}
+function drawChips() {
+  const box = $('chips')
+  box.innerHTML = ''
+  for (const a of atts) {
+    const chip = document.createElement('span')
+    chip.className = 'chip'
+    const name = document.createElement('button')
+    name.textContent = a.kind === 'dir' ? a.name + ' · рабочая папка' : a.name
+    name.title = a.path + ' — показать в проводнике'
+    name.onclick = () => api.reveal(a.path)
+    const x = document.createElement('button')
+    x.textContent = '×'
+    x.setAttribute('aria-label', 'Убрать вложение')
+    x.onclick = () => { atts = atts.filter(y => y !== a); drawChips() }
+    chip.append(name, x)
+    box.append(chip)
+  }
+}
+
+/* ---------- отправка и цикл агента ---------- */
+function setBusy(b: boolean) {
+  busy = b
+  const btn = $('send')
+  btn.textContent = b ? '■' : '↑'
+  btn.setAttribute('aria-label', b ? 'Остановить' : 'Отправить')
+  btn.classList.toggle('stop', b)
+}
+
+async function send() {
+  if (busy) { api.abort(curId); api.abort(curTool); return }
+  const text = (($('input') as HTMLTextAreaElement).value).trim()
+  if (!text) return
+  if (!($('model') as HTMLSelectElement).value) { ($('settings') as HTMLDialogElement).showModal(); return setStatus(false, 'Нет доступных моделей: проверьте адрес и нажмите «Обновить список моделей»') }
+  await saveSettings()
+  ;($('input') as HTMLTextAreaElement).value = ''
+  $('input').style.height = 'auto'
+  setBusy(true)
+  const content = atts.map(attBlock).join('\n') + (atts.length ? '\n' : '') + text
+  atts = []
+  drawChips()
+  chat.messages.push({ role: 'user', content })
+  addMsg('user').body.textContent = shown(content)
+  try {
+    for (let step = 0; step < 12; step++) {
+      const id = 'r' + Date.now()
+      curId = id
+      const m = addMsg('assistant')
+      let acc = '', think = '', raf = 0
+      onDelta = d => {
+        if (d.id !== id) return
+        if (d.type === 'think') { think += d.text; m.think(think); return }
+        acc += d.text
+        if (!raf) raf = requestAnimationFrame(() => { raf = 0; m.body.innerHTML = renderMd(acc); scroll() })
+      }
+      const r = await api.stream({ id, messages: chat.messages, withTools: S.toolsEnabled })
+      cancelAnimationFrame(raf)
+      if (!r.ok) { m.body.innerHTML = `<span class="err">${esc(r.error)}</span>`; break }
+      m.body.innerHTML = renderMd(r.content)
+      const msg: Message = { role: 'assistant', content: r.content }
+      if (r.tool_calls.length) msg.tool_calls = r.tool_calls
+      chat.messages.push(msg)
+      if (!r.tool_calls.length) { if (!r.content.trim()) m.body.textContent = '(пустой ответ)'; break }
+      if (!r.content.trim()) m.el.remove()
+      for (const tc of r.tool_calls) {
+        const card = addTool(tc.function.name, tc.function.arguments)
+        curTool = 't' + Date.now() + tc.id
+        cards.set(curTool, card)
+        const out = await api.runTool({ id: curTool, name: tc.function.name, args: tc.function.arguments })
+        card.setResult(out)
+        chat.messages.push({ role: 'tool', tool_call_id: tc.id, content: out })
+      }
+    }
+  } finally {
+    onDelta = null
+    setBusy(false)
+    await persist()
+    scroll()
+  }
+}
+
+/* ---------- инициализация ---------- */
+async function init() {
+  S = await api.getSettings()
+  for (const k of ['baseUrl', 'apiKey', 'workDir'] as const) inp(k).value = S[k]
+  inp('temperature').value = String(S.temperature)
+  ;($('systemPrompt') as HTMLTextAreaElement).value = S.systemPrompt
+  inp('toolsEnabled').checked = S.toolsEnabled
+  ;($('theme') as HTMLSelectElement).value = S.theme
+  applyTheme()
+  api.shells().then(async info => {
+    $('explorerRow').hidden = info.platform !== 'win32'
+    if (info.platform === 'win32') inp('explorerMenu').checked = await api.explorer.status()
+    if (info.platform !== 'win32') { $('wslRow').hidden = true; $('shellInfo').textContent = 'Команды выполняются в bash.'; return }
+    const sel = $('wslDistro') as HTMLSelectElement
+    sel.innerHTML = ''
+    sel.add(new Option('По умолчанию', ''))
+    info.distros.forEach(d => sel.add(new Option(d, d)))
+    sel.value = S.wslDistro
+    $('shellInfo').textContent = `PowerShell: ${info.powershell ?? 'не найден'}. WSL: ${info.distros.join(', ') || 'не найден'}.`
+  })
+  inp('autoApproveWrites').checked = S.autoApproveWrites
+  for (const k of ['baseUrl', 'apiKey', 'workDir', 'temperature', 'systemPrompt', 'toolsEnabled', 'autoApproveWrites', 'model', 'theme', 'wslDistro']) $(k).addEventListener('change', saveSettings)
+
+  const dlg = $('settings') as HTMLDialogElement
+  $('openSettings').onclick = () => dlg.showModal()
+  $('closeSettings').onclick = () => dlg.close()
+  $('input').addEventListener('input', () => { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px' })
+  $('newChat').onclick = () => { if (busy) return; chat = newChat(); renderChat(); drawList() }
+  inp('search').oninput = drawList
+  $('refresh').onclick = refreshModels
+  $('detect').onclick = async () => {
+    setStatus(true, 'Ищу LM Studio…')
+    const u = await api.detect()
+    if (!u) return setStatus(false, 'LM Studio не найден. Запустите Local Server или введите адрес вручную.')
+    inp('baseUrl').value = u
+    refreshModels()
+  }
+  $('pickDir').onclick = async () => { const p = await api.pickDir(); if (p) { inp('workDir').value = p; saveSettings() } }
+  $('send').onclick = send
+  $('revealDir').onclick = () => api.reveal(inp('workDir').value)
+  document.addEventListener('dragover', e => e.preventDefault())
+  document.addEventListener('drop', e => {
+    e.preventDefault()
+    for (const f of Array.from(e.dataTransfer?.files ?? [])) { const p = api.pathOf(f); if (p) addAttachment(p) }
+  })
+  inp('explorerMenu').onchange = async () => {
+    const want = inp('explorerMenu').checked
+    inp('explorerMenu').checked = await api.explorer.set(want)
+    $('explorerNote').textContent = inp('explorerMenu').checked === want
+      ? 'Готово. В Windows 11 пункт находится в «Показать дополнительные параметры».' : 'Не удалось изменить реестр.'
+  }
+  $('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } })
+  $('chat').addEventListener('click', e => {
+    const b = e.target as HTMLElement
+    if (!b.classList.contains('copy')) return
+    navigator.clipboard.writeText(b.parentElement!.querySelector('code')!.textContent ?? '')
+    b.textContent = 'Скопировано'
+    setTimeout(() => (b.textContent = 'Копировать'), 1200)
+  })
+  renderChat()
+  refreshList()
+  refreshModels()
+}
+ready = init()

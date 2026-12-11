@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>LM Agent</title>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <div class="brand"><span class="spark">✻</span> LM Agent</div>
+    <button id="newChat" class="new">+ Новый чат</button>
+    <input id="search" placeholder="Поиск по чатам">
+    <nav id="chatList"></nav>
+    <button id="openSettings" class="side-btn">Настройки</button>
+  </aside>
+  <main>
+    <div id="chat"></div>
+    <div id="composerWrap">
+      <div id="composer">
+        <div id="chips"></div>
+        <textarea id="input" rows="1" placeholder="Чем могу помочь?"></textarea>
+        <div class="bar">
+          <select id="model" title="Модель"></select>
+          <span class="grow"></span>
+          <button id="send" aria-label="Отправить">↑</button>
+        </div>
+      </div>
+      <p class="foot">Модель работает локально через LM Studio и может ошибаться.</p>
+    </div>
+  </main>
+</div>
+
+<dialog id="settings">
+  <div class="dlg-body">
+    <h2>Настройки</h2>
+    <label for="baseUrl">Адрес LM Studio API</label>
+    <div class="row"><input id="baseUrl" spellcheck="false"><button id="detect">Найти</button></div>
+    <label for="apiKey">API-ключ</label>
+    <input id="apiKey" type="password" placeholder="не нужен, если не включён в LM Studio">
+    <div class="row"><button id="refresh">Обновить список моделей</button></div>
+    <div id="status"></div>
+
+    <label for="systemPrompt">Системный промпт</label>
+    <textarea id="systemPrompt" rows="4"></textarea>
+    <div class="row">
+      <div class="col"><label for="temperature">Температура</label><input id="temperature" type="number" min="0" max="2" step="0.1"></div>
+      <div class="col"><label for="theme">Тема</label>
+        <select id="theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></div>
+    </div>
+
+    <div id="wslRow"><label for="wslDistro">Ubuntu (WSL) для команд bash</label><select id="wslDistro"></select></div>
+    <p class="hint" id="shellInfo"></p>
+    <label class="check"><input id="toolsEnabled" type="checkbox"> Агент может работать с файлами и командами</label>
+    <label for="workDir">Рабочая папка</label>
+    <div class="row"><input id="workDir" spellcheck="false"><button id="pickDir">Выбрать</button><button id="revealDir">Открыть</button></div>
+    <label class="check"><input id="autoApproveWrites" type="checkbox"> Не спрашивать при записи файлов</label>
+    <p class="hint">Команды в терминале всегда требуют подтверждения.</p>
+    <div id="explorerRow"><label class="check"><input id="explorerMenu" type="checkbox"> Пункт «Спросить LM Agent» в меню Проводника</label><p class="hint" id="explorerNote"></p></div>
+    <div class="row end"><button id="closeSettings" class="primary">Готово</button></div>
+  </div>
+</dialog>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

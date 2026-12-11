@@ -1,0 +1,32 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { Attachment, Chat, ChatMeta, Delta, Message, Settings, ShellInfo, StreamResult, ToolChunk } from '../shared/types'
+
+const inv = <T>(ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a) as Promise<T>
+const api = {
+  getSettings: () => inv<Settings>('settings:get'),
+  setSettings: (s: Settings) => inv<void>('settings:set', s),
+  pickDir: () => inv<string | null>('dir:pick'),
+  detect: () => inv<string | null>('lm:detect'),
+  models: () => inv<{ ok: true; models: string[] } | { ok: false; error: string }>('lm:models'),
+  stream: (p: { id: string; messages: Message[]; withTools: boolean }) => inv<StreamResult>('chat:stream', p),
+  abort: (id: string) => ipcRenderer.send('chat:abort', id),
+  pathOf: (f: File) => webUtils.getPathForFile(f),
+  reveal: (p: string) => inv<void>('shell:reveal', p),
+  attach: {
+    read: (p: string) => inv<Attachment>('attach:read', p),
+    onPaths: (cb: (p: string[]) => void) => { ipcRenderer.on('attach:paths', (_e, p: string[]) => cb(p)) }
+  },
+  explorer: { status: () => inv<boolean>('menu:status'), set: (on: boolean) => inv<boolean>('menu:set', on) },
+  shells: () => inv<ShellInfo>('shells:info'),
+  runTool: (p: { id: string; name: string; args: string }) => inv<string>('tool:run', p),
+  onToolChunk: (cb: (d: ToolChunk) => void) => { ipcRenderer.on('tool:chunk', (_e, d: ToolChunk) => cb(d)) },
+  onDelta: (cb: (d: Delta) => void) => { ipcRenderer.on('chat:delta', (_e, d: Delta) => cb(d)) },
+  chats: {
+    list: () => inv<ChatMeta[]>('chats:list'),
+    get: (id: string) => inv<Chat>('chats:get', id),
+    save: (c: Chat) => inv<void>('chats:save', c),
+    remove: (id: string) => inv<void>('chats:delete', id)
+  }
+}
+contextBridge.exposeInMainWorld('api', api)
+export type Api = typeof api

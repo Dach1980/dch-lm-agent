@@ -1,0 +1,74 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Message, Settings, ToolCall } from '../shared/types'
+
+export function apiBase(s: Settings): string {
+  let u = s.baseUrl.trim().replace(/\/+$/, '')
+  if (!/\/v1$/.test(u)) u += '/v1'
+  return u
+}
+const headers = (s: Settings) => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (s.apiKey || 'lm-studio') })
+
+export async function detect(): Promise<string | null> {
+  const cands: string[] = []
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.lmstudio', '.internal', 'http-server-config.json'), 'utf8'))
+    if (cfg.port) cands.push(`http://localhost:${cfg.port}/v1`)
+  } catch { /* конфига нет — идём дальше */ }
+  cands.push('http://localhost:1234/v1', 'http://127.0.0.1:1234/v1')
+  for (const u of new Set(cands)) {
+    try {
+      const r = await fetch(u + '/models', { signal: AbortSignal.timeout(1500) })
+      if (r.ok || r.status === 401) return u
+    } catch { /* пробуем следующий */ }
+  }
+  return null
+}
+
+export async function listModels(s: Settings): Promise<string[]> {
+  const r = await fetch(apiBase(s) + '/models', { headers: headers(s), signal: AbortSignal.timeout(5000) })
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  const j = (await r.json()) as { data?: { id: string }[] }
+  return (j.data ?? []).map(m => m.id).filter(id => !/embed/i.test(id))
+}
+
+export async function streamChat(
+  s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
+  onDelta: (type: 'content' | 'think', text: string) => void
+): Promise<{ content: string; tool_calls: ToolCall[] }> {
+  const body: Record<string, unknown> = {
+    model: s.model, temperature: s.temperature, stream: true,
+    messages: [{ role: 'system', content: s.systemPrompt + envNote }, ...messages]
+  }
+  if (tools) body.tools = tools
+  const res = await fetch(apiBase(s) + '/chat/completions', { method: 'POST', headers: headers(s), body: JSON.stringify(body), signal })
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 400)}`)
+
+  const dec = new TextDecoder()
+  const calls: ToolCall[] = []
+  let buf = '', content = ''
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    buf += dec.decode(chunk, { stream: true })
+    let i: number
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim()
+      buf = buf.slice(i + 1)
+      if (!line.startsWith('data:')) continue
+      const data = line.slice(5).trim()
+      if (data === '[DONE]') continue
+      let d
+      try { d = JSON.parse(data).choices?.[0]?.delta } catch { continue }
+      if (!d) continue
+      if (d.reasoning_content) onDelta('think', d.reasoning_content)
+      if (d.content) { content += d.content; onDelta('content', d.content) }
+      for (const tc of d.tool_calls ?? []) {
+        const c = (calls[tc.index ?? 0] ||= { id: '', type: 'function', function: { name: '', arguments: '' } })
+        if (tc.id) c.id = tc.id
+        if (tc.function?.name) c.function.name += tc.function.name
+        if (tc.function?.arguments) c.function.arguments += tc.function.arguments
+      }
+    }
+  }
+  return { content, tool_calls: calls.filter(Boolean).map((c, n) => ({ ...c, id: c.id || `call_${Date.now()}_${n}` })) }
+}

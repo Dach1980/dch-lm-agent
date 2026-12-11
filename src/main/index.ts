@@ -1,0 +1,93 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Chat, Message, Settings, ShellInfo, StreamResult } from '../shared/types'
+import { installMenu, isMenuInstalled, readAttachment, removeMenu } from './explorer'
+import { parseLaunchArgs } from './launch'
+import { detect, listModels, streamChat } from './llm'
+import { loadSettings, saveSettings } from './settings'
+import { deleteChat, getChat, listChats, saveChat } from './store'
+import { detectShells } from './shells'
+import { buildTools, envNote, runTool } from './tools'
+
+let win: BrowserWindow | null = null
+const aborts = new Map<string, AbortController>()
+const launchArgs = (argv: string[]) => parseLaunchArgs(argv.slice(app.isPackaged ? 1 : 2), fs.existsSync)
+let pending: string[] = launchArgs(process.argv)
+let shellInfo: ShellInfo = { platform: process.platform, powershell: null, distros: [] }
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1240, height: 800, minWidth: 860, minHeight: 540, backgroundColor: '#14181f', title: 'LM Agent',
+    webPreferences: { preload: path.join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false }
+  })
+  win.setMenuBarVisibility(false)
+  win.webContents.on('did-finish-load', () => { if (pending.length) { win?.webContents.send('attach:paths', pending); pending = [] } })
+  if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else win.loadFile(path.join(__dirname, '../renderer/index.html'))
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', (_e, argv) => {
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
+    const p = launchArgs(argv)
+    if (p.length) win.webContents.send('attach:paths', p)
+  })
+  app.whenReady().then(() => { if (app.isPackaged) app.setAsDefaultProtocolClient('lmagent'); createWindow(); detectShells().then(i => (shellInfo = i)) })
+  app.on('window-all-closed', () => app.quit())
+}
+
+ipcMain.handle('settings:get', () => loadSettings())
+ipcMain.handle('settings:set', (_e, s: Partial<Settings>) => saveSettings(s))
+ipcMain.handle('dir:pick', async () => {
+  const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] })
+  return r.canceled ? null : r.filePaths[0]
+})
+ipcMain.handle('lm:detect', () => detect())
+ipcMain.handle('lm:models', async () => {
+  try { return { ok: true, models: await listModels(loadSettings()) } }
+  catch (e) { return { ok: false, error: 'Нет связи с LM Studio: ' + (e as Error).message + '. Включите Local Server или проверьте адрес.' } }
+})
+
+ipcMain.handle('chats:list', () => listChats())
+ipcMain.handle('chats:get', (_e, id: string) => getChat(id))
+ipcMain.handle('chats:save', (_e, c: Chat) => saveChat(c))
+ipcMain.handle('chats:delete', (_e, id: string) => deleteChat(id))
+
+ipcMain.on('chat:abort', (_e, id: string) => aborts.get(id)?.abort())
+ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean }): Promise<StreamResult> => {
+  if (typeof p?.id !== 'string' || !Array.isArray(p.messages)) return { ok: false, error: 'Некорректный запрос' }
+  const ctrl = new AbortController()
+  aborts.set(p.id, ctrl)
+  try {
+    const s = loadSettings()
+    const r = await streamChat(s, p.messages, p.withTools ? buildTools(shellInfo) : null, envNote(shellInfo, s), ctrl.signal,
+      (type, text) => e.sender.send('chat:delta', { id: p.id, type, text }))
+    return { ok: true, ...r }
+  } catch (err) {
+    const x = err as Error
+    return { ok: false, error: x.name === 'AbortError' ? 'Остановлено' : x.message }
+  } finally { aborts.delete(p.id) }
+})
+
+ipcMain.handle('shells:info', async () => (shellInfo = await detectShells()))
+ipcMain.handle('tool:run', async (e, p: { id: string; name: string; args: unknown }) => {
+  if (typeof p?.id !== 'string') return 'Ошибка: некорректный запрос'
+  const ctrl = new AbortController()
+  aborts.set(p.id, ctrl)
+  try {
+    return await runTool(loadSettings(), win, shellInfo, String(p.name), p.args,
+      { signal: ctrl.signal, onChunk: text => e.sender.send('tool:chunk', { id: p.id, text }) })
+  } finally { aborts.delete(p.id) }
+})
+
+ipcMain.handle('attach:read', (_e, p: string) => readAttachment(String(p)))
+ipcMain.handle('menu:status', () => isMenuInstalled())
+ipcMain.handle('menu:set', async (_e, on: boolean) => { if (on) await installMenu(); else await removeMenu(); return isMenuInstalled() })
+ipcMain.handle('shell:reveal', (_e, p: string) => {
+  if (typeof p !== 'string' || !fs.existsSync(p)) return
+  if (fs.statSync(p).isDirectory()) shell.openPath(p); else shell.showItemInFolder(p)
+})
