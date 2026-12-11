@@ -97,3 +97,6 @@ Operator transcript shows local read_file and list_dir instead of github_read_ta
 Operator reports collapsed system prompt and bare task path in textual mode. Prevent flex shrink, set resizable minimum height, Save awaits persistence. Chat request includes exact registered inventory and explicit GitHub textual call example; historical arguments decoded as objects. Bare paths remain non-executable. Typecheck, 69 tests and Linux build PASS; Windows and real LM Studio acceptance pending.
 
 Windows preview CI run 48719866183: success. Windows executable artifact generated; operator UI/Qwen4 acceptance pending.
+
+### 2.3.1 — operator visual acceptance
+Screenshots after restart confirm readable expanded system prompt, Save button, retained LM Studio connection (7 models), GitHub target/branch/token and publish toggle, text compatibility enabled, read-only disabled. Visual acceptance PASS; editing/persistence of changed prompt and real TEST-11 execution not yet verified.
