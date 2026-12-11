@@ -32,3 +32,6 @@ Operator supplied transcript: run_bash requested `echo DCH_AGENT_DENIAL_TEST`; t
 
 ## Acceptance test 05 — emergency stop
 Operator transcript shows run_bash `echo DCH_STOP_TEST_STARTED; sleep 30; echo DCH_STOP_TEST_FINISHED`, actual start marker followed by '[Остановлено пользователем]', no finish marker, send control restored in supplied transcript. PASS for basic UI cancellation and reported interrupted operation. Exact elapsed time and termination of all WSL descendants not independently verified. No repeat visible. Next: isolated file tool write/read/list test, charts and persistence. 
+
+## Acceptance test 06 — multi-step file tools
+Operator-supplied transcript reports list_dir returned empty workspace, write_file created dch_agent_test_06.txt with DCH_AGENT_FILE_OK after requesting approval, read_file returned exact marker. PASS for reported list/write/read and round-trip; no shell calls or overwrites visible. Test file retained. Personal path redacted. Not an independent filesystem inspection or proof of general path isolation. Next: render dch-chart using supplied synthetic data, then history persistence after restart.
