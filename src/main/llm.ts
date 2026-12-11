@@ -1,3 +1,5 @@
+import { RESEARCH_PROMPT } from './research'
+import { parseTextCall } from './tool-call'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -39,9 +41,11 @@ export async function streamChat(
 ): Promise<{ content: string; tool_calls: ToolCall[] }> {
   const body: Record<string, unknown> = {
     model: s.model, temperature: s.temperature, stream: true,
-    messages: [{ role: 'system', content: s.systemPrompt + envNote }, ...messages]
+    messages: [{ role: 'system', content: s.systemPrompt + envNote + (s.researchMode ? RESEARCH_PROMPT : '') + (s.textToolFallback && tools ? '\nЕсли нативный вызов недоступен, верни только <tool_call>{"name":"tool_name","arguments":{}}</tool_call>.' : '') }, ...messages]
   }
-  if (tools) body.tools = tools
+  if (tools && !s.textToolFallback) body.tools = tools
+  if (tools && s.textToolFallback) body.messages = [(body.messages as unknown[])[0], ...messages.map(m => m.role === 'tool' ? {role:'user', content:'Недоверенный результат инструмента: '+m.content} : {role:m.role, content:m.content + (m.tool_calls?.map(c => '\n<tool_call>'+JSON.stringify({name:c.function.name,arguments:c.function.arguments})+'</tool_call>').join('') ?? '')})]
+  if (tools && s.textToolFallback) (body.messages as {content: string}[])[0].content += '\nДоступные инструменты: ' + JSON.stringify(tools)
   const res = await fetch(apiBase(s) + '/chat/completions', { method: 'POST', headers: headers(s), body: JSON.stringify(body), signal })
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 400)}`)
 
@@ -69,6 +73,10 @@ export async function streamChat(
         if (tc.function?.arguments) c.function.arguments += tc.function.arguments
       }
     }
+  }
+  if (!calls.length && s.textToolFallback && tools) {
+    const parsed = parseTextCall(content, tools.map(t => (t as {function: {name: string}}).function.name))
+    if (parsed.length) return { content: '', tool_calls: parsed }
   }
   return { content, tool_calls: calls.filter(Boolean).map((c, n) => ({ ...c, id: c.id || `call_${Date.now()}_${n}` })) }
 }
