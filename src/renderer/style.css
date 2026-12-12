@@ -94,3 +94,11 @@ label.check{display:flex;gap:8px;color:var(--text)}
 /* Keep settings controls at their intrinsic height inside the scrollable flex dialog. */
 .dlg-body > *{flex-shrink:0}
 #systemPrompt{min-height:160px;resize:vertical;line-height:1.5;overflow:auto}
+#lab{width:min(850px,94vw);padding:24px;max-height:90vh;overflow:auto}
+#lab pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:12px}
+#lab textarea{width:100%;margin:12px 0}
+#lab button{border:1px solid var(--line);border-radius:8px;padding:8px}
+#lab #fresh{background:#147c90;color:white}
+#lab button:disabled{opacity:.45}
+#lab #flow{max-width:620px;margin:12px auto}
+#autoRoute{width:auto}

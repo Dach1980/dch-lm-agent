@@ -1,3 +1,5 @@
+import {openLab} from './lab'
+import {route} from './plan'
 import 'highlight.js/styles/github-dark.css'
 import './style.css'
 import type { Attachment, Chat, ChatMeta, Delta, Message, Settings } from '../shared/types'
@@ -229,6 +231,9 @@ async function send() {
   if (busy) { stopped = true; api.abort(curId); api.abort(curTool); return }
   const text = (($('input') as HTMLTextAreaElement).value).trim()
   if (!text && !atts.length) return
+  const models=$("model") as HTMLSelectElement
+  const chosen=inp("autoRoute").checked&&route(Array.from(models.options,o=>o.value),text)
+  if(chosen)models.value=chosen
   if (!($('model') as HTMLSelectElement).value) { ($('settings') as HTMLDialogElement).showModal(); return setStatus(false, 'Нет доступных моделей: проверьте адрес и нажмите «Обновить список моделей»') }
   await saveSettings()
   ;($('input') as HTMLTextAreaElement).value = ''
@@ -297,6 +302,7 @@ function updateWorkspace() {
   $('modeStatus').textContent = S.researchMode ? 'Research Mode' : 'Обычный чат'
 }
 async function init() {
+  $("openLab").onclick=()=>{if(!busy&&S)openLab(S)}
   S = await api.getSettings()
   inp('researchMode').checked = S.researchMode
   inp('textToolFallback').checked = S.textToolFallback
