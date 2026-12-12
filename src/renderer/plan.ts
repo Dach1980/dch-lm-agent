@@ -44,3 +44,9 @@ export function route(ids:string[],task:string){
  const rule=/код|typescript|python|\bgit\b/i.test(task)?/coder|codex/i:/изображ|скан|чертеж/i.test(task)?/vision|\bvl\b/i:null
  return rule?chat.find(id=>rule.test(id)):undefined
 }
+
+export function parsePlan(raw:string):string[]{
+ const data=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\x60{3}$/,''))
+ if(!Array.isArray(data)||!data.length||data.length>8||data.some(v=>typeof v!=='string'||!v.trim()||v.length>320))throw Error('Нужен массив из 1–8 коротких этапов')
+ return data.map(v=>v.trim())
+}

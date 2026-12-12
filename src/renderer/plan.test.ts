@@ -7,3 +7,8 @@ it('validates discovery',()=>expect(check(4,'Недоверенные данны
 it('stops at denial',()=>expect(check(0,'Отклонено пользователем')[0]).toBe('DENIED'))
 it('labels absent evidence',()=>expect(report('PEA',[],[])).toContain('NOT TESTED'))
 it('skips embeddings',()=>expect(route(['coder-embed','qwen-coder'],'python')).toBe('qwen-coder'))
+import {parsePlan} from './plan'
+it('limits generated plans to short text only',()=>{
+ expect(parsePlan('[" A ","B"]')).toEqual(['A','B'])
+ for(const raw of ['[]','[{"name":"run_bash"}]','[""]',JSON.stringify(Array(9).fill('A'))])expect(()=>parsePlan(raw)).toThrow()
+})

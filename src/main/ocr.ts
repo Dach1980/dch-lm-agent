@@ -13,7 +13,8 @@ export async function recognize(root:string,file:string,signal:AbortSignal,lang=
  if(lang!=='rus'&&lang!=='eng')throw Error('Expected rus or eng')
  const langPath=join(dirname(req.resolve('@tesseract.js-data/'+lang)),'4.0.0_best_int').replace('app.asar/','app.asar.unpacked/').replace('app.asar\\','app.asar.unpacked\\')
  const {createWorker}=await import('tesseract.js')
- const worker=await createWorker(lang,1,{langPath,cacheMethod:'none',errorHandler:()=>{}})
+ const workerPath=join(dirname(req.resolve('tesseract.js')),'worker-script','node','index.js').replace(/app\.asar(?=[\\\/])/,'app.asar.unpacked')
+ const worker=await createWorker(lang,1,{workerPath,langPath,cacheMethod:'none',errorHandler:()=>{}})
  const stop=AbortSignal.any([signal,AbortSignal.timeout(60000)])
  try{
   stop.throwIfAborted()

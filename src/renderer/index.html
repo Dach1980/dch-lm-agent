@@ -18,6 +18,7 @@
 <div id="times" style="height:145px"></div>
 <details><summary>Отдельное испытание MCP · вне сводки</summary><p>Только разрешённые инструменты. Проверьте аргументы и последствия до подтверждения.</p><input id="mcpName" placeholder="Имя из каталога"><input id="expected" placeholder="Ожидаемый фрагмент"><textarea id="mcpArgs" rows="3">{}</textarea><button id="callMcp">Проверить один вызов</button></details>
 <details><summary>Последний ответ инструмента</summary><pre id="detail"></pre></details>
+<details><summary>План исследования · LM Studio</summary><p>Модель получает цель и сводку. Этапы сохраняются локально. Отметки отражают ваш прогресс, без автоматического PASS.</p><textarea id="goal" maxlength="1600" rows="2" placeholder="Что нужно проверить?"></textarea><button id="generate">Составить план</button><div id="agenda"></div></details>
 <textarea id="memo" rows="3" maxlength="1800" placeholder="Локальные заметки проекта. Не включаются в отчёт."></textarea>
 <button id="context">Вставить сводку и заметки в чат</button> <button id="publish">Опубликовать сводку в GitHub</button>
 <pre id="receipt"></pre>
