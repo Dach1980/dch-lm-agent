@@ -6,12 +6,30 @@
 <title>DCH LM Agent</title>
 </head>
 <body>
+<dialog id="lab">
+<button id="closeLab" style="float:right">Закрыть</button>
+<h2>Лаборатория исследований</h2>
+<select id="project"><option>BIONIC</option><option>PEA</option></select>
+<p>Профиль хранит заметки и результаты. Используются текущие Docker, контекст и пространство имён kubectl в WSL, адрес MCP из настроек. Проверьте их перед запуском.</p>
+<div id="flow"></div>
+<button id="fresh">Новый прогон</button> <button id="resume">Следующий этап</button> <button id="halt">Стоп</button>
+<pre id="summary"></pre>
+Время с подтверждениями, мс · текущий и предыдущий прогон
+<div id="times" style="height:145px"></div>
+<details><summary>Отдельное испытание MCP · вне сводки</summary><p>Только разрешённые инструменты. Проверьте аргументы и последствия до подтверждения.</p><input id="mcpName" placeholder="Имя из каталога"><input id="expected" placeholder="Ожидаемый фрагмент"><textarea id="mcpArgs" rows="3">{}</textarea><button id="callMcp">Проверить один вызов</button></details>
+<details><summary>Последний ответ инструмента</summary><pre id="detail"></pre></details>
+<textarea id="memo" rows="3" maxlength="1800" placeholder="Локальные заметки проекта. Не включаются в отчёт."></textarea>
+<button id="context">Вставить сводку и заметки в чат</button> <button id="publish">Опубликовать сводку в GitHub</button>
+<pre id="receipt"></pre>
+</dialog>
 <div id="app">
   <aside>
     <div class="brand"><span class="spark">✻</span> DCH LM Agent</div>
     <button id="newChat" class="new">+ Новый чат</button>
     <input id="search" placeholder="Поиск по чатам">
     <nav id="chatList"></nav>
+    <label><input id="autoRoute" type="checkbox"> Автовыбор модели по задаче</label>
+    <button id="openLab" class="side-btn">Лаборатория исследований</button>
     <button id="exportChat" class="side-btn">Экспорт чата</button>
     <button id="openSettings" class="side-btn">Настройки</button>
   </aside>

@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {createHash} from 'node:crypto'
 import {z} from 'zod'
 import {textFile} from './engineering'
 const input=z.object({paths:z.array(z.string().min(1).max(1024)).min(1).max(5),query:z.string().min(1).max(500),model:z.string().min(1).max(200),limit:z.number().int().min(1).max(10).default(5)}).strict()
@@ -16,7 +19,7 @@ export function embeddingUrl(base:string){
  if(!u.pathname.endsWith('/v1'))u.pathname=u.pathname.replace(/\/$/,'')+'/v1'
  u.pathname+='/embeddings';return u
 }
-export async function vectorSearch(root:string,base:string,apiKey:string,args:unknown,signal:AbortSignal){
+export async function vectorSearch(root:string,base:string,apiKey:string,args:unknown,signal:AbortSignal,cache?:string){
  const a=vectorArgs(args),url=embeddingUrl(base)
  const chunks:{path:string;line:number;sha256:string;text:string}[]=[]
  for(const p of [...new Set(a.paths)]){
@@ -30,7 +33,13 @@ export async function vectorSearch(root:string,base:string,apiKey:string,args:un
   }
  }
  if(!chunks.length)throw Error('Empty corpus')
- const texts=[a.query,...chunks.map(c=>c.text)]
+ const key=createHash('sha256').update(JSON.stringify([root,url.href,a.model,chunks])).digest('hex')
+ const file=cache&&path.join(cache,key+'.json')
+ let saved:number[][]|undefined
+ if(file&&fs.existsSync(file)&&fs.statSync(file).size<24000000){
+  try{saved=z.array(z.array(z.number().finite()).min(1).max(8192)).length(chunks.length).parse(JSON.parse(fs.readFileSync(file,'utf8')))}catch{}
+ }
+ const texts=saved?[a.query]:[a.query,...chunks.map(c=>c.text)]
  const vectors:number[][]=[]
  for(let offset=0;offset<texts.length;offset+=16){
   const batch=texts.slice(offset,offset+16)
@@ -41,5 +50,12 @@ export async function vectorSearch(root:string,base:string,apiKey:string,args:un
   if(ordered.length!==batch.length||ordered.some((x,i)=>x.index!==i))throw Error('Invalid embedding response')
   vectors.push(...ordered.map(x=>x.embedding))
  }
- return {method:'local embeddings cosine, ephemeral index',model:a.model,chunks:chunks.length,hits:chunks.map((c,i)=>({...c,score:cosine(vectors[0],vectors[i+1])})).sort((x,y)=>y.score-x.score).slice(0,a.limit)}
+ if(saved)vectors.push(...saved)
+ const result={cacheHit:!!saved,method:'local embeddings cosine',model:a.model,chunks:chunks.length,hits:chunks.map((c,i)=>({...c,score:cosine(vectors[0],vectors[i+1])})).sort((x,y)=>y.score-x.score).slice(0,a.limit)}
+
+ if(file&&!saved){
+  fs.mkdirSync(path.dirname(file),{recursive:true})
+  fs.writeFileSync(file,JSON.stringify(vectors.slice(1)),{mode:0o600})
+ }
+ return result
 }

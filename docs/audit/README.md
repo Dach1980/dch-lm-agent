@@ -1,3 +1,5 @@
+## [3.3.0 — лаборатория и контрольная точка](3.3.0.md)
+
 # DCH LM Agent — центр аудита и восстановления контекста
 
 **Начинай каждый новый чат проекта с этого файла.** Последнее обновление: 2026-12-11.
@@ -21,3 +23,4 @@
 
 ## Preview checkpoint
 [Windows MVP 2.1.0](2026-12-11_WINDOWS_MVP.md), PR #1. Linux 46/46 + typecheck + build PASS; Windows artifacts pending. Native engine provisional, not final selection.
+

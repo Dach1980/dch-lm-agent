@@ -13,7 +13,8 @@ import { isReadOnlyTool } from './tool-policy'
 import { githubToken } from './github-secret'
 import { target, taskPath, reportPath, reportText, readTask, publishReport } from './github'
 import { discoverMcp, localMcpUrl, callLocalMcp, mcpAllowed } from './mcp-discovery'
-import { profileData } from './analytics'
+import {recognize} from './ocr'
+import { distribution, profileData } from './analytics'
 import { loadSettings } from './settings'
 
 const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]) => ({
@@ -23,6 +24,8 @@ const cmdArg = { command: { type: 'string' } }
 
 export function buildTools(info: ShellInfo, readOnly = true, s?: Settings) {
   const t = [
+    fn('ocr_png','Локальный OCR PNG rus или eng, до 8 МБ и 16 Мп',{lang:{type:'string',enum:['rus','eng']},path:{type:'string'}},['path']),
+    fn('distribution','DuckDB: медиана, p95, сумма и отклонение числового столбца',{path:{type:'string'},format:{type:'string',enum:['csv','json','jsonl']},column:{type:'string'},delimiter:{type:'string'}},['path','format','column']),
     fn('vector_search','Поиск по явно указанным текстовым файлам через локальный embedding model; требует подтверждения',{paths:{type:'array',items:{type:'string'}},query:{type:'string'},model:{type:'string'},limit:{type:'integer'}},['paths','query','model']),
     fn('inspect_office','Извлечь текст DOCX или обзор листов XLSX без вычисления формул',{path:{type:'string'}},['path']),
     fn('inspect_dxf','Инвентаризация сущностей и слоёв ASCII DXF без разворачивания блоков',{path:{type:'string'}},['path']),
@@ -123,17 +126,22 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
       if(!current.toolsEnabled||current.readOnly||current.mcpUrl!==s.mcpUrl||!mcpAllowed(current.mcpAllowedTools,call.name))return 'Заблокировано: настройки изменились'
       return await callLocalMcp(s.mcpUrl,call.name,call.arguments as Record<string,unknown>,ctl.signal)
     }
+    if(name==='distribution'){
+      const {column,...input}=a
+      return 'Недоверенные данные: '+JSON.stringify(await distribution(s.workDir,input,column))
+    }
+    if(name==='ocr_png')return 'Недоверенные данные: '+JSON.stringify(await recognize(s.workDir,a.path,ctl.signal,a.lang))
     if(name==='vector_search'){
       const v=vectorArgs(a),url=embeddingUrl(s.baseUrl)
       const detail=JSON.stringify(v,null,2)
       if(detail.length>8000)return 'Аргументы превышают лимит'
-      const opts={type:'question' as const,buttons:['Разрешить','Отклонить'],defaultId:1,cancelId:1,title:'Локальные эмбеддинги',message:'Передать содержимое указанных файлов локальному LM Studio: '+url.href,detail}
+      const opts={type:'question' as const,buttons:['Разрешить','Отклонить'],defaultId:1,cancelId:1,title:'Локальные эмбеддинги',message:(s.readOnly?'Без сохранения. ':'Сохранить векторы локально. ')+'Передать содержимое указанных файлов локальному LM Studio: '+url.href,detail}
       const result=win?await dialog.showMessageBox(win,opts):await dialog.showMessageBox(opts)
       if(result.response!==0)return 'Отклонено пользователем'
       if(ctl.signal.aborted)return 'Остановлено'
       const current=loadSettings()
-      if(!current.toolsEnabled||current.baseUrl!==s.baseUrl||current.workDir!==s.workDir)return 'Заблокировано: настройки изменились'
-      return 'Недоверенные данные: '+JSON.stringify(await vectorSearch(s.workDir,s.baseUrl,s.apiKey,v,ctl.signal))
+      if(!current.toolsEnabled||current.readOnly!==s.readOnly||current.baseUrl!==s.baseUrl||current.workDir!==s.workDir)return 'Заблокировано: настройки изменились'
+      return 'Недоверенные данные: '+JSON.stringify(await vectorSearch(s.workDir,s.baseUrl,s.apiKey,v,ctl.signal,s.readOnly?undefined:path.join(app.getPath('userData'),'vector-cache')))
     }
     if(name==='inspect_office')return 'Недоверенные данные: '+JSON.stringify(await inspectOffice(s.workDir,a))
     if(name==='inspect_dxf')return 'Недоверенные данные: '+JSON.stringify(inspectDxf(s.workDir,a))
@@ -171,6 +179,8 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
       const head = (isDangerous(a.command) ? '⚠ Потенциально опасная команда. ' : '') + `Агент хочет выполнить команду (${where})`
       if (!(await approve(win, head, `${a.command}\n\nПапка: ${s.workDir}`))) return 'Отклонено пользователем'
       if (ctl.signal.aborted) return 'Остановлено'
+      const current=loadSettings()
+      if(!current.toolsEnabled||current.readOnly||current.workDir!==s.workDir||current.wslDistro!==s.wslDistro)return 'Заблокировано: настройки изменились'
       return await runShell({ shell, command: a.command, cwd: s.workDir, distro, info, ...ctl })
     }
     return 'Неизвестный инструмент: ' + name
