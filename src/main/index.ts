@@ -135,7 +135,12 @@ ipcMain.handle('dir:pick', async () => {
 ipcMain.handle('lm:detect', () => detect())
 ipcMain.handle('lm:models', async () => {
   try { return { ok: true, models: await listModels(loadSettings()) } }
-  catch (e) { return { ok: false, error: 'Нет связи с LM Studio: ' + (e as Error).message + '. Включите Local Server или проверьте адрес.' } }
+  catch (e) {
+    const err=e as Error & {cause?:{code?:string}}
+    const info=err.cause?.code||err.name
+    if(err.message==='fetch failed'||err.name==='TimeoutError')return {ok:false,error:'Нет связи ('+info+'). Проверьте Local Server и порт. Попробуйте http://127.0.0.1:1234/v1.'}
+    return {ok:false,error:err.message}
+  }
 })
 
 ipcMain.handle('chats:list', () => listChats())

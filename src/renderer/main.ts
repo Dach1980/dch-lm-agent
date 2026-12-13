@@ -1,3 +1,4 @@
+import '@github/tab-container-element'
 import {openCenter,summary} from './center'
 import {projects,roles} from '../shared/projects'
 import {duplicate,evidence,execute,initial} from './quality'
@@ -59,18 +60,44 @@ async function saveSettings() {
   await api.setSettings(S)
 }
 
-async function refreshModels() {
-  await saveSettings()
-  const r = await api.models()
-  const sel = $('model') as HTMLSelectElement
-  sel.innerHTML = ''
-  if (!r.ok) return setStatus(false, r.error)
-  r.models.forEach(id => sel.add(new Option(id, id)))
-  if (r.models.includes(S.model)) sel.value = S.model; else S.model = sel.value
-  await api.setSettings(S)
-  setStatus(true, r.models.length ? `Подключено, моделей: ${r.models.length}` : 'Подключено, но в LM Studio не загружена ни одна модель')
+let attempt=0
+async function bounded<T>(p:Promise<T>,ms:number):Promise<T>{
+ let timer=0
+ try{return await Promise.race([p,new Promise<never>((_,reject)=>{
+   timer=window.setTimeout(()=>reject(Error('Время ожидания истекло. Проверьте Local Server в LM Studio и порт.')),ms)
+ })])}finally{clearTimeout(timer)}
 }
-
+async function refreshModels(search=false) {
+ const n=++attempt
+ const url=inp('baseUrl'), sel=$('model') as HTMLSelectElement
+ const initial=url.value
+ const current=()=>n===attempt
+ try{
+  if(search){
+   setStatus(false,'Ищу локальный сервер…')
+   const u=await bounded(api.detect(),5000)
+   if(!current()||initial!==url.value)return
+   if(!u)return setStatus(false,'Нет ответа на локальном порту LM Studio. Запустите Local Server или введите адрес вручную и нажмите «Обновить список моделей».')
+   if(inp('apiKey').value&&initial.replace(/\/+$/,'')!==u){
+    return setStatus(false,'Найден '+u+'. Ключ не отправлен. Проверьте адрес и укажите его вручную.')
+   }
+   url.value=u
+  }
+  const endpoint=url.value
+  setStatus(false,'Проверяю список моделей…')
+  await bounded(saveSettings(),4000)
+  if(!current()||endpoint!==url.value)return
+  const r=await bounded(api.models(),9000)
+  if(!current()||endpoint!==url.value)return
+  sel.innerHTML=''
+  if(!r.ok)return setStatus(false,r.error)
+  r.models.forEach(id=>sel.add(new Option(id,id)))
+  if(r.models.includes(S.model))sel.value=S.model
+  else S.model=sel.value
+  await bounded(api.setSettings(S),4000)
+  if(current())setStatus(true,r.models.length?'Подключено · моделей '+r.models.length:'Сервер доступен. Чат-модели не найдены.')
+ }catch(e){if(current())setStatus(false,'Подключение не завершено. '+String(e))}
+}
 /* ---------- сообщения ---------- */
 function addMsg(role: 'user' | 'assistant') {
   $('chat').querySelector('.empty')?.remove()
@@ -247,7 +274,7 @@ async function send() {
   const models=$("model") as HTMLSelectElement
   const chosen=inp("autoRoute").checked&&route(Array.from(models.options,o=>o.value),text)
   if(chosen)models.value=chosen
-  if (!($('model') as HTMLSelectElement).value) { ($('settings') as HTMLDialogElement).showModal(); return setStatus(false, 'Нет доступных моделей: проверьте адрес и нажмите «Обновить список моделей»') }
+  if (!($('model') as HTMLSelectElement).value) { ($('settings') as HTMLDialogElement).showModal(); $('tab-lm').click(); return setStatus(false, 'Нет доступных моделей: проверьте адрес и нажмите «Обновить список моделей»') }
   await saveSettings()
   ;($('input') as HTMLTextAreaElement).value = ''
   $('input').style.height = 'auto'
@@ -353,6 +380,7 @@ async function init() {
   role.onchange=saveSettings
   project.value=await api.profile()
   const original=project.value
+  $('activeProject').textContent=project.selectedOptions[0].textContent
   project.onchange=async()=>{
     if(busy||((inp('input').value||atts.length)&&!confirm('При переключении несохранённый ввод будет утрачен. Продолжить?'))){project.value=original;return}
     try{await api.switchProfile(project.value);location.reload()}
@@ -406,11 +434,20 @@ async function init() {
 
   const dlg = $('settings') as HTMLDialogElement
   $('openSettings').onclick = () => dlg.showModal()
+  $('dismissSettings').onclick=()=>dlg.close()
+  $('checkGithub').onclick=async()=>{
+    try{
+      await saveSettings()
+      $('githubStatus').textContent='Проверяю чтение каталога…'
+      const rows=await bounded(api.catalog(),22000)
+      $('githubStatus').textContent='Чтение доступно · заданий '+rows.filter(r=>r.path.includes('/tasks/')).length+'. Запись не проверялась.'
+    }catch(e){$('githubStatus').textContent=String(e)}
+  }
   $('closeSettings').onclick = async () => {
     const btn = $('closeSettings') as HTMLButtonElement
     btn.disabled = true
     try { await saveSettings(); dlg.close() }
-    catch { setStatus(false, 'Не удалось сохранить настройки'); $('status').scrollIntoView({block:'nearest'}) }
+    catch { $('tab-lm').click();setStatus(false, 'Не удалось сохранить настройки'); $('status').scrollIntoView({block:'nearest'}) }
     finally { btn.disabled = false }
   }
   $('input').addEventListener('input', () => { const t = $('input'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px' })
@@ -423,14 +460,11 @@ async function init() {
   }
   $('newChat').onclick = () => { if (busy) return; chat = newChat(); atts = []; drawChips(); renderChat(); drawList() }
   inp('search').oninput = drawList
-  $('refresh').onclick = refreshModels
-  $('detect').onclick = async () => {
-    setStatus(true, 'Ищу LM Studio…')
-    const u = await api.detect()
-    if (!u) return setStatus(false, 'LM Studio не найден. Запустите Local Server или введите адрес вручную.')
-    inp('baseUrl').value = u
-    refreshModels()
-  }
+  $('refresh').onclick=()=>refreshModels()
+  $('detect').onclick=()=>refreshModels(true)
+  for(const id of ['apiKey','baseUrl'])inp(id).addEventListener('input',()=>{
+    attempt++;setStatus(false,'Адрес или ключ изменён. Обновите список моделей.')
+  })
   $('pickDir').onclick = async () => { const p = await api.pickDir(); if (p) { inp('workDir').value = p; await saveSettings();await folder() } }
   $('send').onclick = send
   $('attachFile').onclick = async () => { if (!busy) for (const p of await api.attach.pick()) await addAttachment(p) }

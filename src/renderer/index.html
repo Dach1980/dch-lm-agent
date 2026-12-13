@@ -38,76 +38,94 @@
 <pre id="receipt"></pre>
 </dialog>
 <div id="app">
-  <aside>
-    <div class="brand"><span class="spark">✻</span> DCH LM Agent</div>
-    <button id="newChat" class="new">+ Новый чат</button>
-    <input id="search" placeholder="Поиск по чатам">
-    <nav id="chatList"></nav>
-    <label><input id="autoRoute" type="checkbox"> Автовыбор модели по задаче</label>
-    <select id="profile" aria-label="Проект"></select><button id="openCenter" class="side-btn">Центр заданий</button>
-    <button id="openLab" class="side-btn">Лаборатория исследований</button>
-    <button id="exportChat" class="side-btn">Экспорт чата</button>
-    <button id="openSettings" class="side-btn">Настройки</button>
-  </aside>
-  <main>
-    <header class="workspace"><strong>Инженерная рабочая среда</strong><span id="workspacePath"></span><span id="modeStatus"></span></header><div id="chat"></div>
-    <div id="composerWrap">
-      <div id="composer">
-        <div id="chips"></div>
-        <textarea id="input" rows="1" placeholder="Чем могу помочь?"></textarea>
-        <div class="bar">
-          <select id="model" title="Модель"></select>
-          <button id="openTask" title="Прямое чтение задания GitHub">GitHub ТЗ</button>
-          <button id="attachFile" title="Прикрепить файлы">＋ Файл</button>
-          <span class="grow"></span>
-          <button id="send" aria-label="Отправить">↑</button>
-        </div>
-      </div>
-      <p class="foot">Модель работает локально через LM Studio и может ошибаться.</p>
-    </div>
-  </main>
+<aside>
+<div class="brand"><span class="spark">✻</span> DCH LM Agent</div>
+<button id="newChat" class="new">+ Новый чат</button>
+<input id="search" placeholder="Поиск по чатам">
+<nav id="chatList"></nav>
+<label><input id="autoRoute" type="checkbox"> Автовыбор модели по задаче</label>
+<select id="profile" aria-label="Проект"></select><button id="openCenter" class="side-btn">Центр заданий</button>
+<button id="openLab" class="side-btn">Лаборатория исследований</button>
+<button id="exportChat" class="side-btn">Экспорт чата</button>
+<button id="openSettings" class="side-btn">Настройки</button>
+</aside>
+<main>
+<header class="workspace"><strong>Инженерная рабочая среда</strong><span id="workspacePath"></span><span id="modeStatus"></span></header><div id="chat"></div>
+<div id="composerWrap">
+<div id="composer">
+<div id="chips"></div>
+<textarea id="input" rows="1" placeholder="Чем могу помочь?"></textarea>
+<div class="bar">
+<select id="model" title="Модель"></select>
+<button id="openTask" title="Прямое чтение задания GitHub">GitHub ТЗ</button>
+<button id="attachFile" title="Прикрепить файлы">＋ Файл</button>
+<span class="grow"></span>
+<button id="send" aria-label="Отправить">↑</button>
+</div>
+</div>
+<p class="foot">Модель работает локально через LM Studio и может ошибаться.</p>
+</div>
+</main>
 </div>
 
-<dialog id="settings">
-  <div class="dlg-body">
-    <h2>Настройки</h2>
-    <label for="baseUrl">Адрес LM Studio API</label>
-    <div class="row"><input id="baseUrl" spellcheck="false"><button id="detect">Найти</button></div>
-    <label for="apiKey">API-ключ</label>
-    <input id="apiKey" type="password" placeholder="не нужен, если не включён в LM Studio">
-    <div class="row"><button id="refresh">Обновить список моделей</button></div>
-    <div id="status"></div>
-
-    <label class="check"><input id="researchMode" type="checkbox"> Research Mode — техническое исследование</label><label class="check"><input id="textToolFallback" type="checkbox"> Текстовый tool calling (совместимость)</label><label for="systemPrompt">Системный промпт</label>
-    <textarea id="systemPrompt" rows="7"></textarea>
-    <div class="row">
-      <div class="col"><label for="temperature">Температура</label><input id="temperature" type="number" min="0" max="2" step="0.1"></div>
-      <div class="col"><label for="theme">Тема</label>
-        <select id="theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></div>
-    </div>
-
-    <div id="wslRow"><label for="wslDistro">Ubuntu (WSL) для команд bash</label><select id="wslDistro"></select></div>
-    <p class="hint" id="shellInfo"></p>
-    <label class="check"><input id="toolsEnabled" type="checkbox"> Агент может работать с файлами и командами</label>
-    <label for="role">Профессиональная роль</label><select id="role"></select>
-    <label for="workDir">Рабочая папка</label>
-    <div class="row"><input id="workDir" spellcheck="false"><button id="pickDir">Выбрать</button><button id="revealDir">Открыть</button></div>
-    <div><span id="folderState"></span> <button id="createFolder">Проверить / создать</button></div>
-    <label class="check"><input id="readOnly" type="checkbox"> Только чтение (блокирует запись и любые команды оболочки)</label>
-    <label class="check"><input id="githubEnabled" type="checkbox"> GitHub — чтение заданий</label>
-    <label>Движки (экспериментальная диагностика)</label><div class="row"><button id="probeGoose">Goose ACP</button><button id="probeCodex">Codex App Server</button></div><p id="engineStatus" class="hint">DCH Native — основной. Проверка протокола без отправки заданий.</p>
-    <label for="mcpUrl">MCP: локальный HTTP endpoint (необязательно)</label><input id="mcpUrl" placeholder="http://127.0.0.1:8080/mcp">
-    <label for="mcpAllowedTools">MCP: разрешённые имена инструментов через запятую (пусто = только discovery)</label><input id="mcpAllowedTools" placeholder="example_tool"><p class="hint">Вызовы только при выключенном режиме чтения и отдельном подтверждении.</p>
-    <label for="githubRepo">Репозиторий GitHub (owner/repo)</label><input id="githubRepo">
-    <label for="githubBranch">Ветка GitHub</label><input id="githubBranch">
-    <label for="githubToken">GitHub PAT (не отправляется модели)</label><input id="githubToken" type="password" autocomplete="off">
-    <div class="row"><button id="githubSave">Сохранить токен</button><button id="githubClear">Удалить токен</button></div><p id="githubStatus" class="hint"></p>
-    <label class="check"><input id="githubPublish" type="checkbox"> Разрешить публикацию отчётов в GitHub с подтверждением (отдельно от локального режима только чтение)</label>
-    <input id="autoApproveWrites" type="checkbox" hidden disabled>
-    <p class="hint">Запись файлов и команды всегда требуют подтверждения. Терминал не является песочницей.</p>
-    <div id="explorerRow"><label class="check"><input id="explorerMenu" type="checkbox"> Пункт «Спросить DCH LM Agent» в меню Проводника</label><p class="hint" id="explorerNote"></p></div>
-    <div class="row end"><button id="closeSettings" class="primary">Сохранить</button></div>
-  </div>
+<dialog id="settings" aria-labelledby="prefsTitle">
+<div class="prefHead"><h2 id="prefsTitle">Настройки</h2><span id="activeProject"></span><button aria-label="Закрыть" id="dismissSettings">×</button></div>
+<tab-container vertical id="preferences">
+<button type="button" id="tab-lm" role="tab" aria-controls="panel-lm" aria-selected="true" tabindex="0">LM Studio</button>
+<button type="button" id="tab-agent" role="tab" aria-controls="panel-agent" aria-selected="false" tabindex="-1">Поведение агента</button>
+<button type="button" id="tab-files" role="tab" aria-controls="panel-files" aria-selected="false" tabindex="-1">Файлы и команды</button>
+<button type="button" id="tab-git" role="tab" aria-controls="panel-git" aria-selected="false" tabindex="-1">GitHub</button>
+<button type="button" id="tab-mcp" role="tab" aria-controls="panel-mcp" aria-selected="false" tabindex="-1">Инструменты MCP</button>
+<button type="button" id="tab-engines" role="tab" aria-controls="panel-engines" aria-selected="false" tabindex="-1">Диагностика</button>
+<button type="button" id="tab-ui" role="tab" aria-controls="panel-ui" aria-selected="false" tabindex="-1">Оформление</button>
+<section id="panel-lm" role="tabpanel" aria-labelledby="tab-lm" ><h3>Подключение к модели</h3>
+<label for="baseUrl">Адрес LM Studio API</label>
+<div class="row"><input id="baseUrl" spellcheck="false"><button id="detect">Найти</button></div>
+<label for="apiKey">API-ключ</label>
+<input id="apiKey" type="password" placeholder="не нужен, если не включён в LM Studio">
+<div class="row"><button id="refresh">Обновить список моделей</button></div><div id="status" role="status" aria-live="polite"></div><p class="hint">На этом компьютере запустите Local Server в LM Studio. Если localhost не отвечает, попробуйте http://127.0.0.1:1234/v1. У каждого профиля свой адрес и API-ключ.</p>
+</section>
+<section id="panel-agent" role="tabpanel" aria-labelledby="tab-agent" hidden><h3>Роль и ответы</h3>
+<label for="role">Профессиональная роль</label><select id="role"></select>
+<div class="col"><label for="temperature">Температура</label><input id="temperature" type="number" min="0" max="2" step="0.1"></div>
+<label class="check"><input id="researchMode" type="checkbox"> Research Mode — техническое исследование</label><label class="check"><input id="textToolFallback" type="checkbox"> Текстовый tool calling (совместимость)</label><label for="systemPrompt">Системный промпт</label>
+<textarea id="systemPrompt" rows="7"></textarea>
+</section>
+<section id="panel-files" role="tabpanel" aria-labelledby="tab-files" hidden><h3>Рабочая среда</h3>
+<label class="check"><input id="toolsEnabled" type="checkbox"> Агент может работать с файлами и командами</label>
+<label class="check"><input id="readOnly" type="checkbox"> Только чтение (блокирует запись и любые команды оболочки)</label>
+<label for="workDir">Рабочая папка</label>
+<div class="row"><input id="workDir" spellcheck="false"><button id="pickDir">Выбрать</button><button id="revealDir">Открыть</button></div>
+<div><span id="folderState"></span> <button id="createFolder">Проверить / создать</button></div>
+<div id="wslRow"><label for="wslDistro">Ubuntu (WSL) для команд bash</label><select id="wslDistro"></select></div>
+<p class="hint" id="shellInfo"></p>
+<input id="autoApproveWrites" type="checkbox" hidden disabled>
+<p class="hint">Запись файлов и команды всегда требуют подтверждения. Терминал не является песочницей.</p>
+</section>
+<section id="panel-git" role="tabpanel" aria-labelledby="tab-git" hidden><h3>Задания и отчёты</h3>
+<label class="check"><input id="githubEnabled" type="checkbox"> GitHub — чтение заданий</label>
+<label for="githubRepo">Репозиторий GitHub (owner/repo)</label><input id="githubRepo">
+<label for="githubBranch">Ветка GitHub</label><input id="githubBranch">
+<label for="githubToken">GitHub PAT (не отправляется модели)</label><input id="githubToken" type="password" autocomplete="off">
+<div class="row"><button id="githubSave">Сохранить токен</button><button id="githubClear">Удалить токен</button><button id="checkGithub">Проверить чтение</button></div><p role="status" id="githubStatus" class="hint"></p><label class="check"><input id="githubPublish" type="checkbox"> Разрешить публикацию отчётов в GitHub с подтверждением (отдельно от локального режима только чтение)</label><p class="hint">Публикация создаёт файл в docs/audit/reports выбранной ветки. Проверьте репозиторий и разрешение на запись. В центре заданий публикация FTP-001 отключена.</p>
+</section>
+<section id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" hidden><h3>Локальный MCP</h3>
+<label for="mcpUrl">MCP: локальный HTTP endpoint (необязательно)</label><input id="mcpUrl" placeholder="http://127.0.0.1:8080/mcp">
+<label for="mcpAllowedTools">MCP: разрешённые имена инструментов через запятую (пусто = только discovery)</label><input id="mcpAllowedTools" placeholder="example_tool"><p class="hint">Вызовы только при выключенном режиме чтения и отдельном подтверждении.</p>
+</section>
+<section id="panel-engines" role="tabpanel" aria-labelledby="tab-engines" hidden><h3>Внешние движки</h3>
+<p>Основной движок — <strong>DCH Native</strong>. Для работы с LM Studio и Family Tour Pro эти проверки не требуются.</p>
+<div class="probe"><strong>Goose ACP</strong><p>Проверяет, отвечает ли установленный Goose на запрос инициализации по протоколу ACP.</p><button id="probeGoose">Проверить Goose</button></div>
+<div class="probe"><strong>Codex App Server</strong><p>Проверяет протокол локального сервера Codex. Профиль и модель чата не изменятся.</p><button id="probeCodex">Проверить Codex</button></div>
+<p class="hint">После выбора EXE и подтверждения запускается внешний процесс без песочницы. Выбирайте только доверенный файл. Задания не передаются.</p><p id="engineStatus" role="status"></p>
+</section>
+<section id="panel-ui" role="tabpanel" aria-labelledby="tab-ui" hidden><h3>Внешний вид и Windows</h3>
+<div class="col"><label for="theme">Тема</label>
+<select id="theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></div>
+<div id="explorerRow"><label class="check"><input id="explorerMenu" type="checkbox"> Пункт «Спросить DCH LM Agent» в меню Проводника</label><p class="hint" id="explorerNote"></p></div>
+</section>
+</tab-container>
+<div class="prefFoot"><small>Изменения применяются сразу. Токен сохраняется отдельно.</small><button id="closeSettings" class="primary">Сохранить</button></div>
 </dialog>
 <script type="module" src="./main.ts"></script>
 </body>

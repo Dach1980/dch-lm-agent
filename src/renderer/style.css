@@ -118,3 +118,35 @@ label.check{display:flex;gap:8px;color:var(--text)}
 #profile{margin:8px 0}
 #center button:disabled{opacity:.45}
 #notice{color:var(--accent)}
+#settings{width:min(855px,94vw);max-width:96vw;max-height:94vh;overflow:hidden}
+#settings[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:min(630px,91vh)}
+.prefHead,.prefFoot{display:flex;align-items:center;gap:14px;padding:14px 22px}
+.prefHead{border-bottom:1px solid var(--line)}
+.prefHead h2{margin:0;font:500 24px Georgia,serif}
+#activeProject{background:var(--side);padding:4px 11px;border-radius:20px;font-size:13px}
+#dismissSettings{margin-left:auto;border:0;font-size:23px;padding:0 6px}
+.prefFoot{border-top:1px solid var(--line);justify-content:space-between;color:var(--muted)}
+#preferences{display:grid;grid-template-columns:198px minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-height:0}
+#preferences::part(tablist-wrapper){background:var(--side);padding:15px 10px;overflow:auto;border-right:1px solid var(--line)}
+#preferences::part(tablist){display:flex;flex-direction:column;gap:4px}
+#preferences::part(panel){display:block;min-width:0;min-height:0;overflow:auto}
+#preferences [role=tab]{border:0;text-align:left;width:100%;padding:11px 12px;line-height:1.35}
+#preferences [aria-selected=true]{background:var(--card);color:var(--accent);font-weight:600;box-shadow:0 1px 3px #0001}
+#preferences section:not([hidden]){display:flex;flex-direction:column;gap:10px;padding:22px 26px;overflow-wrap:anywhere}
+#preferences section[hidden]{display:none}
+#preferences h3{margin:0 0 4px;font-size:18px}
+#preferences p{margin:0}
+#preferences .row{align-items:center;flex-wrap:wrap}
+#preferences .row>input{flex:1;min-width:120px}
+#preferences .col{display:grid;gap:6px}
+#preferences .hint{font-size:13px}
+#preferences .check{align-items:baseline}
+#preferences .probe{display:grid;gap:7px;justify-items:start;padding:14px;border:1px solid var(--line);border-radius:11px}
+#preferences .probe p{font-size:13px;color:var(--muted)}
+#status{padding:10px;border-radius:8px;background:var(--side)}
+@media(max-width:680px){
+ #preferences{grid-template-columns:142px minmax(0,1fr)}
+ #preferences [role=tab]{font-size:13px;padding:9px 5px}
+ #preferences section:not([hidden]){padding:15px}
+ .prefFoot,.prefHead{padding:10px 14px}
+}
