@@ -1,3 +1,5 @@
+import {recover,type PartialAnswer} from './recovery'
+import {budget} from '../main/contextBudget'
 import {taskSpec} from '../shared/taskSpec'
 import {eligible,revision} from '../shared/jobQueue'
 import { execute, initial, type State } from './quality'
@@ -5,6 +7,8 @@ import type { Settings } from '../shared/types'
 type Row = { path: string; sha: string }
 type Job = Row & {
   archived?:boolean
+  failure?:string
+  partial?:PartialAnswer
   attempted?: boolean
   history?: {draft:string;receipt?:string;sha:string}[]
   review?: Row
@@ -206,12 +210,47 @@ export function openCenter(
       btn('processes').disabled = false
     }
   }
-  async function generate(content: string, job: Job) {
+  async function probe(model:string){
+    const value=await api.modelWindow?.(model).catch(()=>undefined)
+    const actual=value??Number(size.value)
+    el('contextInfo').textContent=model+' · '+actual+' токенов · '+(value?'загруженное окно LM Studio':'ручная настройка')
+    return actual
+  }
+  void probe(s.model).catch(()=>{el('contextInfo').textContent='Используется ручное окно'})
+  async function generate(prompt:string,job:Job){
+    const stage=job.state.stage
+    const model=automatic||stage==='Подготовка'?s.model:helper.value||s.model
+    const windowSize=await probe(model)
+    const checkpoint=(part?:PartialAnswer,metric?:string)=>{
+      job.partial=part
+      if(metric)job.state.metrics.push(stage+' · '+metric)
+      save()
+    }
+    return recover(prompt,stage,job.partial,async(content,prefix)=>{
+      let streamed='',lastSave=Date.now()
+      try{
+        return await fragment(content,job,model,windowSize,(delta)=>{
+          streamed+=delta
+          if(Date.now()-lastSave>=5000){
+            checkpoint({stage,prompt,text:prefix+streamed})
+            lastSave=Date.now()
+          }
+        })
+      }catch(e){
+        if(streamed.trim())checkpoint({stage,prompt,text:prefix+streamed})
+        throw e
+      }
+    },checkpoint)
+  }
+  async function fragment(content:string,job:Job,model:string,windowSize:number,record:(delta:string)=>void) {
     guard()
     const stage = job.state.stage
-    const model = automatic || stage === 'Подготовка' ? s.model : helper.value || s.model
     const limit =
-      stage === 'Требования' ? 1024 : stage === 'Проверка' ? 768 : 4096
+      stage === 'Требования' ? 1536 : stage === 'Проверка' ? 1536 : 8192
+    const approx=JSON.stringify([{role:'system',content:s.systemPrompt},{role:'user',content}])
+    const used=Math.ceil(Array.from(approx).length/2.5)+192
+    el('tokenMeter').textContent='Окно '+windowSize+' · вход ≈ '+used+' · свободно ≈ '+Math.max(0,windowSize-used)+' · ответ до '+Math.min(limit,Math.max(0,windowSize-used))+' токенов'
+    budget(approx,windowSize,limit)
     const requestId = (id = crypto.randomUUID())
     const started = Date.now(),
       preview = el('live')
@@ -225,6 +264,7 @@ export function openCenter(
       last = Date.now()
       first ||= last
       if (d.type === 'content') {
+        record(d.text)
         preview.hidden = false
         preview.textContent = (preview.textContent + d.text).slice(-4000)
         preview.scrollTop = preview.scrollHeight
@@ -259,7 +299,7 @@ export function openCenter(
         id: requestId,
         withTools: false,
         stageModel: model,
-        stageLimit: limit,windowSize:Number(size.value),autoFolder:automatic,
+        stageLimit: limit,windowSize,autoFolder:automatic,
         messages: [{ role: 'user', content }],
       })
       guard()
@@ -282,6 +322,10 @@ export function openCenter(
     el('validation').textContent = job
       ? summary(job.state) + '\n' + (job.receipt || '')
       : ''
+    el('partialBox').hidden=!job?.partial
+    el('partialText').textContent=job?.partial?.text||''
+    btn('retryStage').disabled=running||!job||!!job.archived||!(job.failure||job.partial||/^(Правка|Проверка|Подготовка|Требования)/.test(job.state.stage))
+    if(job?.failure)el('validation').textContent+='\n'+job.failure
     el('output').textContent = job?.state.draft || ''
     const versions=[...(job?.history||[]),...(job?.state.revisions||[]).map(draft=>({draft,receipt:'',sha:job.sha}))]
     el('past').hidden=!versions.length
@@ -340,7 +384,7 @@ export function openCenter(
         save()
       }
       b.textContent =
-        label(j.path) + ' · ' + (j.archived?'В архиве':j.state.stage) + (j.review ? ' • отзыв' : '')
+        label(j.path) + ' · ' + (j.archived?'В архиве':j.failure?'Ошибка · '+j.state.stage:j.state.stage) + (j.review ? ' • отзыв' : '')
       b.title = j.path
       b.classList.toggle('picked', i === index)
       b.onclick = () => {
@@ -439,6 +483,15 @@ export function openCenter(
     jobs[index].depends = field('afterJob').value
     save()
   }
+  btn('retryStage').onclick=()=>{
+    const j=jobs[index]
+    if(!j||!confirm('Повторить текущий этап с начала? Незавершённый фрагмент будет сброшен.'))return
+    j.partial=undefined
+    j.failure=undefined
+    for(const job of jobs)job.selected=job===j
+    save()
+    btn('batch').click()
+  }
   btn('resumeJob').onclick = () => {
     for (const job of jobs) job.selected = job === jobs[index]
     save()
@@ -450,11 +503,19 @@ export function openCenter(
         throw Error('Укажите лимит от 1 до 60 минут')
       const list = ready?.sort((a,b)=>a.priority-b.priority)??order(jobs),
         rows = list.flatMap((j) => (j.review ? [j, j.review] : [j]))
-      const inputs = await api.sources(
+      const inputs = automatic?[]:await api.sources(
         rows.map(({ path, sha }) => ({ path, sha })), automatic,
       )
       guard()
+      const failuresInBatch:string[]=[]
       for (const j of list) {
+        try{
+        j.failure=undefined
+        if(automatic){
+          const selected=[j,...(j.review?[j.review]:[])]
+          inputs.push(...await api.sources(selected.map(({path,sha})=>({path,sha})),automatic))
+        }
+        const source = inputs.shift()!, review = j.review ? inputs.shift() : ''
         guard()
         index = jobs.indexOf(j)
         const prev = jobs.find((p) => p.path === j.depends)
@@ -467,8 +528,6 @@ export function openCenter(
           if(el('resources').textContent?.includes('⚠'))monitor.open=true}catch{el('resources').textContent='Метрики недоступны'}
         }
         guard()
-        const source = inputs.shift()!,
-          review = j.review ? inputs.shift() : ''
         j.privateOnly = !!j.privateOnly ||
           /не публику|не вызывай.*публикац|только в чате|только чтение/i.test(
             source + '\n' + review,
@@ -494,7 +553,15 @@ export function openCenter(
         )
         j.selected = false
         save()
+        }catch(e){
+          j.failure=String(e)
+          j.selected=false
+          save()
+          if(stop)throw e
+          failuresInBatch.push(label(j.path)+' · '+String(e))
+        }
       }
+      if(failuresInBatch.length){message(failuresInBatch.join('\n'));return}
       message('Пакет завершён. Проверьте замечания перед приёмкой.')
   }
   btn('batch').onclick=()=>action(()=>batch())
@@ -503,6 +570,8 @@ export function openCenter(
     if (!j || !confirm('Начать новый прогон? Текущий результат будет заменён.'))
       return
     archive(j)
+    j.partial=undefined
+    j.failure=undefined
     j.attempted=false
     j.state = initial()
     j.selected = true

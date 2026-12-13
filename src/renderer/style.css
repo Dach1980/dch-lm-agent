@@ -160,3 +160,10 @@ label.check{display:flex;gap:8px;color:var(--text)}
 #center #validation{max-height:145px;user-select:text}
 #center #output{user-select:text}
 @media(max-width:720px){#split{grid-template-columns:1fr}}
+
+#automation { padding:12px 16px; border:1px solid #80808050; border-radius:12px; margin-block:12px }
+#automation label {display:flex; align-items:center; gap:10px; margin-block:14px; flex-wrap:wrap}
+#automation input[type=checkbox]{width:auto;margin:0}
+#automation input:not([type=checkbox]){width:auto;flex:1;min-width:120px}
+#automation small,#tokenMeter{display:block;line-height:1.55;margin-block:8px}
+#partialText{max-height:220px;overflow:auto;white-space:pre-wrap}

@@ -1,4 +1,4 @@
-import {checkSections} from '../shared/sections'
+import {checkSections,splitSections} from '../shared/sections'
 import type {Spec} from '../shared/taskSpec'
 export const sections = [
   'Урок',
@@ -212,6 +212,7 @@ export type State = {
   fast?: boolean
   seen?: string[]
   revisions?:string[]
+  chunks?:string[]
 }
 export function initial(): State {
   return {
@@ -261,7 +262,23 @@ export async function execute(
       const target =
         ftp && fix ? repairTarget(state.draft, state.issues,typeof ftp==='object'?ftp.sections.map(r=>r.name):sections) : undefined
       const labelRequired=ftp===true || (typeof ftp==='object'&&ftp.sections.some(r=>r.name===target?.name&&r.label))
-      const answer = await step(
+      let answer:string
+      const parts=typeof ftp==='object'&&fix&&!target&&state.draft.length>4000?splitSections(state.draft,ftp):undefined
+      const titles=[...state.draft.matchAll(/^#{2,6}\s+.+$/gm)].filter(m=>!/^#{2,6} +Вопрос семьи/i.test(m[0]))
+      if(parts&&typeof ftp==='object'&&titles.length===ftp.sections.length&&
+        ftp.sections.every((r,i)=>parts.get(r.name)?.length===1&&[...parts.keys()][i]===r.name)){
+        const chunks=state.chunks??=[]
+        for(const section of ftp.sections.slice(chunks.length)){
+          const next=await step('Правка '+(state.round+1)+' · '+section.name,
+           'Исправь только раздел '+section.name+' по замечаниям. Верни только его текст без заголовка. Если замечания его не касаются, ответь ровно KEEP. Сохрани источники, метки и разметку.\n'+spec+'\n'+
+           JSON.stringify({previous:parts.get(section.name)![0],issues:state.issues}))
+          if(/^#{1,6}\s/m.test(next))throw Error('Получены лишние заголовки. Повторите этап.')
+          chunks.push('## '+section.name+'\n'+(next==='KEEP'?parts.get(section.name)![0]:next))
+          save()
+        }
+        answer=state.draft.slice(0,titles[0].index)+chunks.join('\n\n')
+        state.chunks=undefined
+      }else answer = await step(
         fix ? 'Правка ' + (state.round + 1) : 'Подготовка',
         (target
           ? 'Исправь только раздел ' +

@@ -6,7 +6,7 @@ export interface ToolCall { id: string; type: 'function'; function: { name: stri
 export interface Message { metric?: string; role: 'user' | 'assistant' | 'tool'; content: string; tool_calls?: ToolCall[]; tool_call_id?: string }
 export interface Chat { id: string; title: string; updated: number; messages: Message[] }
 export type ChatMeta = Pick<Chat, 'id' | 'title' | 'updated'>
-export type StreamResult = { ok: true; metric?: string; content: string; tool_calls: ToolCall[] } | { ok: false; error: string }
+export type StreamResult = { ok: true; truncated?: boolean; metric?: string; content: string; tool_calls: ToolCall[] } | { ok: false; error: string }
 export interface ShellInfo { platform: string; powershell: string | null; distros: string[] }
 export interface ToolChunk { id: string; text: string }
 export interface Attachment { path: string; name: string; kind: 'file' | 'dir' | 'binary' | 'missing'; text: string }

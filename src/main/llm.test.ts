@@ -51,3 +51,11 @@ it('limits stage output, requests counts and detects truncation',async()=>{
  await expect(streamChat(settings,[],null,'',new AbortController().signal,()=>{},768)).rejects.toThrow('лимиту')
  expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toMatchObject({max_tokens:768,stream_options:{include_usage:true}})
 })
+it('returns incomplete center output with measured usage and no reasoning',async()=>{
+ const body={choices:[{delta:{content:'текст',reasoning_content:'hidden'},finish_reason:'length'}],usage:{prompt_tokens:120,completion_tokens:10,total_tokens:130}}
+ vi.stubGlobal('fetch',async()=>new Response('data: '+JSON.stringify(body)+'\n\n'))
+ const r=await streamChat(settings,[],null,'',new AbortController().signal,()=>{},8192,8192)
+ expect(r.truncated).toBe(true)
+ expect(r.content).toBe('текст')
+ expect(r.metric).toContain('вход 120 · выход 10')
+})

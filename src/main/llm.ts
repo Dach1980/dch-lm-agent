@@ -1,4 +1,4 @@
-import {budget} from './contextBudget'
+import {budget,loadedWindow} from './contextBudget'
 import {roles} from '../shared/projects'
 import { boundedHistory } from './context-window'
 import { RESEARCH_PROMPT } from './research'
@@ -14,6 +14,15 @@ export function apiBase(s: Settings): string {
   return u
 }
 const headers = (s: Settings) => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (s.apiKey || 'lm-studio') })
+
+export async function probeWindow(s:Settings,model:string){
+  const base=apiBase(s)
+  if(!/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/v1$/i.test(base))return
+  try{
+    const r=await fetch(base.slice(0,-3)+'/api/v1/models',{headers:headers(s),redirect:'error',signal:AbortSignal.timeout(2000)})
+    if(r.ok)return loadedWindow(await r.json(),model)
+  }catch{ /* Older runtimes and offline servers use the manual setting. */ }
+}
 
 export async function detect(): Promise<string | null> {
   const ports=new Set<number>()
@@ -52,12 +61,13 @@ function decodeArguments(value: string): unknown {
 export async function streamChat(
   s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
   onDelta: (type: 'content' | 'think', text: string) => void, stageLimit?:number, windowSize?:number
-): Promise<{ metric:string; content: string; tool_calls: ToolCall[] }> {
+): Promise<{ truncated?:boolean; metric:string; content: string; tool_calls: ToolCall[] }> {
   const start=Date.now()
   let first=0, generated=0
   let reported='',tokens:number|undefined
+  let promptTokens:number|undefined,limit=0
   const metric=()=> 'Запрос '+s.model+' · ответ '+(reported||'ID не указан сервером')+' · '+((Date.now()-start)/1000).toFixed(1)+' с'+(first?' · первый токен '+((first-start)/1000).toFixed(2)+' с':'')+
-    (generated>1 && first && Date.now()>first?' · '+((generated-1)*1000/(Date.now()-first)).toFixed(2)+' ток/с':stageLimit?' · скорость недоступна':'')+(tokens===undefined?'':' · '+tokens+' токенов')
+    (generated>1 && first && Date.now()>first?' · '+((generated-1)*1000/(Date.now()-first)).toFixed(2)+' ток/с':stageLimit?' · скорость недоступна':'')+(tokens===undefined?'':' · '+tokens+' токенов')+(limit&&windowSize?' · вход '+(promptTokens??'н/д')+' · выход '+(generated||'н/д')+' · лимит '+limit+' · окно '+windowSize+(truncated?' · обрыв':''):'')
   if(s.role&&Object.hasOwn(roles,s.role))envNote+='\n'+roles[s.role as keyof typeof roles]
   messages=messages.map(({metric,...m})=>m)
   const bounded=boundedHistory(messages)
@@ -67,7 +77,7 @@ export async function streamChat(
     model: s.model, temperature: s.temperature, stream: true,
     messages: [{ role: 'system', content: s.systemPrompt + envNote + (s.researchMode ? RESEARCH_PROMPT : '') + (s.textToolFallback && tools ? '\nЕсли нативный вызов недоступен, верни только <tool_call>{"name":"tool_name","arguments":{}}</tool_call>.' : '') }, ...messages]
   }
-  if(stageLimit){body.max_tokens=windowSize?budget(JSON.stringify(body.messages),windowSize,stageLimit):stageLimit; body.stream_options={include_usage:true}}
+  if(stageLimit){body.max_tokens=limit=windowSize?budget(JSON.stringify(body.messages),windowSize,stageLimit):stageLimit; body.stream_options={include_usage:true}}
   if (tools) {
     const names = tools.map(t => (t as {function: {name: string}}).function.name)
     ;(body.messages as {content: string}[])[0].content += '\nФактические инструменты текущего запроса: ' + names.join(', ') + '. Не утверждай, что перечисленный инструмент отсутствует. Если нужен инструмент, вызови его; простой путь или имя инструмента не являются вызовом.'
@@ -83,7 +93,7 @@ export async function streamChat(
 
   const dec = new TextDecoder()
   const calls: ToolCall[] = []
-  let truncated=false
+  let truncated=false,finished=false
   let buf = '', content = ''
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
     buf += dec.decode(chunk, { stream: true })
@@ -93,11 +103,13 @@ export async function streamChat(
       buf = buf.slice(i + 1)
       if (!line.startsWith('data:')) continue
       const data = line.slice(5).trim()
-      if (data === '[DONE]') continue
+      if (data === '[DONE]') {finished=true;continue}
       let d
       try {
         const part=JSON.parse(data)
+        if(part.choices?.[0]?.finish_reason==='stop')finished=true
         if(stageLimit && part.choices?.[0]?.finish_reason==='length') truncated=true
+        if(Number.isSafeInteger(part.usage?.prompt_tokens))promptTokens=part.usage.prompt_tokens
         if(Number.isSafeInteger(part.usage?.completion_tokens))generated=part.usage.completion_tokens
         if(typeof part.model==='string')reported=part.model.slice(0,160)
         if(Number.isSafeInteger(part.usage?.total_tokens))tokens=part.usage.total_tokens
@@ -115,6 +127,8 @@ export async function streamChat(
       }
     }
   }
+  if(windowSize&&stageLimit&&!finished)truncated=true
+  if(truncated&&windowSize&&!tools)return {truncated:true,metric:metric(),content,tool_calls:[]}
   if(truncated) throw Error('Ответ оборван по лимиту. Проверьте контекст и повторите этап.')
   if (!calls.length && s.textToolFallback && tools) {
     const parsed = parseTextCall(content, tools.map(t => (t as {function: {name: string}}).function.name))

@@ -7,7 +7,7 @@ import path from 'node:path'
 import type { Chat, Message, Settings, ShellInfo, StreamResult } from '../shared/types'
 import { installMenu, isMenuInstalled, readAttachment, removeMenu } from './explorer'
 import { parseLaunchArgs } from './launch'
-import { detect, listModels, streamChat } from './llm'
+import { probeWindow, detect, listModels, streamChat } from './llm'
 import { loadSettings, saveSettings } from './settings'
 import { deleteChat, getChat, listChats, saveChat } from './store'
 import { detectShells } from './shells'
@@ -75,6 +75,7 @@ ipcMain.handle('profile:folder',async(_,create:boolean)=>{
  try{if(fs.statSync(workDir).isDirectory()){fs.accessSync(workDir,fs.constants.R_OK);return 'Папка доступна'}}catch{}
  return 'Папка отсутствует или недоступна'
 })
+ipcMain.handle('lm:window',(_,model:string)=>probeWindow(loadSettings(),model))
 ipcMain.handle('tasks:catalog',async()=>{
  const s=loadSettings()
  if(!s.toolsEnabled||!s.githubEnabled)throw Error('Включите инструменты и чтение GitHub')

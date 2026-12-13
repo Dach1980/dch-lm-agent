@@ -9,6 +9,7 @@ const api = {
     return r.value
   },
   grant:(folder:string)=>inv<boolean>('queue:grant',folder),
+  modelWindow:(model:string)=>inv<number|undefined>('lm:window',model),
   resources:(processes=false)=>inv<string>('center:resources',processes),
   profile:()=>inv<string>("profile:current"), switchProfile:(id:string)=>inv<void>("profile:switch",id), folder:(create:boolean)=>inv<string>("profile:folder",create),
   catalog:()=>inv<{path:string,sha:string}[]>("tasks:catalog"), sources:(rows:{path:string,sha:string}[],folder="")=>inv<string[]>("tasks:sources",rows,folder),
