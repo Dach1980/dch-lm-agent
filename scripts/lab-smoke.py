@@ -6,7 +6,7 @@ with sync_playwright() as p:
  page=b.new_page()
  page.set_default_timeout(6000)
  page.on('pageerror',lambda err: print(str(err)[:160]))
- page.add_init_script("""window.calls=0;window.api={catalog:async()=>[{path:'docs/tasks/family-tour-pro/FTP-001.md',sha:'test'}],sources:async()=>['Только чтение'],profile:async()=>'default',folder:async()=>'ok',stream:async({withTools})=>(window.calls++,{ok:!withTools,content:'["Step one"]'}),onDelta(){},onToolChunk(){},attach:{onPaths(){}},getSettings:async()=>({workDir:'demo',toolsEnabled:true,readOnly:false,mcpUrl:'http://localhost:5000',githubEnabled:true,githubPublish:true}),setSettings(){},github:{status:async()=>true},shells:async()=>({platform:'linux'}),chats:{list:async()=>[]},models:async()=>({ok:true,models:['qwen']}),runTool:async({name})=>name==='mcp_discover'?'Недоверенные данные MCP; {"tools":[{"name":"a","inputSchema":{"type":"object"}}]}':'Отклонено пользователем'}""")
+ page.add_init_script("""window.calls=0;window.api={catalog:async()=>[{path:'docs/tasks/family-tour-pro/FTP-001.md',sha:'test'}],sources:async()=>['Только чтение'],profile:async()=>'default',folder:async()=>'ok',stream:async({withTools})=>(window.calls++,{ok:!withTools,content:'["Step one"]'}),onDelta(){},onToolChunk(){},attach:{onPaths(){}},getSettings:async()=>({githubRepo:'x/y',githubBranch:'main',workDir:'demo',toolsEnabled:true,readOnly:false,mcpUrl:'http://localhost:5000',githubEnabled:true,githubPublish:true}),setSettings(){},github:{status:async()=>true},shells:async()=>({platform:'linux'}),chats:{list:async()=>[]},models:async()=>({ok:true,models:['qwen']}),runTool:async({name})=>name==='mcp_discover'?'Недоверенные данные MCP; {"tools":[{"name":"a","inputSchema":{"type":"object"}}]}':'Отклонено пользователем'}""")
  page.goto(Path('out/renderer/index.html').resolve().as_uri())
  page.click('#openLab')
  page.click('#fresh')
@@ -33,8 +33,13 @@ with sync_playwright() as p:
  page.check('#queue input')
  page.click('#batch')
  page.wait_for_function("document.querySelector('#validation').innerText.includes('Нужна правка')")
- assert page.evaluate('window.calls')==9
+ assert page.evaluate('window.calls')==2
  assert page.is_disabled('#deliver')
+ assert page.is_visible('#sendTiming')
+ page.evaluate("window.api.runTool=async p=>{window.payload=JSON.parse(p.args);return 'Отклонено пользователем'};void 0")
+ page.click('#sendTiming')
+ assert page.evaluate('payload.task_id')=='DCH-TIMING'
+ assert 'Step one' not in page.evaluate('payload.content')
  page.reload()
  page.click('#openCenter')
  page.wait_for_function("document.querySelector('#validation').innerText.includes('Нужна правка')")

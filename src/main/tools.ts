@@ -98,7 +98,10 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
       const draft=path.join(app.getPath('userData'),'report-drafts')
       fs.mkdirSync(draft,{recursive:true}); fs.writeFileSync(path.join(draft,path.basename(p)),content,{flag:'wx',mode:0o600})
       try { return 'Отчёт опубликован: '+await publishReport(s,token,p,content,ctl.signal) }
-      catch { return 'Публикация не подтверждена. Черновик сохранён локально: '+path.basename(p)+'; проверьте GitHub перед повтором.' }
+      catch (err) {
+        const status=String(err).match(/GitHub HTTP (401|403|404|422)\b/)?.[1]
+        if(status) return 'GitHub HTTP '+status+' · проверьте токен, права Contents и ветку. Черновик: '+path.basename(p)
+        return 'Публикация не подтверждена. Черновик сохранён локально: '+path.basename(p)+'; проверьте GitHub перед повтором.' }
     }
     if (name === 'mcp_discover') {
       if (!s.mcpUrl || Object.keys(a).length) return 'Заблокировано: MCP не настроен или аргументы не пусты'

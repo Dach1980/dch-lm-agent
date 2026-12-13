@@ -150,3 +150,13 @@ label.check{display:flex;gap:8px;color:var(--text)}
  #preferences section:not([hidden]){padding:15px}
  .prefFoot,.prefHead{padding:10px 14px}
 }
+
+#center #deadline{width:72px}
+#center label select{max-width:225px}
+#center #live{max-height:125px;background:var(--side);padding:10px;border-radius:10px}
+#center #progress,#center #deliveryHint{color:var(--accent);overflow-wrap:anywhere}
+#center [hidden]{display:none}
+#center #monitor{margin-top:10px}
+#center #validation{max-height:145px;user-select:text}
+#center #output{user-select:text}
+@media(max-width:720px){#split{grid-template-columns:1fr}}

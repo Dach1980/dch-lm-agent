@@ -63,7 +63,7 @@ it('repairs despite a false OK', async () => {
   expect(state.round).toBe(1)
   expect(state.stage).toBe('На приёмку')
 })
-it('stops after three corrections', async () => {
+it('stops on the first identical correction', async () => {
   const state = initial()
   await execute(
     'source',
@@ -72,7 +72,7 @@ it('stops after three corrections', async () => {
     async () => ({ content: 'bad' }),
     () => {},
   )
-  expect(state.round).toBe(3)
+  expect(state.round).toBe(1)
   expect(state.stage).toBe('Нужна правка')
 })
 it('recovers at review after interruption', async () => {
@@ -125,4 +125,81 @@ it('separates claims from calls and publication receipts', () => {
   ])
   expect(r).toContain('Нет вызова github_read_task')
   expect(r).toContain('Нет подтверждения публикации')
+})
+
+import { shorten } from './quality'
+import { deliveryBlock, reportURL, timingReport } from './center'
+import type { Settings } from '../shared/types'
+it('recognizes negative guarantees and flags invented actions', () => {
+  expect(
+    validate(make() + '\nНе гарантируем приём без подтверждения.', true).issues,
+  ).toEqual([])
+  for (const sentence of [
+    'Гарантируем приём',
+    'Ждём ответа от партнёра',
+    'Мы проверяем актуальный возраст',
+  ]) {
+    expect(
+      validate(make() + '\n' + sentence, true).issues.length,
+    ).toBeGreaterThan(0)
+  }
+})
+it('shortens the FTP family section without losing the conflict', () => {
+  const text = make().replace(
+    'Уточним у отеля.',
+    'Ребёнку 5 лет. Уточним у отеля.' + ' Про номер.'.repeat(45),
+  )
+  expect(validate(shorten(text), true).issues).toEqual([])
+  expect(shorten(text)).toContain(good[3])
+})
+it('only rewrites the affected section in fast mode', async () => {
+  const s = { ...initial(), fast: true }
+  const answers = [
+    make().replace(good[3], good[3] + ' Ждём ответа.'),
+    'Учебный пример\n' + good[3],
+    'OK',
+  ]
+  const prompts: string[] = []
+  await execute(
+    'source',
+    true,
+    s,
+    async (p) => {
+      prompts.push(p)
+      return { content: answers.shift()! }
+    },
+    () => {},
+  )
+  expect(prompts[1]).toContain('только раздел ВК')
+  expect(prompts[1]).not.toContain(good[6])
+  expect(s.stage).toBe('На приёмку')
+  expect(prompts.length).toBe(3)
+})
+it('requires a pinned receipt and protects restricted tasks', () => {
+  const settings = {
+    toolsEnabled: true,
+    githubEnabled: true,
+    githubPublish: true,
+  } as Settings
+  const j = job('docs/tasks/FTP-002.md')
+  j.state.draft = 'secret'
+  j.state.stage = 'Нужна правка'
+  j.state.metrics = ['secret · 12.5 с · 30 токенов']
+  expect(deliveryBlock(j, settings)).toBe('')
+  expect(
+    deliveryBlock({ ...j, path: 'docs/tasks/FTP-001.md' }, settings),
+  ).toContain('запрещает')
+  expect(deliveryBlock({ ...j, privateOnly: true }, settings)).toContain(
+    'запрещает',
+  )
+  expect(timingReport(j.state)).not.toContain('secret')
+  expect(timingReport(j.state)).toContain('12.5 с')
+  expect(
+    reportURL('Отчёт опубликован: https://github.com/x/y/blob/main/a'),
+  ).toBeUndefined()
+  const url =
+    'https://github.com/x/y/blob/' +
+    'a'.repeat(40) +
+    '/docs/audit/reports/test.md'
+  expect(reportURL('Отчёт опубликован: ' + url)).toBe(url)
 })

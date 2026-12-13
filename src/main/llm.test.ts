@@ -45,3 +45,9 @@ it('distinguishes malformed catalog from an empty server',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({data:[]}))
  expect(await listModels(settings)).toEqual([])
 })
+it('limits stage output, requests counts and detects truncation',async()=>{
+ const fetch=vi.fn(async(_url:string,_init:RequestInit)=>new Response('data: {"choices":[{"delta":{"content":"draft"},"finish_reason":"length"}]}\n\n'))
+ vi.stubGlobal('fetch',fetch)
+ await expect(streamChat(settings,[],null,'',new AbortController().signal,()=>{},768)).rejects.toThrow('лимиту')
+ expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toMatchObject({max_tokens:768,stream_options:{include_usage:true}})
+})

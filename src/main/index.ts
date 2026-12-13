@@ -1,3 +1,4 @@
+import { resources } from './resources'
 import {workbookEngine} from './workbook'
 import { probeEngine } from './agent-engine'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
@@ -148,16 +149,28 @@ ipcMain.handle('chats:get', (_e, id: string) => getChat(id))
 ipcMain.handle('chats:save', (_e, c: Chat) => saveChat(c))
 ipcMain.handle('chats:delete', (_e, id: string) => deleteChat(id))
 
+ipcMain.handle('center:resources',async (event,processes)=>{
+  const s=loadSettings()
+  if(processes===true){
+    if(!s.toolsEnabled||s.readOnly)return 'Список процессов заблокирован в режиме чтения'
+    const result=await dialog.showMessageBox({type:'question',buttons:['Показать','Отмена'],defaultId:1,cancelId:1,message:'Запустить PowerShell для чтения имён процессов и потребления видеопамяти? Данные останутся в этом окне.'})
+    if(result.response!==0||loadSettings().readOnly)return 'Отменено'
+    return resources(true)
+  }
+  return resources()
+})
 ipcMain.on('chat:abort', (_e, id: string) => aborts.get(id)?.abort())
-ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean }): Promise<StreamResult> => {
+ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; stageLimit?:number }): Promise<StreamResult> => {
   if (typeof p?.id !== 'string' || !Array.isArray(p.messages)) return { ok: false, error: 'Некорректный запрос' }
   if (aborts.has(p.id)) throw new Error('Запрос уже выполняется')
   const ctrl = new AbortController()
   aborts.set(p.id, ctrl)
   try {
     const s = loadSettings()
+    if(!p.withTools && typeof p.stageModel==='string' && p.stageModel.length<=200 && p.stageModel.trim()) s.model=p.stageModel
+    const limit=!p.withTools && Number.isInteger(p.stageLimit) && p.stageLimit!>0 && p.stageLimit!<=8192 ? p.stageLimit : undefined
     const r = await streamChat(s, p.messages, p.withTools && s.toolsEnabled ? buildTools(shellInfo, s.readOnly, s) : null, envNote(shellInfo, s), ctrl.signal,
-      (type, text) => e.sender.send('chat:delta', { id: p.id, type, text }))
+      (type, text) => e.sender.send('chat:delta', { id: p.id, type, text }),limit)
     return { ok: true, ...r }
   } catch (err) {
     const x = err as Error

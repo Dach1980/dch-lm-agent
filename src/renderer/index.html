@@ -10,13 +10,24 @@
 <div class="taskbar"><strong>Центр заданий</strong><button id="leaveCenter">Закрыть</button></div>
 <div id="target"></div>
 <div class="taskbar"><button id="scan">Получить задания</button><button id="batch" class="primary">Выполнить выбранные</button><button id="interrupt">Стоп</button></div>
+<div class="taskbar">
+<label>Режим <select id="pace"><option value="fast">Быстро</option><option value="full">Качество</option></select></label>
+<label>Модель проверки и правок <select id="helper"></select></label>
+<label>Минут на этап <input id="deadline" type="number" min="1" max="60" value="8"></label>
+</div>
+<small id="paceHint"></small>
+<details id="monitor"><summary>Ресурсы компьютера</summary>
+<pre id="resources"></pre><button id="processes">Показать процессы GPU</button><pre id="gpuList"></pre></details>
+<p id="progress" role="status"></p><pre id="live" hidden></pre>
 <p id="notice" role="status"></p>
 <div id="split"><div id="queue"></div><section>
 <strong id="focusJob"></strong>
 <div class="taskbar"><select id="rank" aria-label="Приоритет"><option value="1">Срочно</option><option value="2">Обычный</option><option value="3">Позже</option></select><select id="afterJob" aria-label="После задания"></select></div>
 <details><summary>Требования</summary><pre id="criteria"></pre></details>
 <pre id="validation"></pre>
-<div class="taskbar"><button id="toChat">В чат</button><button id="redo">Новый прогон</button><button id="deliver">Опубликовать отчёт</button></div>
+<div class="taskbar"><button id="toChat">В чат</button><button id="redo">Новый прогон</button><button id="resumeJob">Продолжить</button><button id="deliver" class="primary">Опубликовать отчёт на GitHub</button>
+<button id="sendTiming" hidden>Опубликовать только статистику на GitHub</button><button id="openReceipt" hidden>Открыть на GitHub</button><button id="unlock" hidden>Проверил GitHub, файла нет</button></div>
+<small id="deliveryHint"></small>
 <pre id="output"></pre></section></div>
 <small>Текстовые задания · до 20 файлов. Модель не получает инструменты. Черновики хранятся на этом устройстве. Статус «На приёмку» требует проверки человеком.</small>
 </dialog>

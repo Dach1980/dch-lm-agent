@@ -115,13 +115,84 @@ export function validate(text: string, ftp: boolean) {
     /врем|минут/i,
   ])
     if (!r.test(unknown)) issues.push('Неизвестно — добавь ' + r.source)
-  if (
-    /\d+\s*(руб|₽|€|USD)|\d+\s*мин\S*\s+(пешком|до пляжа)|гарантируем при[её]м/i.test(
-      text,
+  for (const [i, block] of blocks.entries()) {
+    const name = sections[i] || 'Текст'
+    if (/\d+\s*(руб|₽|€|USD)|\d+\s*мин\S*\s+(пешком|до пляжа)/i.test(block))
+      issues.push(name + ' — убери неподтверждённую цену или время пути')
+    if (
+      /(?:гарантируем|обещаем)\s+при[её]м/i.test(
+        block.replace(
+          /(?:^|[^\p{L}])не\s+(?:гарантируем|обещаем)\s+при[её]м/giu,
+          ' ',
+        ),
+      )
     )
-  )
-    issues.push('Убери неподтверждённое обещание, цену или время пути')
+      issues.push(name + ' — убери неподтверждённое обещание приёма')
+    if (
+      /жд[её]м ответа|ожидаем ответа|мы (?:уже )?(?:проверяем|уточняем|связались|отправили|направили)|(?:запрос|письмо) (?:уже )?отправлен|отель подтвердил/i.test(
+        block,
+      )
+    )
+      issues.push(
+        name + ' — действие не подтверждено. Сформулируй как следующий шаг',
+      )
+  }
   return { issues, stats }
+}
+function blockPattern(name: string) {
+  return new RegExp(
+    '^##[ \\t]+' + name + '[ \\t]*\\r?\\n[\\s\\S]*?(?=^##[ \\t]+|(?![\\s\\S]))',
+    'm',
+  )
+}
+export function shorten(text: string) {
+  for (const [name, max] of [
+    ['Семья', 350],
+    ['ВК', 700],
+  ] as const) {
+    text = text.replace(blockPattern(name), (block) => {
+      const body = block.slice(block.indexOf('\n') + 1).trim()
+      if (count(body) <= max) return block
+      const compact = body.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n')
+      if (count(compact) <= max) return '## ' + name + '\n' + compact + '\n\n'
+      // Drop whole optional sentences only. Keep the conflict and qualifications together.
+      const sentences = compact
+        .replace(/^Учебный пример\s*/, '')
+        .split(/(?<=[.!?])\s+/u)
+      const core = sentences.filter((sentence) =>
+        /клуб|возраст|лет|реб[её]н|родител|уточн|подтвер|поставщи|памятк|обеща|гаранти|при[её]м/i.test(
+          sentence,
+        ),
+      )
+      const candidate = 'Учебный пример\n' + core.join(' ')
+      if (
+        name === 'Семья' &&
+        count(candidate) <= max &&
+        /4\s*лет/.test(candidate) &&
+        /6\s*лет/.test(candidate) &&
+        /5\s*лет/.test(candidate) &&
+        /уточн|провер|запрос|подтвер/i.test(candidate)
+      )
+        return '## Семья\n' + candidate + '\n\n'
+      return block
+    })
+  }
+  return text
+}
+function repairTarget(text: string, issues: string[]) {
+  const targets = sections.filter((name) =>
+    issues.some(
+      (issue) =>
+        issue.startsWith(name + ' ') || issue.includes('## ' + name + '\n'),
+    ),
+  )
+  if (
+    targets.length !== 1 ||
+    !issues.every((issue) => issue.startsWith(targets[0] + ' '))
+  )
+    return
+  const match = text.match(blockPattern(targets[0]))
+  if (match) return { name: targets[0], block: match[0] }
 }
 export type State = {
   draft: string
@@ -131,6 +202,8 @@ export type State = {
   metrics: string[]
   round: number
   stage: string
+  fast?: boolean
+  seen?: string[]
 }
 export function initial(): State {
   return {
@@ -160,7 +233,7 @@ export async function execute(
     if (r.metric) state.metrics.push(stage + ' · ' + r.metric)
     return r.content.trim()
   }
-  if (!state.requirements)
+  if (!state.requirements && !state.fast)
     state.requirements = (
       await step(
         'Требования',
@@ -177,15 +250,57 @@ export async function execute(
         save()
         return
       }
-      const draft = await step(
+      const target =
+        ftp && fix ? repairTarget(state.draft, state.issues) : undefined
+      const answer = await step(
         fix ? 'Правка ' + (state.round + 1) : 'Подготовка',
-        'Верни полный готовый результат. ' +
-          (ftp ? format : '') +
+        (target
+          ? 'Исправь только раздел ' +
+            target.name +
+            '. Верни только тело без заголовка, первая строка Учебный пример. '
+          : 'Верни полный готовый результат. ' + (ftp ? format : '')) +
           '\n' +
           spec +
           '\n' +
-          JSON.stringify({ previous: state.draft, issues: state.issues }),
+          JSON.stringify({
+            previous: target?.block || state.draft,
+            issues: state.issues,
+          }),
       )
+      let draft = answer
+      if (target) {
+        const body = answer.replace(
+          new RegExp('^## +' + target.name + '\\s*'),
+          '',
+        )
+        if (/^##\s/m.test(body) || !/^Учебный пример\s*\n/.test(body)) {
+          state.stage = 'Нужна правка'
+          state.issues.push(
+            'Ответ изменяет структуру. Сохранён предыдущий текст.',
+          )
+          save()
+          return
+        }
+        draft = state.draft.replace(
+          blockPattern(target.name),
+          () => '## ' + target.name + '\n' + body + '\n\n',
+        )
+      }
+      if (ftp) draft = shorten(draft)
+      const canonical = (value: string) => value.replace(/\s+/g, ' ').trim()
+      if (fix) {
+        state.seen ??= []
+        state.seen.push(canonical(state.draft))
+        if (state.seen.includes(canonical(draft))) {
+          state.round++
+          state.stage = 'Нужна правка'
+          state.issues.push(
+            'Правка повторила прежний текст. Повторы остановлены.',
+          )
+          save()
+          return
+        }
+      }
       state.draft = draft
       state.issues = []
       if (fix) state.round++
@@ -193,16 +308,21 @@ export async function execute(
     }
     const v = validate(state.draft, ftp)
     state.stats = v.stats
-    const review = await step(
-      'Проверка',
-      'Независимо сверь черновик с каждым требованием и фактами источника. Проверь полноту, противоречия и неподтверждённые обещания. Длину измеряет программа. Если замечаний нет, ответь ровно OK, иначе только конкретные замечания.\n' +
-        spec +
-        '\n' +
-        JSON.stringify({ draft: state.draft }),
-    )
+    const review =
+      state.fast && v.issues.length
+        ? 'OK'
+        : await step(
+            'Проверка',
+            'Независимо сверь черновик с каждым требованием и фактами источника. Проверь полноту, противоречия и неподтверждённые обещания. Длину измеряет программа. Если замечаний нет, ответь ровно OK, иначе только конкретные замечания. Каждую строку начинай с названия раздела и пробела.\n' +
+              spec +
+              '\n' +
+              JSON.stringify({ draft: state.draft }),
+          )
     state.issues = [
       ...v.issues,
-      ...(review === 'OK' ? [] : [review.slice(0, 2000)]),
+      ...(review === 'OK'
+        ? []
+        : review.slice(0, 2000).split('\n').filter(Boolean)),
     ]
     state.stage = state.issues.length ? 'Замечания' : 'На приёмку'
     save()

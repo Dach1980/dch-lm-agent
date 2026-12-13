@@ -50,11 +50,13 @@ function decodeArguments(value: string): unknown {
 
 export async function streamChat(
   s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
-  onDelta: (type: 'content' | 'think', text: string) => void
+  onDelta: (type: 'content' | 'think', text: string) => void, stageLimit?:number
 ): Promise<{ metric:string; content: string; tool_calls: ToolCall[] }> {
   const start=Date.now()
+  let first=0, generated=0
   let reported='',tokens:number|undefined
-  const metric=()=> 'Запрос '+s.model+' · ответ '+(reported||'ID не указан сервером')+' · '+((Date.now()-start)/1000).toFixed(1)+' с'+(tokens===undefined?'':' · '+tokens+' токенов')
+  const metric=()=> 'Запрос '+s.model+' · ответ '+(reported||'ID не указан сервером')+' · '+((Date.now()-start)/1000).toFixed(1)+' с'+(first?' · первый токен '+((first-start)/1000).toFixed(2)+' с':'')+
+    (generated>1 && first && Date.now()>first?' · '+((generated-1)*1000/(Date.now()-first)).toFixed(2)+' ток/с':stageLimit?' · скорость недоступна':'')+(tokens===undefined?'':' · '+tokens+' токенов')
   if(s.role&&Object.hasOwn(roles,s.role))envNote+='\n'+roles[s.role as keyof typeof roles]
   messages=messages.map(({metric,...m})=>m)
   const bounded=boundedHistory(messages)
@@ -64,6 +66,7 @@ export async function streamChat(
     model: s.model, temperature: s.temperature, stream: true,
     messages: [{ role: 'system', content: s.systemPrompt + envNote + (s.researchMode ? RESEARCH_PROMPT : '') + (s.textToolFallback && tools ? '\nЕсли нативный вызов недоступен, верни только <tool_call>{"name":"tool_name","arguments":{}}</tool_call>.' : '') }, ...messages]
   }
+  if(stageLimit){body.max_tokens=stageLimit; body.stream_options={include_usage:true}}
   if (tools) {
     const names = tools.map(t => (t as {function: {name: string}}).function.name)
     ;(body.messages as {content: string}[])[0].content += '\nФактические инструменты текущего запроса: ' + names.join(', ') + '. Не утверждай, что перечисленный инструмент отсутствует. Если нужен инструмент, вызови его; простой путь или имя инструмента не являются вызовом.'
@@ -79,6 +82,7 @@ export async function streamChat(
 
   const dec = new TextDecoder()
   const calls: ToolCall[] = []
+  let truncated=false
   let buf = '', content = ''
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
     buf += dec.decode(chunk, { stream: true })
@@ -92,11 +96,14 @@ export async function streamChat(
       let d
       try {
         const part=JSON.parse(data)
+        if(stageLimit && part.choices?.[0]?.finish_reason==='length') truncated=true
+        if(Number.isSafeInteger(part.usage?.completion_tokens))generated=part.usage.completion_tokens
         if(typeof part.model==='string')reported=part.model.slice(0,160)
         if(Number.isSafeInteger(part.usage?.total_tokens))tokens=part.usage.total_tokens
         d=part.choices?.[0]?.delta
       } catch { continue }
       if (!d) continue
+      if (!first && (d.reasoning_content||d.content))first=Date.now()
       if (d.reasoning_content) onDelta('think', d.reasoning_content)
       if (d.content) { content += d.content; onDelta('content', d.content) }
       for (const tc of d.tool_calls ?? []) {
@@ -107,6 +114,7 @@ export async function streamChat(
       }
     }
   }
+  if(truncated) throw Error('Ответ оборван по лимиту. Проверьте контекст и повторите этап.')
   if (!calls.length && s.textToolFallback && tools) {
     const parsed = parseTextCall(content, tools.map(t => (t as {function: {name: string}}).function.name))
     if (parsed.length) return { metric:metric(), content: '', tool_calls: parsed }
