@@ -6,6 +6,20 @@
 <title>DCH LM Agent</title>
 </head>
 <body>
+<dialog id="center">
+<div class="taskbar"><strong>Центр заданий</strong><button id="leaveCenter">Закрыть</button></div>
+<div id="target"></div>
+<div class="taskbar"><button id="scan">Получить задания</button><button id="batch" class="primary">Выполнить выбранные</button><button id="interrupt">Стоп</button></div>
+<p id="notice" role="status"></p>
+<div id="split"><div id="queue"></div><section>
+<strong id="focusJob"></strong>
+<div class="taskbar"><select id="rank" aria-label="Приоритет"><option value="1">Срочно</option><option value="2">Обычный</option><option value="3">Позже</option></select><select id="afterJob" aria-label="После задания"></select></div>
+<details><summary>Требования</summary><pre id="criteria"></pre></details>
+<pre id="validation"></pre>
+<div class="taskbar"><button id="toChat">В чат</button><button id="redo">Новый прогон</button><button id="deliver">Опубликовать отчёт</button></div>
+<pre id="output"></pre></section></div>
+<small>Текстовые задания · до 20 файлов. Модель не получает инструменты. Черновики хранятся на этом устройстве. Статус «На приёмку» требует проверки человеком.</small>
+</dialog>
 <dialog id="lab">
 <button id="closeLab" style="float:right">Закрыть</button>
 <h2>Лаборатория исследований</h2>
@@ -30,6 +44,7 @@
     <input id="search" placeholder="Поиск по чатам">
     <nav id="chatList"></nav>
     <label><input id="autoRoute" type="checkbox"> Автовыбор модели по задаче</label>
+    <select id="profile" aria-label="Проект"></select><button id="openCenter" class="side-btn">Центр заданий</button>
     <button id="openLab" class="side-btn">Лаборатория исследований</button>
     <button id="exportChat" class="side-btn">Экспорт чата</button>
     <button id="openSettings" class="side-btn">Настройки</button>
@@ -74,8 +89,10 @@
     <div id="wslRow"><label for="wslDistro">Ubuntu (WSL) для команд bash</label><select id="wslDistro"></select></div>
     <p class="hint" id="shellInfo"></p>
     <label class="check"><input id="toolsEnabled" type="checkbox"> Агент может работать с файлами и командами</label>
+    <label for="role">Профессиональная роль</label><select id="role"></select>
     <label for="workDir">Рабочая папка</label>
     <div class="row"><input id="workDir" spellcheck="false"><button id="pickDir">Выбрать</button><button id="revealDir">Открыть</button></div>
+    <div><span id="folderState"></span> <button id="createFolder">Проверить / создать</button></div>
     <label class="check"><input id="readOnly" type="checkbox"> Только чтение (блокирует запись и любые команды оболочки)</label>
     <label class="check"><input id="githubEnabled" type="checkbox"> GitHub — чтение заданий</label>
     <label>Движки (экспериментальная диагностика)</label><div class="row"><button id="probeGoose">Goose ACP</button><button id="probeCodex">Codex App Server</button></div><p id="engineStatus" class="hint">DCH Native — основной. Проверка протокола без отправки заданий.</p>

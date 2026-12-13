@@ -38,3 +38,18 @@ export async function publishReport(s:GitTarget,token:string,path:string,content
   if(r.content?.path!==path || !/^[a-f0-9]{40}$/.test(r.commit?.sha)) throw new Error('Публикация не подтверждена; проверьте репозиторий')
   return 'https://github.com/'+s.githubRepo+'/blob/'+r.commit.sha+'/'+path
 }
+
+export function catalogPaths(tree:{path:string,type:string,sha:string}[]){
+ return tree.filter(x=>x.type==='blob'&&/^[a-f0-9]{40}$/.test(x.sha)&&/^docs\/(?:audit\/)?(?:tasks|reviews)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.md$/.test(x.path)&&!x.path.includes('..')).map(({path,sha})=>({path,sha}))
+}
+export async function catalog(s:GitTarget,token:string,signal:AbortSignal){
+ const r=await request(target(s)+'/git/trees/'+encodeURIComponent(s.githubBranch)+'?recursive=1',token,signal)
+ if(r.truncated||!Array.isArray(r.tree))throw Error('GitHub вернул неполный каталог')
+ return catalogPaths(r.tree)
+}
+export async function approvedSource(s:GitTarget,token:string,row:{path:string,sha:string},signal:AbortSignal,fetcher=fetch){
+ if(!catalogPaths([{...row,type:'blob'}]).length)throw Error('Недопустимый путь')
+ const r=await request(target(s)+'/contents/'+row.path+'?ref='+encodeURIComponent(s.githubBranch),token,signal,undefined,fetcher)
+ if(r.sha!==row.sha||r.type!=='file'||r.encoding!=='base64'||r.size>48000)throw Error('Файл изменился или превышает 48 КБ. Обновите список.')
+ return Buffer.from(r.content,'base64').toString('utf8')
+}

@@ -21,3 +21,10 @@ describe('GitHub tool transport', () => {
     expect((await streamChat(settings,[],tools,'',new AbortController().signal,()=>{})).tool_calls).toEqual([])
   })
 })
+it('reports actual stream metadata without passing old metrics back',async()=>{
+ const f=vi.fn(async(_url:string,_init:RequestInit)=>new Response('data: {"model":"actual","choices":[{"delta":{"content":"hi"}}]}\n\ndata: {"usage":{"total_tokens":25},"choices":[]}\n\n'))
+ vi.stubGlobal('fetch',f)
+ const r=await streamChat(settings,[{role:'user',content:'hi',metric:'HIDDEN'}],null,'',new AbortController().signal,()=>{})
+ expect(r.metric).toContain('actual');expect(r.metric).toContain('25 токенов')
+ expect(f.mock.calls[0][1].body).not.toContain('HIDDEN')
+})

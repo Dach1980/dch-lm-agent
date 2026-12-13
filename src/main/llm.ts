@@ -1,3 +1,4 @@
+import {roles} from '../shared/projects'
 import { boundedHistory } from './context-window'
 import { RESEARCH_PROMPT } from './research'
 import { parseTextCall } from './tool-call'
@@ -43,7 +44,12 @@ function decodeArguments(value: string): unknown {
 export async function streamChat(
   s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
   onDelta: (type: 'content' | 'think', text: string) => void
-): Promise<{ content: string; tool_calls: ToolCall[] }> {
+): Promise<{ metric:string; content: string; tool_calls: ToolCall[] }> {
+  const start=Date.now()
+  let reported='',tokens:number|undefined
+  const metric=()=> 'Запрос '+s.model+' · ответ '+(reported||'ID не указан сервером')+' · '+((Date.now()-start)/1000).toFixed(1)+' с'+(tokens===undefined?'':' · '+tokens+' токенов')
+  if(s.role&&Object.hasOwn(roles,s.role))envNote+='\n'+roles[s.role as keyof typeof roles]
+  messages=messages.map(({metric,...m})=>m)
   const bounded=boundedHistory(messages)
   messages=bounded.messages
   if(bounded.omitted) envNote+='\nСтарые сообщения исключены из текущего контекста (сохранены в истории): '+bounded.omitted+'. Не предполагай их содержание; запроси checkpoint при необходимости.'
@@ -77,7 +83,12 @@ export async function streamChat(
       const data = line.slice(5).trim()
       if (data === '[DONE]') continue
       let d
-      try { d = JSON.parse(data).choices?.[0]?.delta } catch { continue }
+      try {
+        const part=JSON.parse(data)
+        if(typeof part.model==='string')reported=part.model.slice(0,160)
+        if(Number.isSafeInteger(part.usage?.total_tokens))tokens=part.usage.total_tokens
+        d=part.choices?.[0]?.delta
+      } catch { continue }
       if (!d) continue
       if (d.reasoning_content) onDelta('think', d.reasoning_content)
       if (d.content) { content += d.content; onDelta('content', d.content) }
@@ -91,7 +102,7 @@ export async function streamChat(
   }
   if (!calls.length && s.textToolFallback && tools) {
     const parsed = parseTextCall(content, tools.map(t => (t as {function: {name: string}}).function.name))
-    if (parsed.length) return { content: '', tool_calls: parsed }
+    if (parsed.length) return { metric:metric(), content: '', tool_calls: parsed }
   }
-  return { content, tool_calls: calls.filter(Boolean).map((c, n) => ({ ...c, id: c.id || `call_${Date.now()}_${n}` })) }
+  return { metric:metric(), content, tool_calls: calls.filter(Boolean).map((c, n) => ({ ...c, id: c.id || `call_${Date.now()}_${n}` })) }
 }

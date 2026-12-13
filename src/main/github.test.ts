@@ -23,3 +23,13 @@ describe('GitHub restricted report tools',()=>{
   await expect(publishReport(s,'token',reportPath('t'),'# report',signal,f)).rejects.toThrow('409')
  })
 })
+
+import {catalogPaths,approvedSource} from './github'
+it('limits discovery to Markdown tasks and reviews',()=>{
+ const tree=['docs/tasks/x.md','docs/reviews/x.md','docs/tasks/../a.md','docs/report.md','docs/tasks/a.js'].map(path=>({path,type:'blob',sha:'1'.repeat(40)}))
+ expect(catalogPaths(tree)).toHaveLength(2)
+})
+it('rejects sources changed after discovery',async()=>{
+ const fetcher=async()=>Response.json({type:'file',encoding:'base64',sha:'2'.repeat(40),content:'dGVzdA=='})
+ await expect(approvedSource({githubRepo:'owner/repo',githubBranch:'main'},'x',{path:'docs/tasks/x.md',sha:'1'.repeat(40)},new AbortController().signal,fetcher)).rejects.toThrow('изменился')
+})

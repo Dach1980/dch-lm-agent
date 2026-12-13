@@ -1,9 +1,10 @@
+import {profileDir} from './profile'
 import { app } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Chat, ChatMeta } from '../shared/types'
 
-const dir = () => path.join(app.getPath('userData'), 'chats')
+const dir = () => path.join(profileDir(), 'chats')
 const file = (id: string) => {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('Некорректный id чата')
   return path.join(dir(), id + '.json')
