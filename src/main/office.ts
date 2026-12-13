@@ -4,7 +4,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import yauzl from 'yauzl'
 import mammoth from 'mammoth'
-import ExcelJS from 'exceljs'
+import {workbookEngine} from './workbook'
 import DxfParser from 'dxf-parser'
 const schema=z.object({path:z.string().min(1).max(1024)}).strict()
 export function checkZip(bytes:Buffer):Promise<void>{
@@ -27,6 +27,7 @@ export async function inspectOffice(root:string,args:unknown){
   const r=await mammoth.extractRawText({buffer:bytes})
   return {format:'docx',sha256,text:r.value.slice(0,16000),truncated:r.value.length>16000,warnings:r.messages.length}
  }
+ const ExcelJS=await workbookEngine()
  const w=new ExcelJS.Workbook()
  await w.xlsx.load(bytes as any)
  return {format:'xlsx',sha256,totalSheets:w.worksheets.length,sheets:w.worksheets.slice(0,20).map(s=>({name:s.name,rowCount:s.rowCount,columnCount:s.columnCount,preview:Array.from({length:Math.min(s.rowCount,10)},(_,i)=>Array.from({length:Math.min(s.columnCount,20)},(_,j)=>{const c=s.getCell(i+1,j+1);return c.text.slice(0,200)}))}))}

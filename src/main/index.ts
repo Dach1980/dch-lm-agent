@@ -1,3 +1,4 @@
+import {workbookEngine} from './workbook'
 import { probeEngine } from './agent-engine'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import fs from 'node:fs'
@@ -20,6 +21,31 @@ ipcMain.handle('github:open-report', async (_e, url:unknown)=>{
 })
 
 let win: BrowserWindow | null = null
+// Only the packaged CI copy uses a fresh profile and exits after the renderer is ready.
+const smokeId = process.env.DCH_SMOKE_ID
+const smokeDir = app.isPackaged && smokeId && /^[a-f0-9-]{36}$/.test(smokeId)
+  ? process.env.PORTABLE_EXECUTABLE_DIR : undefined
+if (smokeDir) {
+  const profile = path.join(smokeDir, 'profile')
+  fs.mkdirSync(profile,{recursive:true})
+  app.setPath('userData',profile)
+  app.on('web-contents-created',(_event,contents)=>{
+    contents.once('did-finish-load',async()=>{
+      try {
+        const ready = await contents.executeJavaScript("Boolean(window.api?.getSettings && document.getElementById('openLab')?.onclick)")
+        if (!ready) throw Error('Renderer startup failed')
+        const ExcelJS = await workbookEngine()
+        const book = new ExcelJS.Workbook()
+        book.addWorksheet('Smoke').addRow(['DCH',42])
+        const copy = new ExcelJS.Workbook()
+        await copy.xlsx.load(await book.xlsx.writeBuffer())
+        if(copy.worksheets[0].getCell('B1').value !== 42) throw Error('Workbook read failed')
+        fs.writeFileSync(path.join(smokeDir,'startup.ok'),smokeId!,{flag:'wx'})
+        app.exit(0)
+      } catch(e) { fs.appendFileSync(path.join(smokeDir,'startup.log'),String(e)); app.exit(1) }
+    })
+  })
+}
 const aborts = new Map<string, AbortController>()
 const launchArgs = (argv: string[]) => parseLaunchArgs(argv.slice(app.isPackaged ? 1 : 2), fs.existsSync)
 let pending: string[] = launchArgs(process.argv)
@@ -48,7 +74,7 @@ else {
     const p = launchArgs(argv)
     if (p.length) win.webContents.send('attach:paths', p)
   })
-  app.whenReady().then(() => { if (app.isPackaged) app.setAsDefaultProtocolClient('lmagent'); createWindow(); detectShells().then(i => (shellInfo = i)) })
+  app.whenReady().then(() => { if (app.isPackaged && !smokeDir) app.setAsDefaultProtocolClient('lmagent'); createWindow(); detectShells().then(i => (shellInfo = i)) })
   app.on('window-all-closed', () => app.quit())
 }
 
