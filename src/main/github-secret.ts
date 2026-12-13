@@ -1,7 +1,8 @@
+import {profileDir} from './profile'
 import {app,safeStorage} from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-const file=()=>path.join(app.getPath('userData'),'github-token.enc')
+const file=()=>path.join(profileDir(),'github-token.enc')
 function available(){return process.platform==='win32' && safeStorage.isEncryptionAvailable()}
 export function setGithubToken(token:unknown){
   if(typeof token!=='string'||token.length>512||!/^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(token)) throw new Error('Нужен GitHub PAT')

@@ -47,6 +47,39 @@ if (smokeDir) {
   })
 }
 const aborts = new Map<string, AbortController>()
+import {active,selectProfile} from './profile'
+import {githubToken} from './github-secret'
+import {catalog,approvedSource} from './github'
+ipcMain.handle('profile:current',()=>active())
+ipcMain.handle('profile:switch',(_,id:string)=>{
+ if(aborts.size)throw Error('Дождитесь завершения запросов')
+ selectProfile(id)
+})
+ipcMain.handle('profile:folder',async(_,create:boolean)=>{
+ const {workDir}=loadSettings()
+ if(!path.isAbsolute(workDir))return 'Укажите абсолютный путь'
+ if(!fs.existsSync(workDir)&&create){
+  const r=await dialog.showMessageBox({message:'Создать рабочую папку?',detail:workDir,buttons:['Создать','Отмена'],defaultId:1,cancelId:1})
+  if(r.response===0)fs.mkdirSync(workDir,{recursive:true})
+ }
+ try{if(fs.statSync(workDir).isDirectory()){fs.accessSync(workDir,fs.constants.R_OK);return 'Папка доступна'}}catch{}
+ return 'Папка отсутствует или недоступна'
+})
+ipcMain.handle('tasks:catalog',async()=>{
+ const s=loadSettings()
+ if(!s.toolsEnabled||!s.githubEnabled)throw Error('Включите инструменты и чтение GitHub')
+ return catalog(s,githubToken(),AbortSignal.timeout(20000))
+})
+ipcMain.handle('tasks:sources',async(_,rows:{path:string,sha:string}[])=>{
+ const s=loadSettings()
+ if(!s.toolsEnabled||!s.githubEnabled||!Array.isArray(rows)||!rows.length||rows.length>20)throw Error('Разрешено до 20 файлов за один запрос')
+ const r=await dialog.showMessageBox({message:'Прочитать выбранные материалы GitHub для обработки моделью?',detail:[s.githubRepo+' @ '+s.githubBranch,s.baseUrl,...rows.map(x=>x.path)].join('\n'),buttons:['Прочитать','Отмена'],defaultId:1,cancelId:1})
+ if(r.response!==0)throw Error('Отклонено пользователем')
+ const current=loadSettings()
+ if(!current.toolsEnabled||!current.githubEnabled||s.githubRepo!==current.githubRepo||s.githubBranch!==current.githubBranch||s.baseUrl!==current.baseUrl)throw Error('Параметры изменились')
+ const token=githubToken()
+ return Promise.all(rows.map(row=>approvedSource(s,token,row,AbortSignal.timeout(20000))))
+})
 const launchArgs = (argv: string[]) => parseLaunchArgs(argv.slice(app.isPackaged ? 1 : 2), fs.existsSync)
 let pending: string[] = launchArgs(process.argv)
 let shellInfo: ShellInfo = { platform: process.platform, powershell: null, distros: [] }
@@ -93,8 +126,8 @@ ipcMain.handle('engine:probe', async (_e, engine:unknown) => {
   } catch(e) {return 'Ошибка: '+(e as Error).message}
   finally {engineProbeBusy=false}
 })
-ipcMain.handle('settings:get', () => loadSettings())
-ipcMain.handle('settings:set', (_e, s: Partial<Settings>) => saveSettings(s))
+ipcMain.handle('settings:get', () => ({...loadSettings(),profileKey:active()}))
+ipcMain.handle('settings:set', (_e, s: Partial<Settings>&{profileKey:string}) => {if(s.profileKey!==active())throw Error('Профиль изменён');saveSettings(s)})
 ipcMain.handle('dir:pick', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] })
   return r.canceled ? null : r.filePaths[0]

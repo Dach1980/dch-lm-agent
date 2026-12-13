@@ -1,3 +1,7 @@
+## [3.6.0 — профили, задания, проверка FTP-001](3.6.0.md)
+
+[Исправление запуска 3.3.1](3.3.1.md)
+
 ## [3.3.0 — лаборатория и контрольная точка](3.3.0.md)
 
 # DCH LM Agent — центр аудита и восстановления контекста
@@ -23,4 +27,5 @@
 
 ## Preview checkpoint
 [Windows MVP 2.1.0](2026-12-11_WINDOWS_MVP.md), PR #1. Linux 46/46 + typecheck + build PASS; Windows artifacts pending. Native engine provisional, not final selection.
+
 

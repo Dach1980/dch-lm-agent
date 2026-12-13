@@ -1,3 +1,12 @@
+import {openCenter,summary} from './center'
+import {projects,roles} from '../shared/projects'
+import {duplicate,evidence,execute,initial} from './quality'
+function showMetric(body:HTMLElement,metric?:string){
+ if(!metric)return
+ const line=document.createElement('div')
+ line.className='metric';line.style.whiteSpace='pre-wrap';line.textContent=metric
+ body.after(line)
+}
 import {openLab} from './lab'
 import {route} from './plan'
 import 'highlight.js/styles/github-dark.css'
@@ -36,7 +45,7 @@ function setStatus(ok: boolean, text: string) { const s = $('status'); s.textCon
 
 async function saveSettings() {
   S = {
-    ...S, researchMode: inp('researchMode').checked, textToolFallback: inp('textToolFallback').checked,
+    ...S, role:inp('role').value, researchMode: inp('researchMode').checked, textToolFallback: inp('textToolFallback').checked,
     baseUrl: inp('baseUrl').value, apiKey: inp('apiKey').value, workDir: inp('workDir').value,
     temperature: Number.isFinite(inp('temperature').valueAsNumber) ? inp('temperature').valueAsNumber : 0.7,
     systemPrompt: ($('systemPrompt') as HTMLTextAreaElement).value,
@@ -114,7 +123,10 @@ function renderChat() {
   for (const m of chat.messages) {
     if (m.role === 'user') addMsg('user').body.textContent = shown(m.content)
     else if (m.role === 'assistant') {
-      if (m.content.trim()) addMsg('assistant').body.innerHTML = renderMd(m.content)
+      if (m.content.trim()) {
+        const body=addMsg('assistant').body
+        body.innerHTML=renderMd(m.content);showMetric(body,m.metric)
+      }
       for (const tc of m.tool_calls ?? []) addTool(tc.function.name, tc.function.arguments).setResult(results.get(tc.id) ?? '')
     }
   }
@@ -221,6 +233,7 @@ function drawChips() {
 /* ---------- отправка и цикл агента ---------- */
 function setBusy(b: boolean) {
   busy = b
+  inp("profile").disabled=b;inp("openSettings").disabled=b;inp("model").disabled=b
   const btn = $('send')
   btn.textContent = b ? '■' : '↑'
   btn.setAttribute('aria-label', b ? 'Остановить' : 'Отправить')
@@ -246,17 +259,41 @@ async function send() {
   chat.messages.push({ role: 'user', content })
   addMsg('user').body.textContent = shown(content)
   try {
+    const events:{name:string,out:string}[]=[]
     const task = taskCommand(text)
     if (task) {
+      if(task.startsWith('docs/tasks/')&&chat.messages.length>1){
+        chat={...newChat(),messages:[{role:'user',content}]};renderChat()
+      }
       const tc = {id:'direct_'+Date.now(),type:'function' as const,function:{name:'github_read_task',arguments:JSON.stringify({path:task})}}
       const card = addTool(tc.function.name,tc.function.arguments)
       chat.messages.push({role:'assistant',content:'',tool_calls:[tc]})
       curTool = 't'+tc.id
       const out = await api.runTool({id:curTool,name:tc.function.name,args:tc.function.arguments})
+      events.push({name:tc.function.name,out})
       card.setResult(out)
       chat.messages.push({role:'tool',tool_call_id:tc.id,content:out})
       if (stopped || !out.startsWith('Недоверенные данные GitHub;')) return
+      if(task.startsWith('docs/tasks/')){
+        const state=initial()
+        const view=addMsg('assistant').body
+        try{
+          await execute(out,task.endsWith('/FTP-001.md'),state,async content=>{
+            if(stopped)throw Error('Остановлено')
+            curId=crypto.randomUUID()
+            const result=await api.stream({id:curId,withTools:false,messages:[{role:'user',content}]})
+            if(stopped)throw Error('Остановлено')
+            if(!result.ok)throw Error(result.error)
+            return result
+          },()=>{view.textContent=summary(state)})
+        }catch(e){state.stage=String(e)}
+        const msg:Message={role:'assistant',content:state.draft||'Нет готового результата',metric:summary(state)}
+        chat.messages.push(msg)
+        view.innerHTML=renderMd(msg.content);showMetric(view,msg.metric)
+        return
+      }
     }
+    const seen=new Set<string>()
     for (let step = 0; step < 12 && !stopped; step++) {
       const id = 'r' + Date.now()
       curId = id
@@ -272,7 +309,8 @@ async function send() {
       cancelAnimationFrame(raf)
       if (!r.ok) { m.body.innerHTML = `<span class="err">${esc(r.error)}</span>`; break }
       m.body.innerHTML = renderMd(r.content)
-      const msg: Message = { role: 'assistant', content: r.content }
+      const msg: Message = { role: 'assistant', content: r.content, metric:[r.metric,!r.tool_calls.length&&evidence(r.content,events)].filter(Boolean).join('\n') }
+      if(r.content.trim())showMetric(m.body,msg.metric)
       if (r.tool_calls.length) msg.tool_calls = r.tool_calls
       chat.messages.push(msg)
       if (!r.tool_calls.length) { if (!r.content.trim()) m.body.textContent = '(пустой ответ)'; break }
@@ -282,7 +320,10 @@ async function send() {
         const card = addTool(tc.function.name, tc.function.arguments)
         curTool = 't' + Date.now() + tc.id
         cards.set(curTool, card)
-        const out = await api.runTool({ id: curTool, name: tc.function.name, args: tc.function.arguments })
+        const repeat=duplicate(seen,tc.function.name,tc.function.arguments)
+        const out = repeat?'Повтор остановлен. Проверьте уже полученный результат.':await api.runTool({ id: curTool, name: tc.function.name, args: tc.function.arguments })
+        if(!repeat)events.push({name:tc.function.name,out})
+        if(repeat||/^(Отклонено|Остановлено|Заблокировано)/.test(out))stopped=true
         cards.delete(curTool)
         card.setResult(out)
         chat.messages.push({ role: 'tool', tool_call_id: tc.id, content: out })
@@ -304,6 +345,31 @@ function updateWorkspace() {
 async function init() {
   $("openLab").onclick=()=>{if(!busy&&S)openLab(S)}
   S = await api.getSettings()
+  const project=$('profile') as HTMLSelectElement
+  const role=$('role') as HTMLSelectElement
+  for(const [id,[name]] of Object.entries(projects))project.add(new Option(name,id))
+  for(const value of Object.keys(roles))role.add(new Option(value,value))
+  role.value=S.role||'Универсальный'
+  role.onchange=saveSettings
+  project.value=await api.profile()
+  const original=project.value
+  project.onchange=async()=>{
+    if(busy||((inp('input').value||atts.length)&&!confirm('При переключении несохранённый ввод будет утрачен. Продолжить?'))){project.value=original;return}
+    try{await api.switchProfile(project.value);location.reload()}
+    catch(e){project.value=original;alert(String(e))}
+  }
+  $('openCenter').onclick=()=>{if(!busy)openCenter(S,original,content=>{
+    chat=newChat();chat.title='Результат задания';chat.messages=[{role:'assistant',content}]
+    renderChat();void persist()
+  })}
+  const folder=async(create=false)=>{
+    try{$('folderState').textContent=await api.folder(create)}
+    catch(e){$('folderState').textContent=String(e)}
+  }
+  $('createFolder').onclick=async()=>{await saveSettings();await folder(true)}
+  void folder()
+  inp('workDir').addEventListener('change',async()=>{await saveSettings();await folder()})
+
   inp('researchMode').checked = S.researchMode
   inp('textToolFallback').checked = S.textToolFallback
   updateWorkspace()
@@ -351,7 +417,7 @@ async function init() {
   $('openTask').onclick = () => {
     if (busy) return
     const input = $('input') as HTMLTextAreaElement
-    input.value = '/task docs/audit/tasks/'
+    input.value = S.githubRepo==='Dach1980/FamilyTour-Creative-Library'?'/task docs/tasks/family-tour-pro/':'/task docs/audit/tasks/'
     input.focus()
     input.setSelectionRange(input.value.length,input.value.length)
   }
@@ -365,7 +431,7 @@ async function init() {
     inp('baseUrl').value = u
     refreshModels()
   }
-  $('pickDir').onclick = async () => { const p = await api.pickDir(); if (p) { inp('workDir').value = p; saveSettings() } }
+  $('pickDir').onclick = async () => { const p = await api.pickDir(); if (p) { inp('workDir').value = p; await saveSettings();await folder() } }
   $('send').onclick = send
   $('attachFile').onclick = async () => { if (!busy) for (const p of await api.attach.pick()) await addAttachment(p) }
   $('exportChat').onclick = async () => { if (!busy && chat.messages.length) { await persist(); await api.exportChat(chat.id) } }

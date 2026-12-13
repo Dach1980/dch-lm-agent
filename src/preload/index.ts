@@ -3,6 +3,8 @@ import type { Attachment, Chat, ChatMeta, Delta, Message, Settings, ShellInfo, S
 
 const inv = <T>(ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a) as Promise<T>
 const api = {
+  profile:()=>inv<string>("profile:current"), switchProfile:(id:string)=>inv<void>("profile:switch",id), folder:(create:boolean)=>inv<string>("profile:folder",create),
+  catalog:()=>inv<{path:string,sha:string}[]>("tasks:catalog"), sources:(rows:{path:string,sha:string}[])=>inv<string[]>("tasks:sources",rows),
   probeEngine: (engine:'goose'|'codex') => inv<string>('engine:probe',engine),
   getSettings: () => inv<Settings>('settings:get'),
   setSettings: (s: Settings) => inv<void>('settings:set', s),
