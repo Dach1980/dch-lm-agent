@@ -8,6 +8,8 @@ type Job = Row & {
   selected: boolean
   state: State
   receipt?: string
+  timingOnly?: boolean
+  uncertain?: boolean
   privateOnly?: boolean
 }
 const el = (id: string) => document.getElementById(id)!
@@ -15,6 +17,44 @@ const btn = (id: string) => el(id) as HTMLButtonElement
 const field = (id: string) => el(id) as HTMLSelectElement
 const label = (v: string) => v.split('/').pop()!
 const done = (j: Job) => j.state.stage === 'На приёмку'
+export function timingReport(state: State) {
+  const times = state.metrics
+    .map((line) => line.match(/ · (\d+(?:\.\d+)?) с(?: ·|$)/)?.[1])
+    .filter(Boolean)
+  return [
+    '# DCH LM Agent · статистика выполнения',
+    '',
+    'Правок — ' + Number(state.round),
+    'Замеров — ' + times.length,
+    ...times.map((seconds, i) => 'Этап ' + (i + 1) + ' — ' + seconds + ' с'),
+  ].join('\n')
+}
+export function reportURL(receipt = '') {
+  return receipt.match(
+    /^Отчёт опубликован: (https:\/\/github\.com\/[\w-]+\/[\w.-]+\/blob\/[a-f0-9]{40}\/docs\/audit\/reports\/[\w-]+\.md)(?:\n|$)/,
+  )?.[1]
+}
+export function deliveryBlock(job: Job | undefined, s: Settings) {
+  if (!job) return 'Выберите задание'
+  if (reportURL(job.receipt))
+    return job.timingOnly
+      ? 'Опубликована только статистика выполнения.'
+      : 'Отчёт опубликован. Ссылка закреплена за коммитом.'
+  if (!s.toolsEnabled || !s.githubEnabled || !s.githubPublish)
+    return 'В настройках включите инструменты, чтение GitHub и публикацию с подтверждением.'
+  if (
+    job.uncertain ||
+    /не подтверждена|проверьте GitHub перед повтором/i.test(job.receipt || '')
+  )
+    return 'Сначала проверьте docs/audit/reports в выбранной ветке.'
+  if (!job.state.draft || (!done(job) && job.state.stage !== 'Нужна правка'))
+    return 'Завершите подготовку и проверку отчёта.'
+  if (job.privateOnly || /\/FTP-001\.md$/i.test(job.path))
+    return 'Задание запрещает публикацию. Результат доступен через «В чат».'
+  return ''
+}
+let receive: ((delta: import('../shared/types').Delta) => void) | undefined
+let subscribed = false
 export function order(jobs: Job[]) {
   const selected = jobs
     .filter((j) => j.selected && !done(j) && j.state.stage !== 'Нужна правка')
@@ -64,6 +104,137 @@ export function openCenter(
   el('target').textContent =
     s.githubRepo + ' / ' + s.githubBranch + ' · ' + s.model + ' · ' + s.role
   const save = () => localStorage.setItem(key, JSON.stringify(jobs))
+  const pace = field('pace'),
+    helper = field('helper'),
+    deadline = el('deadline') as HTMLInputElement
+  const prefs = JSON.parse(localStorage.getItem(key + '-options') || '{}')
+  helper.replaceChildren(new Option('Основная', ''))
+  for (const item of Array.from(field('model').options))
+    if (item.value && item.value !== s.model)
+      helper.add(new Option(item.text, item.value))
+  helper.value = prefs.helper || ''
+  pace.value = prefs.pace || 'fast'
+  deadline.value = prefs.minutes || '8'
+  function preferences() {
+    el('paceHint').textContent =
+      pace.value === 'fast'
+        ? 'Быстро — сразу черновик, затем проверка.'
+        : 'Качество — сначала отдельное извлечение требований.'
+    localStorage.setItem(
+      key + '-options',
+      JSON.stringify({
+        pace: pace.value,
+        helper: helper.value,
+        minutes: deadline.value,
+      }),
+    )
+  }
+  pace.onchange = helper.onchange = deadline.onchange = preferences
+  preferences()
+  if (!subscribed) {
+    api.onDelta((d) => receive?.(d))
+    subscribed = true
+  }
+  const monitor = el('monitor') as HTMLDetailsElement
+  let polling = false
+  async function measure() {
+    if (!monitor.open || !dlg.open || polling) return
+    polling = true
+    try {
+      el('resources').textContent = await api.resources()
+    } catch {
+      el('resources').textContent = 'Метрики недоступны'
+    } finally {
+      polling = false
+    }
+  }
+  monitor.ontoggle = () => void measure()
+  const poll = window.setInterval(measure, 4000)
+  dlg.onclose = () => {
+    clearInterval(poll)
+    receive = undefined
+    el('gpuList').textContent = ''
+  }
+  btn('processes').onclick = async () => {
+    btn('processes').disabled = true
+    try {
+      el('gpuList').textContent = await api.resources(true)
+    } catch {
+      el('gpuList').textContent = 'Диагностика недоступна'
+    } finally {
+      btn('processes').disabled = false
+    }
+  }
+  async function generate(content: string, job: Job) {
+    guard()
+    const stage = job.state.stage
+    const model = stage === 'Подготовка' ? s.model : helper.value || s.model
+    const limit =
+      stage === 'Требования' ? 1024 : stage === 'Проверка' ? 768 : 4096
+    const requestId = (id = crypto.randomUUID())
+    const started = Date.now(),
+      preview = el('live')
+    let last = started,
+      first = 0,
+      expired = false
+    preview.textContent = ''
+    preview.hidden = true
+    receive = (d) => {
+      if (d.id !== requestId || stop || expired) return
+      last = Date.now()
+      first ||= last
+      if (d.type === 'content') {
+        preview.hidden = false
+        preview.textContent = (preview.textContent + d.text).slice(-4000)
+        preview.scrollTop = preview.scrollHeight
+      }
+    }
+    function tick() {
+      const now = Date.now(),
+        idle = Math.floor((now - last) / 1000)
+      el('progress').textContent = [
+        stage,
+        model,
+        Math.floor((now - started) / 1000) + ' с',
+        first
+          ? 'Первый токен ' + ((first - started) / 1000).toFixed(2) + ' с'
+          : 'Ожидание ответа',
+        idle >= 45 ? 'Нет новых данных ' + idle + ' с' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    }
+    tick()
+    const interval = window.setInterval(tick, 1000)
+    const timeout = window.setTimeout(
+      () => {
+        expired = true
+        api.abort(requestId)
+      },
+      Number(deadline.value) * 60000,
+    )
+    try {
+      const result = await api.stream({
+        id: requestId,
+        withTools: false,
+        stageModel: model,
+        stageLimit: limit,
+        messages: [{ role: 'user', content }],
+      })
+      guard()
+      if (expired)
+        throw Error('Истёк лимит этапа. Можно продолжить с сохранённой точки.')
+      if (!result.ok) throw Error(result.error)
+      return result
+    } finally {
+      clearTimeout(timeout)
+      clearInterval(interval)
+      receive = undefined
+      preview.hidden = true
+      el('progress').textContent = ''
+      id = ''
+    }
+  }
   function details() {
     const job = jobs[index]
     el('focusJob').textContent = job?.path || 'Выберите задание'
@@ -73,13 +244,29 @@ export function openCenter(
     el('output').textContent = job?.state.draft || ''
     el('criteria').textContent = job?.state.requirements || ''
     btn('toChat').disabled = running || !job?.state.draft
-    btn('deliver').disabled =
+    const reason = deliveryBlock(job, s)
+    const timingOnly = reason.startsWith('Задание запрещает')
+    btn('sendTiming').hidden = !timingOnly
+    btn('sendTiming').disabled = running
+    btn('deliver').disabled = running || !!reason
+    el('deliveryHint').textContent =
+      reason ||
+      'После подтверждения · ' +
+        s.githubRepo +
+        ' / ' +
+        s.githubBranch +
+        ' · ' +
+        job.state.stage
+    btn('openReceipt').hidden = !reportURL(job?.receipt)
+    btn('unlock').hidden = !reason.startsWith('Сначала проверьте')
+    btn('unlock').disabled = running
+    btn('resumeJob').disabled =
       running ||
       !job ||
-      !done(job) ||
-      !!job.receipt ||
-      !!job.privateOnly ||
-      !s.githubPublish
+      done(job) ||
+      job.state.stage === 'Нужна правка' ||
+      job.state.stage === 'Новое'
+    pace.disabled = helper.disabled = deadline.disabled = running
     btn('redo').disabled = running || !job || !job.state.draft
     field('afterJob').replaceChildren(new Option('Без зависимости', ''))
     for (const p of jobs)
@@ -181,8 +368,15 @@ export function openCenter(
     jobs[index].depends = field('afterJob').value
     save()
   }
+  btn('resumeJob').onclick = () => {
+    for (const job of jobs) job.selected = job === jobs[index]
+    save()
+    btn('batch').click()
+  }
   btn('batch').onclick = () =>
     action(async () => {
+      if (!deadline.value || !deadline.reportValidity())
+        throw Error('Укажите лимит от 1 до 60 минут')
       const list = order(jobs),
         rows = list.flatMap((j) => (j.review ? [j, j.review] : [j]))
       const inputs = await api.sources(
@@ -209,22 +403,12 @@ export function openCenter(
           previous: prev?.state.draft.slice(0, 8000),
         })
         message('Обработка ' + label(j.path))
+        j.state.fast = pace.value === 'fast'
         await execute(
           context,
           j.path.endsWith('/FTP-001.md'),
           j.state,
-          async (content) => {
-            guard()
-            id = crypto.randomUUID()
-            const result = await api.stream({
-              id,
-              withTools: false,
-              messages: [{ role: 'user', content }],
-            })
-            guard()
-            if (!result.ok) throw Error(result.error)
-            return result
-          },
+          (content) => generate(content, j),
           () => {
             save()
             draw()
@@ -242,13 +426,57 @@ export function openCenter(
     j.state = initial()
     j.selected = true
     j.receipt = undefined
+    j.uncertain = false
     save()
     draw()
   }
-  btn('deliver').onclick = () =>
+  btn('openReceipt').onclick = () => {
+    const url = reportURL(jobs[index]?.receipt)
+    if (url) void api.github.openReport(url)
+  }
+  btn('unlock').onclick = () => {
+    if (!confirm('Подтверждаете, что проверили ветку и отчёт отсутствует?'))
+      return
+    const j = jobs[index]
+    j.uncertain = false
+    j.receipt = undefined
+    save()
+    draw()
+  }
+  const publish = (timingOnly: boolean) =>
     action(async () => {
       const j = jobs[index]
-      if (!done(j) || j.privateOnly || j.receipt) return
+      const block = deliveryBlock(j, s)
+      if (timingOnly ? !block.startsWith('Задание запрещает') : !!block) return
+      if (!(await api.github.status()))
+        throw Error('Сохраните токен в настройках GitHub.')
+      const current = await api.getSettings()
+      if (
+        current.githubRepo !== s.githubRepo ||
+        current.githubBranch !== s.githubBranch
+      )
+        throw Error('Цель изменилась. Откройте центр заново.')
+      if (!timingOnly) {
+        const refs = [j, ...(j.review ? [j.review] : [])]
+        const checked = await api.sources(
+          refs.map(({ path, sha }) => ({ path, sha })),
+        )
+        guard()
+        if (
+          checked.some((t) =>
+            /не публику|не вызывай.*публикац|только в чате|только чтение|публикация запрещена|do not publish/i.test(
+              t,
+            ),
+          )
+        ) {
+          j.privateOnly = true
+          save()
+          throw Error('Исходное задание запрещает публикацию.')
+        }
+      }
+      guard()
+      j.timingOnly = timingOnly
+      j.uncertain = true
       j.receipt = 'Проверьте GitHub перед повтором'
       save()
       id = crypto.randomUUID()
@@ -256,17 +484,32 @@ export function openCenter(
         id,
         name: 'github_publish_report',
         args: JSON.stringify({
-          task_id: label(j.path)
-            .replace(/\.md$/, '')
-            .replace(/[^a-zA-Z0-9_-]/g, '-')
-            .slice(0, 64),
-          content: '# ' + j.path + ' @ ' + j.sha + '\n\n' + j.state.draft,
+          task_id: timingOnly
+            ? 'DCH-TIMING'
+            : label(j.path)
+                .replace(/\.md$/, '')
+                .replace(/[^a-zA-Z0-9_-]/g, '-')
+                .slice(0, 64),
+          content: timingOnly
+            ? timingReport(j.state)
+            : '# ' +
+              j.path +
+              ' @ ' +
+              j.sha +
+              '\n\n' +
+              summary(j.state) +
+              '\n\n' +
+              j.state.draft,
         }),
       })
-      j.receipt = result.startsWith('Отклонено') ? '' : result
+      j.uncertain = /Публикация не подтверждена/i.test(result)
+      j.receipt = reportURL(result) || j.uncertain ? result : undefined
+      id = ''
       save()
       message(result)
     })
+  btn('deliver').onclick = () => publish(false)
+  btn('sendTiming').onclick = () => publish(true)
   btn('interrupt').onclick = () => {
     stop = true
     if (id) api.abort(id)
