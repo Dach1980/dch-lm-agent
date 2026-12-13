@@ -28,3 +28,20 @@ it('reports actual stream metadata without passing old metrics back',async()=>{
  expect(r.metric).toContain('actual');expect(r.metric).toContain('25 токенов')
  expect(f.mock.calls[0][1].body).not.toContain('HIDDEN')
 })
+import {detect,listModels} from './llm'
+it('discovery ignores unrelated HTTP 200 and never sends an API key',async()=>{
+ const f=vi.fn(async (url:string,options:RequestInit)=>url.includes('127.0.0.1:1234')?Response.json({data:[]}):new Response('html'))
+ vi.stubGlobal('fetch',f)
+ expect(await detect()).toBe('http://127.0.0.1:1234/v1')
+ expect(f.mock.calls.every(([,o])=>!o.headers&&o.redirect==='error')).toBe(true)
+})
+it('reports authorization separately from connection refusal',async()=>{
+ vi.stubGlobal('fetch',async()=>new Response('',{status:401}))
+ await expect(listModels(settings)).rejects.toThrow('API-ключ')
+})
+it('distinguishes malformed catalog from an empty server',async()=>{
+ vi.stubGlobal('fetch',async()=>Response.json({status:'ok'}))
+ await expect(listModels(settings)).rejects.toThrow('список')
+ vi.stubGlobal('fetch',async()=>Response.json({data:[]}))
+ expect(await listModels(settings)).toEqual([])
+})

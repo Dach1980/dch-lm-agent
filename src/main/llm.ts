@@ -15,26 +15,33 @@ export function apiBase(s: Settings): string {
 const headers = (s: Settings) => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (s.apiKey || 'lm-studio') })
 
 export async function detect(): Promise<string | null> {
-  const cands: string[] = []
+  const ports=new Set<number>()
   try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.lmstudio', '.internal', 'http-server-config.json'), 'utf8'))
-    if (cfg.port) cands.push(`http://localhost:${cfg.port}/v1`)
-  } catch { /* конфига нет — идём дальше */ }
-  cands.push('http://localhost:1234/v1', 'http://127.0.0.1:1234/v1')
-  for (const u of new Set(cands)) {
-    try {
-      const r = await fetch(u + '/models', { signal: AbortSignal.timeout(1500) })
-      if (r.ok || r.status === 401) return u
-    } catch { /* пробуем следующий */ }
-  }
-  return null
+    const {port}=JSON.parse(fs.readFileSync(path.join(os.homedir(),'.lmstudio','.internal','http-server-config.json'),'utf8'))
+    if(Number.isInteger(Number(port))&&Number(port)>0&&Number(port)<=65535)ports.add(Number(port))
+  } catch { /* use standard port */ }
+  ports.add(1234)
+  const urls=[...ports].flatMap(port=>['127.0.0.1','localhost'].map(host=>'http://'+host+':'+port+'/v1'))
+  const results:number[]=await Promise.all(urls.map(async url=>{
+    try{
+      const r=await fetch(url+'/models',{redirect:'error',signal:AbortSignal.timeout(3000)})
+      if(r.status===401||r.status===403)return 1
+      if(r.ok&&Array.isArray((await r.json()).data))return 2
+    }catch{ /* no compatible response */ }
+    return 0
+  }))
+  const best=Math.max(...results)
+  return best?urls[results.indexOf(best)]! : null
 }
 
 export async function listModels(s: Settings): Promise<string[]> {
-  const r = await fetch(apiBase(s) + '/models', { headers: headers(s), signal: AbortSignal.timeout(5000) })
-  if (!r.ok) throw new Error(`HTTP ${r.status}`)
-  const j = (await r.json()) as { data?: { id: string }[] }
-  return (j.data ?? []).map(m => m.id).filter(id => !/embed/i.test(id))
+  const url=apiBase(s)+'/models'
+  const response=await fetch(url,{headers:headers(s),redirect:'error',signal:AbortSignal.timeout(7000)})
+  if(response.status===401||response.status===403)throw Error('HTTP '+response.status+'. Сервер ответил. Проверьте API-ключ LM Studio в этом профиле.')
+  if(!response.ok)throw Error('HTTP '+response.status+'. Проверьте порт и путь /v1.')
+  const j=await response.json()
+  if(!Array.isArray(j?.data))throw Error('Сервер не вернул список моделей /v1/models.')
+  return j.data.map((m:{id?:unknown})=>m?.id).filter((id:unknown)=>typeof id==='string'&&id&&!/embed/i.test(id))
 }
 
 function decodeArguments(value: string): unknown {
