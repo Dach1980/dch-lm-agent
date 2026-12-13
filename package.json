@@ -47,7 +47,8 @@
     "appId": "local.lmagent",
     "productName": "DCH LM Agent",
     "files": [
-      "out/**"
+      "out/**",
+      "scripts/bootstrap.cjs"
     ],
     "win": {
       "target": [
@@ -68,7 +69,10 @@
       "node_modules/@duckdb/**/*",
       "node_modules/tesseract.js*/**/*",
       "node_modules/@tesseract.js-data/**/*"
-    ]
+    ],
+    "extraMetadata": {
+      "main": "scripts/bootstrap.cjs"
+    }
   },
   "productName": "DCH LM Agent"
 }

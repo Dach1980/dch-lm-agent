@@ -1,3 +1,4 @@
+import {workbookEngine} from './workbook'
 import { probeEngine } from './agent-engine'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import fs from 'node:fs'
@@ -33,7 +34,7 @@ if (smokeDir) {
       try {
         const ready = await contents.executeJavaScript("Boolean(window.api?.getSettings && document.getElementById('openLab')?.onclick)")
         if (!ready) throw Error('Renderer startup failed')
-        const ExcelJS = (await import('exceljs')).default
+        const ExcelJS = await workbookEngine()
         const book = new ExcelJS.Workbook()
         book.addWorksheet('Smoke').addRow(['DCH',42])
         const copy = new ExcelJS.Workbook()
@@ -41,7 +42,7 @@ if (smokeDir) {
         if(copy.worksheets[0].getCell('B1').value !== 42) throw Error('Workbook read failed')
         fs.writeFileSync(path.join(smokeDir,'startup.ok'),smokeId!,{flag:'wx'})
         app.exit(0)
-      } catch(e) { console.error(e); app.exit(1) }
+      } catch(e) { fs.appendFileSync(path.join(smokeDir,'startup.log'),String(e)); app.exit(1) }
     })
   })
 }

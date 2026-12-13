@@ -12,6 +12,8 @@ try {
   const env = {...process.env, DCH_SMOKE_ID:id}
   for(const k of ['NODE_PATH','NODE_OPTIONS','ELECTRON_RUN_AS_NODE','ELECTRON_RENDERER_URL']) delete env[k]
   const result = spawnSync(exe, [], {cwd:dir,env,timeout:120000,stdio:'inherit'})
+  const log=path.join(dir,"startup.log")
+  if(fs.existsSync(log))console.log(fs.readFileSync(log,"utf8"))
   if(result.error) throw result.error
   if(result.status !== 0 || fs.readFileSync(path.join(dir,'startup.ok'),'utf8') !== id)
     throw Error('Portable startup failed: '+result.status)
