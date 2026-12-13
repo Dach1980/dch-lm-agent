@@ -383,8 +383,13 @@ async function init() {
   $('activeProject').textContent=project.selectedOptions[0].textContent
   project.onchange=async()=>{
     if(busy||((inp('input').value||atts.length)&&!confirm('При переключении несохранённый ввод будет утрачен. Продолжить?'))){project.value=original;return}
-    try{await api.switchProfile(project.value);location.reload()}
-    catch(e){project.value=original;alert(String(e))}
+    project.disabled = true
+    try { await api.switchProfile(project.value) }
+    catch (e) {
+      project.value = original
+      project.disabled = false
+      alert(String(e))
+    }
   }
   $('openCenter').onclick=()=>{if(!busy)openCenter(S,original,content=>{
     chat=newChat();chat.title='Результат задания';chat.messages=[{role:'assistant',content}]

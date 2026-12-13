@@ -44,6 +44,24 @@ if (smokeDir) {
           return ok&&!el('center').open
         })()`)
         if(!opened)throw Error('Task center startup failed')
+        await new Promise<void>((resolve, reject) => {
+          contents.once('did-finish-load', resolve)
+          void contents.executeJavaScript(`(() => {
+            const profile = document.getElementById('profile')
+            profile.value = 'pro'
+            profile.dispatchEvent(new Event('change'))
+          })()`).catch(reject)
+        })
+        const switched = await contents.executeJavaScript(`(async () => {
+          const el = id => document.getElementById(id)
+          for (let n = 0; n < 100 && !el('openCenter')?.onclick; n++) {
+            await new Promise(resolve => setTimeout(resolve, 50))
+          }
+          el('openCenter').click()
+          return el('center').open && el('profile').value === 'pro' &&
+            el('target').textContent.includes('Dach1980/FamilyTour-Creative-Library / main')
+        })()`)
+        if (!switched) throw Error('Family Tour Pro profile switch failed')
         const ExcelJS = await workbookEngine()
         const book = new ExcelJS.Workbook()
         book.addWorksheet('Smoke').addRow(['DCH',42])
@@ -61,9 +79,10 @@ import {active,selectProfile} from './profile'
 import {githubToken} from './github-secret'
 import {catalog,approvedSource} from './github'
 ipcMain.handle('profile:current',()=>active())
-ipcMain.handle('profile:switch',(_,id:string)=>{
+ipcMain.handle('profile:switch',(event,id:string)=>{
  if(aborts.size)throw Error('Дождитесь завершения запросов')
  selectProfile(id)
+ event.sender.reload()
 })
 ipcMain.handle('profile:folder',async(_,create:boolean)=>{
  const {workDir}=loadSettings()
