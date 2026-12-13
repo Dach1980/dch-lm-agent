@@ -1,6 +1,6 @@
 {
   "name": "lm-agent",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "description": "Десктопный ИИ-агент для LM Studio",
   "main": "./out/main/index.js",
   "scripts": {
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "dist": "electron-vite build && electron-builder",
-    "dist:win": "electron-vite build && electron-builder --win --x64 --publish never"
+    "dist:win": "electron-vite build && electron-builder --win --x64 --publish never && node scripts/portable-smoke.cjs"
   },
   "dependencies": {
     "@duckdb/node-api": "^1.4.4-r.1",
@@ -30,7 +30,9 @@
     "pdfjs-dist": "4.10.38",
     "tesseract.js": "^6.0.1",
     "yauzl": "3.2.0",
-    "zod": "3.25.76"
+    "zod": "3.25.76",
+    "call-bind-apply-helpers": "1.0.2",
+    "es-abstract-get": "1.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.16.0",
