@@ -77,3 +77,21 @@ it('passes complete review and keeps revision',async()=>{
  expect(prompts[2]).toContain('END')
  expect(state.revisions).toEqual(['draft'])
 })
+it('repairs only the failing section and keeps the neighbouring draft',async()=>{
+ const state={...initial(),fast:true}
+ const replies=['## X\n123456\n## Y\nunchanged','short','OK']
+ const prompts:string[]=[]
+ await execute('source',{version:1,sections:[{name:'X',max:5},{name:'Y'}]},state,async p=>{
+   prompts.push(p);return {content:replies.shift()!}
+ },()=>{})
+ expect(prompts[1]).not.toContain('unchanged')
+ expect(state.stage).toBe('На приёмку')
+ expect(state.draft).toContain('## Y\nunchanged')
+})
+import {readFileSync} from 'node:fs'
+it.each(['003','004','005'])('loads FTP-%s from disk and rejects an empty response',id=>{
+ const file='docs/fixtures/family-tour-pro/FTP-'+id+'.md'
+ const rules=taskSpec(file,readFileSync(file,'utf8'))!
+ expect(rules.sections.length).toBeGreaterThan(1)
+ expect(checkSections('',rules).issues.length).toBe(rules.sections.length)
+})

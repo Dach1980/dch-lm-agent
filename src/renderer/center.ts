@@ -57,6 +57,7 @@ export function deliveryBlock(job: Job | undefined, s: Settings) {
     return 'Завершите подготовку и проверку отчёта.'
   if (job.privateOnly || /\/FTP-001\.md$/i.test(job.path))
     return 'Задание запрещает публикацию. Результат доступен через «В чат».'
+  if(job.state.stage==='Нужна правка'&&job.state.issues.length)return 'Исправьте замечания перед публикацией полного отчёта.'
   return ''
 }
 let receive: ((delta: import('../shared/types').Delta) => void) | undefined
@@ -423,7 +424,7 @@ export function openCenter(
     void action(async()=>{
       await refresh()
       if(!auto.checked||stop)return
-      const ready=jobs.filter(j=>!j.archived&&eligible(j,folder.value)&&(!j.depends||jobs.some(k=>k.path===j.depends&&done(k)))).slice(0,10)
+      const ready=jobs.filter(j=>!j.archived&&eligible(j,folder.value)&&(!j.depends||jobs.some(k=>!k.archived&&k.path===j.depends&&k.path.startsWith(folder.value)&&done(k)))).slice(0,10)
       if(!ready.length)return
       automatic=folder.value
       try{await batch(ready)}finally{automatic=''}
@@ -457,7 +458,7 @@ export function openCenter(
         guard()
         index = jobs.indexOf(j)
         const prev = jobs.find((p) => p.path === j.depends)
-        if (j.depends && (!prev || !done(prev)))
+        if (j.depends && (!prev || prev.archived || !done(prev)))
           throw Error('Сначала завершите ' + j.depends)
         j.attempted=true
         save()

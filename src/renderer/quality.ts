@@ -185,8 +185,8 @@ export function shorten(text: string) {
   }
   return text
 }
-function repairTarget(text: string, issues: string[]) {
-  const targets = sections.filter((name) =>
+function repairTarget(text: string, issues: string[], names=sections) {
+  const targets = names.filter((name) =>
     issues.some(
       (issue) =>
         issue.startsWith(name + ' ') || issue.includes('## ' + name + '\n'),
@@ -197,6 +197,7 @@ function repairTarget(text: string, issues: string[]) {
     !issues.every((issue) => issue.startsWith(targets[0] + ' '))
   )
     return
+  if(names!==sections && (/`{3}|~{3}|^###/m.test(text)||text.split('\n').filter(l=>l.trim()==='## '+targets[0]).length!==1))return
   const match = text.match(blockPattern(targets[0]))
   if (match) return { name: targets[0], block: match[0] }
 }
@@ -248,7 +249,7 @@ export async function execute(
           source,
       )
     )
-  const spec = JSON.stringify({ source, requirements: state.requirements })
+  const spec = JSON.stringify({ source, requirements: state.requirements, validation:typeof ftp==='object'?ftp:undefined })
   while (true) {
     if (!state.draft || state.issues.length) {
       const fix = !!state.draft
@@ -258,14 +259,15 @@ export async function execute(
         return
       }
       const target =
-        ftp===true && fix ? repairTarget(state.draft, state.issues) : undefined
+        ftp && fix ? repairTarget(state.draft, state.issues,typeof ftp==='object'?ftp.sections.map(r=>r.name):sections) : undefined
+      const labelRequired=ftp===true || (typeof ftp==='object'&&ftp.sections.some(r=>r.name===target?.name&&r.label))
       const answer = await step(
         fix ? 'Правка ' + (state.round + 1) : 'Подготовка',
         (target
           ? 'Исправь только раздел ' +
             target.name +
-            '. Верни только тело без заголовка, первая строка Учебный пример. '
-          : 'Верни полный готовый результат. ' + (ftp===true ? format : ftp ? 'Обязательно заголовки ## Имя без нумерации по схеме '+JSON.stringify(ftp)+' . label означает пометку Учебный пример. Для времени используй интервалы 0–5, 5–10 с начала строки. max включает пометку и пробелы. Не утверждай, что подсчитал знаки.' : '')) +
+            '. Верни только тело без заголовка. '+(labelRequired?'Первая строка Учебный пример. ':'')
+          : 'Верни полный готовый результат. ' + (ftp===true ? format : ftp ? 'Обязательно заголовки ## Имя без нумерации по схеме validation. label означает пометку Учебный пример. Для времени используй интервалы 0–5, 5–10 с начала строки. max включает пометку и пробелы. Не утверждай, что подсчитал знаки.' : '')) +
           '\n' +
           spec +
           '\n' +
@@ -280,7 +282,7 @@ export async function execute(
           new RegExp('^## +' + target.name + '\\s*'),
           '',
         )
-        if (/^##\s/m.test(body) || !/^Учебный пример\s*\n/.test(body)) {
+        if (/^#{1,6}\s/m.test(body) || !body.trim() || (labelRequired&&!/^Учебный пример\s*\n/.test(body))) {
           state.stage = 'Нужна правка'
           state.issues.push(
             'Ответ изменяет структуру. Сохранён предыдущий текст.',

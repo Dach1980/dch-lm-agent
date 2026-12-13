@@ -35,6 +35,15 @@ if (smokeDir) {
       try {
         const ready = await contents.executeJavaScript("Boolean(window.api?.getSettings && document.getElementById('openLab')?.onclick)")
         if (!ready) throw Error('Renderer startup failed')
+        const opened=await contents.executeJavaScript(`(async()=>{
+          const el=id=>document.getElementById(id)
+          for(let n=0;n<100&&!el('openCenter')?.onclick;n++)await new Promise(r=>setTimeout(r,50))
+          el('openCenter').click()
+          const ok=el('center').open&&!el('autoQueue').checked&&!el('watchQueue').checked&&el('windowSize').value==='8192'
+          el('leaveCenter').click()
+          return ok&&!el('center').open
+        })()`)
+        if(!opened)throw Error('Task center startup failed')
         const ExcelJS = await workbookEngine()
         const book = new ExcelJS.Workbook()
         book.addWorksheet('Smoke').addRow(['DCH',42])
@@ -235,8 +244,8 @@ ipcMain.handle('queue:grant',async(_,folder:string)=>{
  grant=''
  if(!folder)return false
  const s=loadSettings(),binding=scope(folder)
- if(!s.toolsEnabled||!s.githubEnabled||!inScope(folder,[folder])||!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/v1)?\/?$/i.test(s.baseUrl))
-   throw Error('Для автостарта выберите локальную LM Studio и папку docs/tasks/проект/')
+ if(!s.toolsEnabled||!s.githubEnabled||!s.model?.trim()||!inScope(folder,[folder])||!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/v1)?\/?$/i.test(s.baseUrl))
+   throw Error('Для автостарта выберите модель, локальную LM Studio и папку docs/tasks/проект/')
  const r=await dialog.showMessageBox({message:'Разрешить чтение и обработку всех новых текстовых заданий и отзывов до закрытия Центра?',detail:[active(),s.githubRepo,s.githubBranch,folder,s.baseUrl,s.model,'Включая задания со статусом «Новое». Публикация отдельно.'].join('\n'),buttons:['Разрешить','Отмена'],defaultId:1,cancelId:1})
  if(r.response!==0||scope(folder)!==binding)return false
  grant=binding
