@@ -71,9 +71,13 @@ ipcMain.handle('tasks:catalog',async()=>{
  if(!s.toolsEnabled||!s.githubEnabled)throw Error('Включите инструменты и чтение GitHub')
  return catalog(s,githubToken(),AbortSignal.timeout(20000))
 })
-ipcMain.handle('tasks:sources',async(_,rows:{path:string,sha:string}[])=>{
+ipcMain.handle('tasks:sources',async(_,rows:{path:string,sha:string}[],folder='')=>{
  const s=loadSettings()
  if(!s.toolsEnabled||!s.githubEnabled||!Array.isArray(rows)||!rows.length||rows.length>20)throw Error('Разрешено до 20 файлов за один запрос')
+ if(folder){
+   if(grant!==scope(folder)||!inScope(folder,rows.map(r=>r.path)))throw Error('Нет разрешения для этой папки')
+   return Promise.all(rows.map(row=>approvedSource(s,githubToken(),row,AbortSignal.timeout(20000))))
+ }
  const r=await dialog.showMessageBox({message:'Прочитать выбранные материалы GitHub для обработки моделью?',detail:[s.githubRepo+' @ '+s.githubBranch,s.baseUrl,...rows.map(x=>x.path)].join('\n'),buttons:['Прочитать','Отмена'],defaultId:1,cancelId:1})
  if(r.response!==0)throw Error('Отклонено пользователем')
  const current=loadSettings()
@@ -160,7 +164,7 @@ ipcMain.handle('center:resources',async (event,processes)=>{
   return resources()
 })
 ipcMain.on('chat:abort', (_e, id: string) => aborts.get(id)?.abort())
-ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; stageLimit?:number }): Promise<StreamResult> => {
+ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; stageLimit?:number; windowSize?:number; autoFolder?:string }): Promise<StreamResult> => {
   if (typeof p?.id !== 'string' || !Array.isArray(p.messages)) return { ok: false, error: 'Некорректный запрос' }
   if (aborts.has(p.id)) throw new Error('Запрос уже выполняется')
   const ctrl = new AbortController()
@@ -169,8 +173,9 @@ ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; wi
     const s = loadSettings()
     if(!p.withTools && typeof p.stageModel==='string' && p.stageModel.length<=200 && p.stageModel.trim()) s.model=p.stageModel
     const limit=!p.withTools && Number.isInteger(p.stageLimit) && p.stageLimit!>0 && p.stageLimit!<=8192 ? p.stageLimit : undefined
-    const r = await streamChat(s, p.messages, p.withTools && s.toolsEnabled ? buildTools(shellInfo, s.readOnly, s) : null, envNote(shellInfo, s), ctrl.signal,
-      (type, text) => e.sender.send('chat:delta', { id: p.id, type, text }),limit)
+    if(p.autoFolder&&(grant!==scope(p.autoFolder)||p.withTools||s.model!==loadSettings().model))throw Error('Разрешение на автозапуск изменилось')
+    const r = await exclusive(JSON.stringify([active(),s.baseUrl,s.model]),()=>streamChat(s, p.messages, p.withTools && s.toolsEnabled ? buildTools(shellInfo, s.readOnly, s) : null, envNote(shellInfo, s), ctrl.signal,
+      (type, text) => e.sender.send('chat:delta', { id: p.id, type, text }),limit,p.windowSize))
     return { ok: true, ...r }
   } catch (err) {
     const x = err as Error
@@ -208,4 +213,32 @@ ipcMain.handle('chat:export', async (_e, id: string) => {
   if (r.canceled || !r.filePath) return false
   fs.writeFileSync(r.filePath, '# ' + c.title + '\n\n' + c.messages.map(m => '## ' + m.role + '\n\n' + m.content).join('\n\n'), 'utf8')
   return true
+})
+
+import {profileDir} from './profile'
+import {snapshot} from './jobStore'
+import {exclusive} from './modelLock'
+import {inScope} from '../shared/jobQueue'
+ipcMain.on('queue:snapshot',(e,key:string,value?:string)=>{
+ try{
+  const s=loadSettings()
+  if(key!==JSON.stringify(['queue36',active(),s.githubRepo,s.githubBranch,s.workDir]))throw Error('Изменился профиль')
+  e.returnValue={value:snapshot(profileDir(),key,value)}
+ }catch(err){e.returnValue={error:String(err)}}
+})
+let grant=''
+function scope(folder:string){
+ const s=loadSettings()
+ return JSON.stringify([active(),s.githubRepo,s.githubBranch,s.baseUrl,s.model,s.workDir,folder])
+}
+ipcMain.handle('queue:grant',async(_,folder:string)=>{
+ grant=''
+ if(!folder)return false
+ const s=loadSettings(),binding=scope(folder)
+ if(!s.toolsEnabled||!s.githubEnabled||!inScope(folder,[folder])||!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/v1)?\/?$/i.test(s.baseUrl))
+   throw Error('Для автостарта выберите локальную LM Studio и папку docs/tasks/проект/')
+ const r=await dialog.showMessageBox({message:'Разрешить чтение и обработку всех новых текстовых заданий и отзывов до закрытия Центра?',detail:[active(),s.githubRepo,s.githubBranch,folder,s.baseUrl,s.model,'Включая задания со статусом «Новое». Публикация отдельно.'].join('\n'),buttons:['Разрешить','Отмена'],defaultId:1,cancelId:1})
+ if(r.response!==0||scope(folder)!==binding)return false
+ grant=binding
+ return true
 })

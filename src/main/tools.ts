@@ -11,7 +11,7 @@ import { safePath } from './paths'
 import { runShell } from './shells'
 import { isReadOnlyTool } from './tool-policy'
 import { githubToken } from './github-secret'
-import { target, taskPath, reportPath, reportText, readTask, publishReport } from './github'
+import { target, taskPath, reportPath, reportText, readTask, publishReport, approvedSource, verifyReport } from './github'
 import { discoverMcp, localMcpUrl, callLocalMcp, mcpAllowed } from './mcp-discovery'
 import {recognize} from './ocr'
 import { distribution, profileData } from './analytics'
@@ -87,6 +87,7 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
         if (ctl.signal.aborted) return 'Остановлено'
         return await readTask(s, token, p, ctl.signal)
       }
+      if(/^FTP-001$/i.test(String(a.task_id)))return 'Задание запрещает публикацию'
       const p = reportPath(a.task_id), content = reportText(a.content, token)
       const detail = s.githubRepo+' @ '+s.githubBranch+' / '+p+'\n\n'+content
       const opts = {type:'warning' as const, buttons:['Опубликовать','Отклонить'],defaultId:1,cancelId:1,title:'GitHub: внешняя публикация',message:'Проверить весь отчёт перед отправкой в GitHub. Не публикуйте конфиденциальные данные.',detail}
@@ -95,12 +96,24 @@ async function executeTool(s: Settings, win: BrowserWindow | null, info: ShellIn
       if(ctl.signal.aborted) return 'Остановлено'
       const current=loadSettings()
       if(!current.githubEnabled||!current.githubPublish||!current.toolsEnabled||current.githubRepo!==s.githubRepo||current.githubBranch!==s.githubBranch) return 'Заблокировано: настройки изменились'
+      const rows:unknown=a.sourceRows
+      if(rows!==undefined){
+        if(!Array.isArray(rows)||!rows.length||rows.length>2)throw Error('Неверные ссылки на задание')
+        for(const row of rows){
+          const text=await approvedSource(current,token,row,ctl.signal)
+          if(/\/FTP-001\.md$/i.test(row.path)||/не публику|только в чате|только чтение|публикация запрещена|do not publish/i.test(text))
+            return 'Задание запрещает публикацию'
+        }
+      }
       const draft=path.join(app.getPath('userData'),'report-drafts')
       fs.mkdirSync(draft,{recursive:true}); fs.writeFileSync(path.join(draft,path.basename(p)),content,{flag:'wx',mode:0o600})
       try { return 'Отчёт опубликован: '+await publishReport(s,token,p,content,ctl.signal) }
       catch (err) {
         const status=String(err).match(/GitHub HTTP (401|403|404|422)\b/)?.[1]
         if(status) return 'GitHub HTTP '+status+' · проверьте токен, права Contents и ветку. Черновик: '+path.basename(p)
+        if(!ctl.signal.aborted){
+          try{return 'Отчёт опубликован: '+await verifyReport(s,token,p,content,ctl.signal)}catch{}
+        }
         return 'Публикация не подтверждена. Черновик сохранён локально: '+path.basename(p)+'; проверьте GitHub перед повтором.' }
     }
     if (name === 'mcp_discover') {

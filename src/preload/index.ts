@@ -3,9 +3,15 @@ import type { Attachment, Chat, ChatMeta, Delta, Message, Settings, ShellInfo, S
 
 const inv = <T>(ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a) as Promise<T>
 const api = {
+  queueSnapshot:(key:string,data?:string):string|null=>{
+    const r=ipcRenderer.sendSync('queue:snapshot',key,data)
+    if(r.error)throw Error(r.error)
+    return r.value
+  },
+  grant:(folder:string)=>inv<boolean>('queue:grant',folder),
   resources:(processes=false)=>inv<string>('center:resources',processes),
   profile:()=>inv<string>("profile:current"), switchProfile:(id:string)=>inv<void>("profile:switch",id), folder:(create:boolean)=>inv<string>("profile:folder",create),
-  catalog:()=>inv<{path:string,sha:string}[]>("tasks:catalog"), sources:(rows:{path:string,sha:string}[])=>inv<string[]>("tasks:sources",rows),
+  catalog:()=>inv<{path:string,sha:string}[]>("tasks:catalog"), sources:(rows:{path:string,sha:string}[],folder="")=>inv<string[]>("tasks:sources",rows,folder),
   probeEngine: (engine:'goose'|'codex') => inv<string>('engine:probe',engine),
   getSettings: () => inv<Settings>('settings:get'),
   setSettings: (s: Settings) => inv<void>('settings:set', s),
@@ -13,7 +19,7 @@ const api = {
   pickDir: () => inv<string | null>('dir:pick'),
   detect: () => inv<string | null>('lm:detect'),
   models: () => inv<{ ok: true; models: string[] } | { ok: false; error: string }>('lm:models'),
-  stream: (p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; stageLimit?:number }) => inv<StreamResult>('chat:stream', p),
+  stream: (p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; stageLimit?:number;windowSize?:number;autoFolder?:string }) => inv<StreamResult>('chat:stream', p),
   abort: (id: string) => ipcRenderer.send('chat:abort', id),
   pathOf: (f: File) => webUtils.getPathForFile(f),
   reveal: (p: string) => inv<void>('shell:reveal', p),

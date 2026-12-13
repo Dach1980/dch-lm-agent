@@ -53,3 +53,15 @@ export async function approvedSource(s:GitTarget,token:string,row:{path:string,s
  if(r.sha!==row.sha||r.type!=='file'||r.encoding!=='base64'||r.size>48000)throw Error('Файл изменился или превышает 48 КБ. Обновите список.')
  return Buffer.from(r.content,'base64').toString('utf8')
 }
+
+// Resolve an ambiguous PUT without issuing a second write.
+export async function verifyReport(s:GitTarget,token:string,path:string,content:string,signal:AbortSignal,fetcher=fetch){
+ if(!/^docs\/audit\/reports\/[A-Za-z0-9_-]+\.md$/.test(path))throw Error('Недопустимый путь')
+ const repo=target(s)
+ const head=await request(repo+'/commits/'+encodeURIComponent(s.githubBranch),token,signal,undefined,fetcher)
+ if(!/^[a-f0-9]{40}$/.test(head.sha))throw Error('Нет SHA')
+ const file=await request(repo+'/contents/'+path+'?ref='+head.sha,token,signal,undefined,fetcher)
+ if(file.type!=='file'||file.encoding!=='base64'||file.path!==path||
+    !Buffer.from(file.content,'base64').equals(Buffer.from(content)))throw Error('Текст отличается')
+ return 'https://github.com/'+s.githubRepo+'/blob/'+head.sha+'/'+path
+}

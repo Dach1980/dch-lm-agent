@@ -1,3 +1,5 @@
+import {checkSections} from '../shared/sections'
+import type {Spec} from '../shared/taskSpec'
 export const sections = [
   'Урок',
   'Запрос в отель',
@@ -27,7 +29,7 @@ export function intervals(s: string, end: number) {
   }
   return pos === end && n >= 2
 }
-export function validate(text: string, ftp: boolean) {
+export function validate(text: string, ftp: boolean | Spec) {
   const issues: string[] = [],
     stats = [
       'Знаков ' + count(text),
@@ -41,7 +43,11 @@ export function validate(text: string, ftp: boolean) {
     )
   )
     issues.push('Нет подтверждения внешнего действия')
-  if (!ftp) return { issues, stats }
+  if(typeof ftp==='object'){
+    const v=checkSections(text,ftp)
+    return {issues:issues.concat(v.issues),stats:stats.concat(v.stats)}
+  }
+  if (!ftp) return { issues, stats:[...stats,'Без схемы · лимиты проверьте вручную'] }
   const parts = text
     .replace(/\r/g, '')
     .split(/^##[ \t]+/m)
@@ -204,6 +210,7 @@ export type State = {
   stage: string
   fast?: boolean
   seen?: string[]
+  revisions?:string[]
 }
 export function initial(): State {
   return {
@@ -218,7 +225,7 @@ export function initial(): State {
 }
 export async function execute(
   source: string,
-  ftp: boolean,
+  ftp: boolean | Spec,
   state: State,
   ask: (p: string) => Promise<{ content: string; metric?: string }>,
   save: () => void,
@@ -240,7 +247,7 @@ export async function execute(
         'Извлеки проверяемые требования, ограничения и факты с источниками, без решения. До 2000 символов.\n' +
           source,
       )
-    ).slice(0, 3000)
+    )
   const spec = JSON.stringify({ source, requirements: state.requirements })
   while (true) {
     if (!state.draft || state.issues.length) {
@@ -251,14 +258,14 @@ export async function execute(
         return
       }
       const target =
-        ftp && fix ? repairTarget(state.draft, state.issues) : undefined
+        ftp===true && fix ? repairTarget(state.draft, state.issues) : undefined
       const answer = await step(
         fix ? 'Правка ' + (state.round + 1) : 'Подготовка',
         (target
           ? 'Исправь только раздел ' +
             target.name +
             '. Верни только тело без заголовка, первая строка Учебный пример. '
-          : 'Верни полный готовый результат. ' + (ftp ? format : '')) +
+          : 'Верни полный готовый результат. ' + (ftp===true ? format : ftp ? 'Обязательно заголовки ## Имя без нумерации по схеме '+JSON.stringify(ftp)+' . label означает пометку Учебный пример. Для времени используй интервалы 0–5, 5–10 с начала строки. max включает пометку и пробелы. Не утверждай, что подсчитал знаки.' : '')) +
           '\n' +
           spec +
           '\n' +
@@ -286,7 +293,7 @@ export async function execute(
           () => '## ' + target.name + '\n' + body + '\n\n',
         )
       }
-      if (ftp) draft = shorten(draft)
+      if (ftp===true) draft = shorten(draft)
       const canonical = (value: string) => value.replace(/\s+/g, ' ').trim()
       if (fix) {
         state.seen ??= []
@@ -301,6 +308,7 @@ export async function execute(
           return
         }
       }
+      if(fix) (state.revisions??=[]).push(state.draft)
       state.draft = draft
       state.issues = []
       if (fix) state.round++
@@ -322,7 +330,7 @@ export async function execute(
       ...v.issues,
       ...(review === 'OK'
         ? []
-        : review.slice(0, 2000).split('\n').filter(Boolean)),
+        : review.split('\n').filter(Boolean)),
     ]
     state.stage = state.issues.length ? 'Замечания' : 'На приёмку'
     save()

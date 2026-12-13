@@ -15,6 +15,12 @@
 <label>Модель проверки и правок <select id="helper"></select></label>
 <label>Минут на этап <input id="deadline" type="number" min="1" max="60" value="8"></label>
 </div>
+<details id="automation"><summary>Очередь и контекст · текущий профиль</summary>
+<label>Контекст LM Studio, токенов (оценка расхода) <input type="number" id="windowSize" min="1024" max="262144" value="8192"></label>
+<label><input type="checkbox" id="watchQueue"> Обновлять каталог каждые 60 с, пока открыт Центр</label>
+<label>Папка автозапуска <input id="autoFolder" placeholder="docs/tasks/family-tour-pro/"></label>
+<label><input type="checkbox" id="autoQueue"> Выполнять новые задания и отзывы в этой папке до закрытия Центра</label>
+<small>Только основная модель, без инструментов. Публикация вручную. После остановки используйте «Продолжить».</small></details>
 <small id="paceHint"></small>
 <details id="monitor"><summary>Ресурсы компьютера</summary>
 <pre id="resources"></pre><button id="processes">Показать процессы GPU</button><pre id="gpuList"></pre></details>
@@ -28,7 +34,7 @@
 <div class="taskbar"><button id="toChat">В чат</button><button id="redo">Новый прогон</button><button id="resumeJob">Продолжить</button><button id="deliver" class="primary">Опубликовать отчёт на GitHub</button>
 <button id="sendTiming" hidden>Опубликовать только статистику на GitHub</button><button id="openReceipt" hidden>Открыть на GitHub</button><button id="unlock" hidden>Проверил GitHub, файла нет</button></div>
 <small id="deliveryHint"></small>
-<pre id="output"></pre></section></div>
+<details id="past"><summary>Предыдущие версии</summary><select id="revision"></select><pre id="pastText"></pre></details><pre id="output"></pre></section></div>
 <small>Текстовые задания · до 20 файлов. Модель не получает инструменты. Черновики хранятся на этом устройстве. Статус «На приёмку» требует проверки человеком.</small>
 </dialog>
 <dialog id="lab">

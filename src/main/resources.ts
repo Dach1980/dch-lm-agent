@@ -29,6 +29,7 @@ export async function resources(processes = false) {
       gib(os.totalmem()) +
       ' ГиБ',
   ]
+  if(os.freemem()<2*1024**3)lines.push('⚠ Свободно менее 2 ГиБ RAM')
   if (process.platform !== 'win32') return lines.join('\n')
   const system = join(process.env.SystemRoot || 'C:\\Windows', 'System32')
   const run = async (name: string, args: string[]) =>
@@ -46,6 +47,7 @@ export async function resources(processes = false) {
     ])
     for (const row of rows.trim().split(/\r?\n/)) {
       const [index, used, total, load] = row.split(/,\s*/)
+      if(Number(total)-Number(used)<1024)lines.push('⚠ Менее 1 ГиБ VRAM на GPU '+index)
       lines.push(
         'GPU ' +
           index +

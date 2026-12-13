@@ -1,3 +1,4 @@
+import {budget} from './contextBudget'
 import {roles} from '../shared/projects'
 import { boundedHistory } from './context-window'
 import { RESEARCH_PROMPT } from './research'
@@ -50,7 +51,7 @@ function decodeArguments(value: string): unknown {
 
 export async function streamChat(
   s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
-  onDelta: (type: 'content' | 'think', text: string) => void, stageLimit?:number
+  onDelta: (type: 'content' | 'think', text: string) => void, stageLimit?:number, windowSize?:number
 ): Promise<{ metric:string; content: string; tool_calls: ToolCall[] }> {
   const start=Date.now()
   let first=0, generated=0
@@ -66,7 +67,7 @@ export async function streamChat(
     model: s.model, temperature: s.temperature, stream: true,
     messages: [{ role: 'system', content: s.systemPrompt + envNote + (s.researchMode ? RESEARCH_PROMPT : '') + (s.textToolFallback && tools ? '\nЕсли нативный вызов недоступен, верни только <tool_call>{"name":"tool_name","arguments":{}}</tool_call>.' : '') }, ...messages]
   }
-  if(stageLimit){body.max_tokens=stageLimit; body.stream_options={include_usage:true}}
+  if(stageLimit){body.max_tokens=windowSize?budget(JSON.stringify(body.messages),windowSize,stageLimit):stageLimit; body.stream_options={include_usage:true}}
   if (tools) {
     const names = tools.map(t => (t as {function: {name: string}}).function.name)
     ;(body.messages as {content: string}[])[0].content += '\nФактические инструменты текущего запроса: ' + names.join(', ') + '. Не утверждай, что перечисленный инструмент отсутствует. Если нужен инструмент, вызови его; простой путь или имя инструмента не являются вызовом.'

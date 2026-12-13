@@ -1,7 +1,12 @@
+import {taskSpec} from '../shared/taskSpec'
+import {eligible,revision} from '../shared/jobQueue'
 import { execute, initial, type State } from './quality'
 import type { Settings } from '../shared/types'
 type Row = { path: string; sha: string }
 type Job = Row & {
+  archived?:boolean
+  attempted?: boolean
+  history?: {draft:string;receipt?:string;sha:string}[]
   review?: Row
   priority: number
   depends: string
@@ -36,6 +41,7 @@ export function reportURL(receipt = '') {
 }
 export function deliveryBlock(job: Job | undefined, s: Settings) {
   if (!job) return 'Выберите задание'
+  if(job.archived)return 'Задание отсутствует в каталоге'
   if (reportURL(job.receipt))
     return job.timingOnly
       ? 'Опубликована только статистика выполнения.'
@@ -57,7 +63,7 @@ let receive: ((delta: import('../shared/types').Delta) => void) | undefined
 let subscribed = false
 export function order(jobs: Job[]) {
   const selected = jobs
-    .filter((j) => j.selected && !done(j) && j.state.stage !== 'Нужна правка')
+    .filter((j) => !j.archived && j.selected && !done(j) && j.state.stage !== 'Нужна правка')
     .sort((a, b) => a.priority - b.priority)
   const list: Job[] = []
   while (selected.length) {
@@ -95,7 +101,9 @@ export function openCenter(
     s.githubBranch,
     s.workDir,
   ])
-  let jobs: Job[] = JSON.parse(localStorage.getItem(key) || '[]'),
+  let stored:string|null|undefined
+  try{stored=api.queueSnapshot?.(key)}catch(e){alert(String(e));return}
+  let jobs: Job[] = JSON.parse(stored??localStorage.getItem(key)??'[]'),
     index = 0,
     running = false,
     stop = false,
@@ -103,11 +111,28 @@ export function openCenter(
   const message = (v: string) => (el('notice').textContent = v)
   el('target').textContent =
     s.githubRepo + ' / ' + s.githubBranch + ' · ' + s.model + ' · ' + s.role
-  const save = () => localStorage.setItem(key, JSON.stringify(jobs))
+  const save = () => {
+    const data=JSON.stringify(jobs)
+    if(api.queueSnapshot){
+      if(api.queueSnapshot(key,data)!==data)throw Error('Ошибка сохранения очереди')
+    }else localStorage.setItem(key,data)
+  }
+  if(stored===null){try{save()}catch(e){alert(String(e));return}}
+  const input=(id:string)=>el(id) as HTMLInputElement
+  const watch=input('watchQueue'), auto=input('autoQueue'), folder=input('autoFolder'), size=input('windowSize')
+  let automatic='', failures=0, nextPoll=0
+  function archive(job:Job){
+    if(job.state.draft)job.history=[...(job.history||[]),{draft:job.state.draft,receipt:job.receipt,sha:job.sha}].slice(-8)
+  }
   const pace = field('pace'),
     helper = field('helper'),
     deadline = el('deadline') as HTMLInputElement
   const prefs = JSON.parse(localStorage.getItem(key + '-options') || '{}')
+  watch.checked=!!prefs.watch
+  auto.checked=false
+  folder.value=prefs.folder||'docs/tasks/family-tour-pro/'
+  folder.disabled=false
+  size.value=prefs.size||'8192'
   helper.replaceChildren(new Option('Основная', ''))
   for (const item of Array.from(field('model').options))
     if (item.value && item.value !== s.model)
@@ -125,12 +150,25 @@ export function openCenter(
       JSON.stringify({
         pace: pace.value,
         helper: helper.value,
-        minutes: deadline.value,
+        minutes: deadline.value,watch:watch.checked,folder:folder.value,size:size.value,
       }),
     )
   }
   pace.onchange = helper.onchange = deadline.onchange = preferences
   preferences()
+  watch.onchange=folder.onchange=size.onchange=preferences
+  auto.onchange=()=>action(async()=>{
+    const requested=auto.checked
+    auto.checked=false
+    folder.disabled=false
+    watch.disabled=false
+    if(await api.grant(requested?folder.value:'')){
+      auto.checked=watch.checked=true
+      watch.disabled=folder.disabled=true
+      preferences()
+      message('Автозапуск разрешён. Первый опрос через минуту.')
+    }
+  })
   if (!subscribed) {
     api.onDelta((d) => receive?.(d))
     subscribed = true
@@ -152,6 +190,8 @@ export function openCenter(
   const poll = window.setInterval(measure, 4000)
   dlg.onclose = () => {
     clearInterval(poll)
+    clearInterval(timer)
+    void api.grant?.('')
     receive = undefined
     el('gpuList').textContent = ''
   }
@@ -168,7 +208,7 @@ export function openCenter(
   async function generate(content: string, job: Job) {
     guard()
     const stage = job.state.stage
-    const model = stage === 'Подготовка' ? s.model : helper.value || s.model
+    const model = automatic || stage === 'Подготовка' ? s.model : helper.value || s.model
     const limit =
       stage === 'Требования' ? 1024 : stage === 'Проверка' ? 768 : 4096
     const requestId = (id = crypto.randomUUID())
@@ -218,7 +258,7 @@ export function openCenter(
         id: requestId,
         withTools: false,
         stageModel: model,
-        stageLimit: limit,
+        stageLimit: limit,windowSize:Number(size.value),autoFolder:automatic,
         messages: [{ role: 'user', content }],
       })
       guard()
@@ -242,6 +282,14 @@ export function openCenter(
       ? summary(job.state) + '\n' + (job.receipt || '')
       : ''
     el('output').textContent = job?.state.draft || ''
+    const versions=[...(job?.history||[]),...(job?.state.revisions||[]).map(draft=>({draft,receipt:'',sha:job.sha}))]
+    el('past').hidden=!versions.length
+    const picker=field('revision')
+    picker.replaceChildren(...versions.map((v,i)=>new Option('Версия '+(i+1)+' · '+v.sha.slice(0,8),String(i))))
+    picker.onchange=()=>{const v=versions[Number(picker.value)];el('pastText').textContent=v? [v.receipt,v.draft].join('\n'):''}
+    picker.dispatchEvent(new Event('change'))
+    auto.disabled=size.disabled=running
+    watch.disabled=folder.disabled=running||auto.checked
     el('criteria').textContent = job?.state.requirements || ''
     btn('toChat').disabled = running || !job?.state.draft
     const reason = deliveryBlock(job, s)
@@ -262,12 +310,12 @@ export function openCenter(
     btn('unlock').disabled = running
     btn('resumeJob').disabled =
       running ||
-      !job ||
+      !job || job.archived ||
       done(job) ||
       job.state.stage === 'Нужна правка' ||
       job.state.stage === 'Новое'
     pace.disabled = helper.disabled = deadline.disabled = running
-    btn('redo').disabled = running || !job || !job.state.draft
+    btn('redo').disabled = !!job?.archived || !!job?.uncertain || running || !job || !job.state.draft
     field('afterJob').replaceChildren(new Option('Без зависимости', ''))
     for (const p of jobs)
       if (p !== job) field('afterJob').add(new Option(label(p.path), p.path))
@@ -284,14 +332,14 @@ export function openCenter(
         b = document.createElement('button')
       c.type = 'checkbox'
       c.checked = j.selected
-      c.disabled = running || done(j) || j.state.stage === 'Нужна правка'
+      c.disabled = !!j.archived || running || done(j) || j.state.stage === 'Нужна правка'
       c.setAttribute('aria-label', j.path)
       c.onchange = () => {
         j.selected = c.checked
         save()
       }
       b.textContent =
-        label(j.path) + ' · ' + j.state.stage + (j.review ? ' • отзыв' : '')
+        label(j.path) + ' · ' + (j.archived?'В архиве':j.state.stage) + (j.review ? ' • отзыв' : '')
       b.title = j.path
       b.classList.toggle('picked', i === index)
       b.onclick = () => {
@@ -314,7 +362,9 @@ export function openCenter(
     message('')
     try {
       await fn()
+      failures=0
     } catch (e) {
+      failures++
       message(String(e))
     } finally {
       running = false
@@ -324,20 +374,22 @@ export function openCenter(
   function guard() {
     if (stop) throw Error('Остановлено. Прогресс сохранён.')
   }
-  const scan = () =>
-    action(async () => {
+  async function refresh() {
       message('Чтение каталога GitHub…')
       const rows = await api.catalog()
       guard()
       const next = rows
         .filter((r) => r.path.includes('/tasks/'))
-        .map((row) => {
+        .map((row):Job => {
           const review = rows.find(
             (r) => r.path === row.path.replace('/tasks/', '/reviews/'),
           )
           const old = jobs.find((j) => j.path === row.path)
-          if (old && old.sha === row.sha && old.review?.sha === review?.sha)
+          if(old)old.archived=false
+          if (old && revision(old)===revision({...row,review}))
             return old
+          if(old?.uncertain)return old
+          if(old)archive(old)
           const state = initial()
           if (review && old?.sha === row.sha && old.state.draft) {
             state.draft = old.state.draft
@@ -346,19 +398,37 @@ export function openCenter(
           return {
             ...row,
             review,
+            history:old?.history,privateOnly:old?.privateOnly,
             priority: old?.priority || 2,
             depends: old?.depends || '',
             selected: false,
             state,
           }
         })
-      if (jobs.some((j) => j.state.draft && !next.includes(j)))
-        localStorage.setItem(key + '-backup', JSON.stringify(jobs))
+      const focus=jobs[index]?.path
+      // Preserve deleted tasks for later inspection without making them runnable.
+      for(const j of jobs)if(!next.some(n=>n.path===j.path)&&(j.state.draft||j.uncertain)){
+        j.selected=false
+        j.archived=true
+        next.push(j)
+      }
       jobs = next
-      index = 0
+      index = Math.max(0,jobs.findIndex(j=>j.path===focus))
       save()
       message('Заданий — ' + jobs.length + ' · отметьте нужные слева')
-    })
+  }
+  const scan=()=>action(refresh)
+  const timer=window.setInterval(()=>{
+    if(!watch.checked||!dlg.open||running||Date.now()<nextPoll)return
+    void action(async()=>{
+      await refresh()
+      if(!auto.checked||stop)return
+      const ready=jobs.filter(j=>!j.archived&&eligible(j,folder.value)&&(!j.depends||jobs.some(k=>k.path===j.depends&&done(k)))).slice(0,10)
+      if(!ready.length)return
+      automatic=folder.value
+      try{await batch(ready)}finally{automatic=''}
+    }).finally(()=>{nextPoll=Date.now()+60000*Math.min(8,2**failures)-1000})
+  },60000)
   btn('scan').onclick = scan
   field('rank').onchange = () => {
     jobs[index].priority = Number(field('rank').value)
@@ -373,14 +443,14 @@ export function openCenter(
     save()
     btn('batch').click()
   }
-  btn('batch').onclick = () =>
-    action(async () => {
+  async function batch(ready?:Job[]) {
+      if(!size.value||!size.reportValidity())throw Error('Проверьте размер контекста')
       if (!deadline.value || !deadline.reportValidity())
         throw Error('Укажите лимит от 1 до 60 минут')
-      const list = order(jobs),
+      const list = ready?.sort((a,b)=>a.priority-b.priority)??order(jobs),
         rows = list.flatMap((j) => (j.review ? [j, j.review] : [j]))
       const inputs = await api.sources(
-        rows.map(({ path, sha }) => ({ path, sha })),
+        rows.map(({ path, sha }) => ({ path, sha })), automatic,
       )
       guard()
       for (const j of list) {
@@ -389,9 +459,16 @@ export function openCenter(
         const prev = jobs.find((p) => p.path === j.depends)
         if (j.depends && (!prev || !done(prev)))
           throw Error('Сначала завершите ' + j.depends)
+        j.attempted=true
+        save()
+        if(api.resources){
+          try{el('resources').textContent=await api.resources()
+          if(el('resources').textContent?.includes('⚠'))monitor.open=true}catch{el('resources').textContent='Метрики недоступны'}
+        }
+        guard()
         const source = inputs.shift()!,
           review = j.review ? inputs.shift() : ''
-        j.privateOnly =
+        j.privateOnly = !!j.privateOnly ||
           /не публику|не вызывай.*публикац|только в чате|только чтение/i.test(
             source + '\n' + review,
           ) ||
@@ -400,13 +477,13 @@ export function openCenter(
         const context = JSON.stringify({
           source,
           review,
-          previous: prev?.state.draft.slice(0, 8000),
+          previous: prev?.state.draft,
         })
         message('Обработка ' + label(j.path))
         j.state.fast = pace.value === 'fast'
         await execute(
           context,
-          j.path.endsWith('/FTP-001.md'),
+          j.path.endsWith('/FTP-001.md') || taskSpec(j.path,source) || false,
           j.state,
           (content) => generate(content, j),
           () => {
@@ -418,11 +495,14 @@ export function openCenter(
         save()
       }
       message('Пакет завершён. Проверьте замечания перед приёмкой.')
-    })
+  }
+  btn('batch').onclick=()=>action(()=>batch())
   btn('redo').onclick = () => {
     const j = jobs[index]
     if (!j || !confirm('Начать новый прогон? Текущий результат будет заменён.'))
       return
+    archive(j)
+    j.attempted=false
     j.state = initial()
     j.selected = true
     j.receipt = undefined
@@ -469,7 +549,7 @@ export function openCenter(
             ),
           )
         ) {
-          j.privateOnly = true
+          j.privateOnly = !!j.privateOnly || true
           save()
           throw Error('Исходное задание запрещает публикацию.')
         }
@@ -484,6 +564,7 @@ export function openCenter(
         id,
         name: 'github_publish_report',
         args: JSON.stringify({
+          sourceRows:timingOnly?undefined:[j,...(j.review?[j.review]:[])].map(({path,sha})=>({path,sha})),
           task_id: timingOnly
             ? 'DCH-TIMING'
             : label(j.path)
@@ -512,6 +593,7 @@ export function openCenter(
   btn('sendTiming').onclick = () => publish(true)
   btn('interrupt').onclick = () => {
     stop = true
+    if(auto.checked){auto.checked=false;void api.grant('')}
     if (id) api.abort(id)
     message('Остановка…')
   }
