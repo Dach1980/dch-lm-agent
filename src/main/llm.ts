@@ -1,3 +1,4 @@
+import {reviewFormat} from '../shared/review'
 import {responseFormat} from '../shared/structured'
 function engineError(message:string){
  if(/Conflicting thinking settings/i.test(message))
@@ -66,7 +67,7 @@ function decodeArguments(value: string): unknown {
 
 export async function streamChat(
   s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
-  onDelta: (type: 'content' | 'think', text: string) => void, stageLimit?:number, windowSize?:number, fields?:string[]
+  onDelta: (type: 'content' | 'think', text: string) => void, stageLimit?:number, windowSize?:number, fields?:string[]|'review'
 ): Promise<{ truncated?:boolean; metric:string; content: string; tool_calls: ToolCall[] }> {
   const start=Date.now()
   let first=0, generated=0
@@ -83,7 +84,7 @@ export async function streamChat(
     model: s.model, temperature: s.temperature, stream: true,
     messages: [{ role: 'system', content: s.systemPrompt + envNote + (s.researchMode ? RESEARCH_PROMPT : '') + (s.textToolFallback && tools ? '\nЕсли нативный вызов недоступен, верни только <tool_call>{"name":"tool_name","arguments":{}}</tool_call>.' : '') }, ...messages]
   }
-  if(fields)body.response_format=responseFormat(fields)
+  if(fields)body.response_format=fields==='review'?reviewFormat():responseFormat(fields)
   if(stageLimit){body.max_tokens=limit=windowSize?budget(JSON.stringify(body.messages),windowSize,stageLimit):stageLimit; body.stream_options={include_usage:true}}
   if (tools) {
     const names = tools.map(t => (t as {function: {name: string}}).function.name)

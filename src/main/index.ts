@@ -193,7 +193,7 @@ ipcMain.handle('center:resources',async (event,processes)=>{
   return resources()
 })
 ipcMain.on('chat:abort', (_e, id: string) => aborts.get(id)?.abort())
-ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; fields?:string[]; stageLimit?:number; windowSize?:number; autoFolder?:string }): Promise<StreamResult> => {
+ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; fields?:string[]|'review'; stageLimit?:number; windowSize?:number; autoFolder?:string }): Promise<StreamResult> => {
   if (typeof p?.id !== 'string' || !Array.isArray(p.messages)) return { ok: false, error: 'Некорректный запрос' }
   if (aborts.has(p.id)) throw new Error('Запрос уже выполняется')
   const ctrl = new AbortController()

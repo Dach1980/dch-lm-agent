@@ -21,10 +21,10 @@ it('reads the observed FTP-003 headings and reports both overflows',()=>{
 })
 it('repairs only failed fields, keeps facts, then requests independent review',async()=>{
  const state={...initial(),fast:true}
- const calls:(string[]|undefined)[]=[]
- const responses=[JSON.stringify({...fields,ВК:'а'.repeat(701),Семья:'б'.repeat(351)}),JSON.stringify({ВК:fields.ВК,Семья:fields.Семья}),'OK']
+ const calls:(string[]|'review'|undefined)[]=[]
+ const responses=[JSON.stringify({...fields,ВК:'а'.repeat(701),Семья:'б'.repeat(351)}),JSON.stringify({ВК:fields.ВК,Семья:fields.Семья}),JSON.stringify({verdict:'PASS',issues:[],evidence:[{section:'Таблица',claim:'07:00',source:'A',quote:'07:00'},{section:'Таблица',claim:'06:30',source:'B',quote:'06:30'},{section:'Таблица',claim:'06:45',source:'C',quote:'06:45'}]})]
  await execute(source,spec,state,async(_,k)=>{calls.push(k);return {content:responses.shift()!}},()=>{})
- expect(calls).toEqual([keys,['ВК','Семья'],undefined])
+ expect(calls).toEqual([keys,['ВК','Семья'],'review'])
  expect(splitSections(state.draft,spec).get('Таблица')).toEqual([fields.Таблица])
  expect(state.stage).toBe('На приёмку')
  expect(state.draft.match(/Учебный пример/g)).toHaveLength(2)

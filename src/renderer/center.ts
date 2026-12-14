@@ -35,6 +35,8 @@ export function timingReport(state: State) {
     '',
     'Правок — ' + Number(state.round),
     'Замеров — ' + times.length,
+    'Ошибок — '+state.issues.length+' · рекомендаций — '+(state.review?.warnings.length??0),
+    'Цитат — '+(state.review?.evidence.length??0),
     ...times.map((seconds, i) => 'Этап ' + (i + 1) + ' — ' + seconds + ' с'),
   ].join('\n')
 }
@@ -64,11 +66,15 @@ export function deliveryBlock(job: Job | undefined, s: Settings) {
   if(job.state.stage==='Нужна правка'&&job.state.issues.length)return 'Исправьте замечания перед публикацией полного отчёта.'
   return ''
 }
+function canSendStats(j:Job|undefined,s:Settings){
+  return !!j&&!j.uncertain&&!j.receipt&&!j.archived&&!!s.toolsEnabled&&!!s.githubEnabled&&!!s.githubPublish&&
+    (deliveryBlock(j,s).startsWith('Задание запрещает')||['BLOCKED','Нужна правка'].includes(j.state.stage))
+}
 let receive: ((delta: import('../shared/types').Delta) => void) | undefined
 let subscribed = false
 export function order(jobs: Job[]) {
   const selected = jobs
-    .filter((j) => !j.archived && j.selected && !done(j) && j.state.stage !== 'Нужна правка')
+    .filter((j) => !j.archived && j.selected && !done(j) && j.state.stage !== 'BLOCKED' && j.state.stage !== 'Нужна правка')
     .sort((a, b) => a.priority - b.priority)
   const list: Job[] = []
   while (selected.length) {
@@ -88,6 +94,7 @@ export function summary(s: State) {
   return [
     s.stage + ' · исправлений ' + s.round,
     s.stats.join(' · '),
+    ...(s.review?['Рецензент · '+s.review.verdict+' · цитат '+s.review.evidence.length,...s.review.warnings.map(x=>'Рекомендация · '+x),...s.review.evidence.map(e=>e.section+' · «'+e.claim+'» ← '+e.source+' «'+e.quote+'»')]:[]),
     ...s.issues,
     ...s.metrics,
   ].join('\n')
@@ -217,7 +224,7 @@ export function openCenter(
     return actual
   }
   void probe(s.model).catch(()=>{el('contextInfo').textContent='Используется ручное окно'})
-  async function generate(prompt:string,job:Job,fields?:string[]){
+  async function generate(prompt:string,job:Job,fields?:string[]|'review'){
     const stage=job.state.stage
     const model=automatic||stage==='Подготовка'?s.model:helper.value||s.model
     const windowSize=await probe(model)
@@ -246,7 +253,7 @@ export function openCenter(
       }
     },checkpoint)
   }
-  async function fragment(content:string,job:Job,model:string,windowSize:number,record:(delta:string)=>void,fields?:string[]) {
+  async function fragment(content:string,job:Job,model:string,windowSize:number,record:(delta:string)=>void,fields?:string[]|'review') {
     guard()
     const stage = job.state.stage
     const limit =
@@ -328,6 +335,9 @@ export function openCenter(
       : ''
     el('partialBox').hidden=!job?.partial
     el('partialText').textContent=job?.partial?.text||''
+    btn('reviewDraft').disabled=running||!job?.state.draft||!!job.archived||!!job.uncertain||!!job.receipt&&!job.timingOnly
+    btn('repairDraft').hidden=job?.state.stage!=='Нужна правка'||!job.state.review||!job.state.issues.length
+    btn('repairDraft').disabled=btn('reviewDraft').disabled
     btn('retryStage').disabled=running||!job||!!job.archived||!(job.failure||job.partial||/^(Правка|Проверка|Подготовка|Требования)/.test(job.state.stage))
     if(job?.failure)el('validation').textContent+='\n'+job.failure
     el('output').textContent = job?.state.draft || ''
@@ -343,7 +353,7 @@ export function openCenter(
     btn('toChat').disabled = running || !chatDraft(job)
     btn('toChat').textContent = !job?.state.draft && chatDraft(job)?'Архив в чат':'В чат'
     const reason = deliveryBlock(job, s)
-    const timingOnly = reason.startsWith('Задание запрещает')
+    const timingOnly = canSendStats(job,s)
     btn('sendTiming').hidden = !timingOnly
     btn('sendTiming').disabled = running
     btn('deliver').disabled = running || !!reason
@@ -362,7 +372,7 @@ export function openCenter(
       running ||
       !job || job.archived ||
       done(job) ||
-      job.state.stage === 'Нужна правка' ||
+      job.state.stage === 'BLOCKED' || job.state.stage === 'Нужна правка' ||
       job.state.stage === 'Новое'
     pace.disabled = helper.disabled = deadline.disabled = running
     btn('redo').disabled = !!job?.archived || !!job?.uncertain || running || !job || !job.state.draft
@@ -382,7 +392,7 @@ export function openCenter(
         b = document.createElement('button')
       c.type = 'checkbox'
       c.checked = j.selected
-      c.disabled = !!j.archived || running || done(j) || j.state.stage === 'Нужна правка'
+      c.disabled = !!j.archived || running || done(j) || j.state.stage === 'BLOCKED' || j.state.stage === 'Нужна правка'
       c.setAttribute('aria-label', j.path)
       c.onchange = () => {
         j.selected = c.checked
@@ -502,7 +512,17 @@ export function openCenter(
     save()
     btn('batch').click()
   }
-  async function batch(ready?:Job[]) {
+  btn('reviewDraft').onclick=()=>{
+    const job=jobs[index]
+    if(!job?.state.draft||job.archived||job.receipt&&!job.timingOnly||job.uncertain)return
+    void action(()=>batch([job],true))
+  }
+  btn('repairDraft').onclick=()=>{
+    const job=jobs[index]
+    if(!job?.state.review||job.archived||job.receipt&&!job.timingOnly||job.uncertain)return
+    void action(()=>batch([job],false,true))
+  }
+  async function batch(ready?:Job[],reviewOnly=false,repairOnce=false) {
       if(!size.value||!size.reportValidity())throw Error('Проверьте размер контекста')
       if (!deadline.value || !deadline.reportValidity())
         throw Error('Укажите лимит от 1 до 60 минут')
@@ -545,6 +565,14 @@ export function openCenter(
           previous: prev?.state.draft,
         })
         message('Обработка ' + label(j.path))
+        if(reviewOnly||repairOnce){
+          j.partial=undefined
+          if(j.timingOnly&&j.receipt&&!j.uncertain){
+            j.history=[...(j.history||[]),{draft:j.state.draft,receipt:j.receipt,sha:j.sha}].slice(-8)
+            j.receipt=undefined
+            j.timingOnly=false
+          }
+        }
         j.state.fast = pace.value === 'fast'
         await execute(
           context,
@@ -555,6 +583,7 @@ export function openCenter(
             save()
             draw()
           },
+          reviewOnly,repairOnce,
         )
         j.selected = false
         save()
@@ -602,7 +631,7 @@ export function openCenter(
     action(async () => {
       const j = jobs[index]
       const block = deliveryBlock(j, s)
-      if (timingOnly ? !block.startsWith('Задание запрещает') : !!block) return
+      if (timingOnly ? !canSendStats(j,s) : !!block) return
       if (!(await api.github.status()))
         throw Error('Сохраните токен в настройках GitHub.')
       const current = await api.getSettings()
