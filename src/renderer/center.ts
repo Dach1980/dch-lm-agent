@@ -1,3 +1,4 @@
+import {changes,edited} from './editor'
 import {chatDraft,recover,type PartialAnswer} from './recovery'
 import {budget} from '../main/contextBudget'
 import {taskSpec} from '../shared/taskSpec'
@@ -94,7 +95,7 @@ export function summary(s: State) {
   return [
     s.stage + ' · исправлений ' + s.round,
     s.stats.join(' · '),
-    ...(s.review?['Рецензент · '+s.review.verdict+' · цитат '+s.review.evidence.length,...s.review.warnings.map(x=>'Рекомендация · '+x),...s.review.evidence.map(e=>e.section+' · «'+e.claim+'» ← '+e.source+' «'+e.quote+'»')]:[]),
+    ...(s.review?['Рецензент · '+s.review.verdict+' · цитат '+s.review.evidence.length,...s.review.warnings.map(x=>'Рекомендация · '+x),...s.review.evidence.map(e=>e.section+' · '+(e.claimId||'')+' «'+e.claim+'» ← '+(e.sourceId||e.source)+' «'+e.quote+'» '+(e.support||''))]:[]),
     ...s.issues,
     ...s.metrics,
   ].join('\n')
@@ -104,6 +105,7 @@ export function openCenter(
   profile: string,
   insert: (v: string) => void,
 ) {
+  const editor=el('draftEditor') as HTMLDialogElement
   const dlg = el('center') as HTMLDialogElement
   const api = window.api
   const key = JSON.stringify([
@@ -336,6 +338,7 @@ export function openCenter(
     el('partialBox').hidden=!job?.partial
     el('partialText').textContent=job?.partial?.text||''
     btn('reviewDraft').disabled=running||!job?.state.draft||!!job.archived||!!job.uncertain||!!job.receipt&&!job.timingOnly
+    btn('editDraft').disabled=btn('reviewDraft').disabled
     btn('repairDraft').hidden=job?.state.stage!=='Нужна правка'||!job.state.review||!job.state.issues.length
     btn('repairDraft').disabled=btn('reviewDraft').disabled
     btn('retryStage').disabled=running||!job||!!job.archived||!(job.failure||job.partial||/^(Правка|Проверка|Подготовка|Требования)/.test(job.state.stage))
@@ -479,7 +482,7 @@ export function openCenter(
   }
   const scan=()=>action(refresh)
   const timer=window.setInterval(()=>{
-    if(!watch.checked||!dlg.open||running||Date.now()<nextPoll)return
+    if(editor.open||!watch.checked||!dlg.open||running||Date.now()<nextPoll)return
     void action(async()=>{
       await refresh()
       if(!auto.checked||stop)return
@@ -511,6 +514,43 @@ export function openCenter(
     for (const job of jobs) job.selected = job === jobs[index]
     save()
     btn('batch').click()
+  }
+  btn('editDraft').onclick=()=>{
+    const job=jobs[index]
+    if(running||!job?.state.draft||job.archived||job.uncertain||job.receipt&&!job.timingOnly)return
+    const box=el('editText') as HTMLTextAreaElement, preview=el('editChanges')
+    const original=job.state.draft
+    box.value=original
+    preview.replaceChildren()
+    box.oninput=()=>preview.replaceChildren()
+    el('editTitle').textContent='Редактирование · '+label(job.path)
+    btn('cancelEdit').onclick=()=>editor.close()
+    btn('previewEdit').onclick=()=>{
+      const diff=changes(original,box.value.trim())
+      preview.replaceChildren()
+      if(!diff){preview.textContent='Слишком много изменений для сравнения.';return}
+      for(const part of diff){
+        const span=document.createElement('span')
+        span.className=part.added?'added':part.removed?'removed':''
+        span.textContent=part.value.split(/(?<=\n)/).map(line=>(part.added?'+ ':part.removed?'− ':'  ')+line).join('')+(part.value.endsWith('\n')?'':'\n')
+        preview.append(span)
+      }
+    }
+    const commit=(check:boolean)=>{
+      if(running||jobs[index]!==job||job.state.draft!==original)return
+      const previous=jobs[index]
+      try{
+        jobs[index]={...job,state:edited(job.state,box.value),partial:undefined,failure:undefined,attempted:true,selected:false}
+        save()
+      }catch(e){jobs[index]=previous;preview.textContent=String(e);return}
+      editor.close()
+      draw()
+      message('Изменения сохранены. Проверьте черновик перед публикацией.')
+      if(check)btn('reviewDraft').click()
+    }
+    btn('saveEdit').onclick=()=>commit(false)
+    btn('checkEdit').onclick=()=>commit(true)
+    editor.showModal()
   }
   btn('reviewDraft').onclick=()=>{
     const job=jobs[index]

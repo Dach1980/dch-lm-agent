@@ -1,7 +1,7 @@
 import {it,expect,vi} from 'vitest'
 import {readFileSync} from 'node:fs'
 import {taskSpec} from '../shared/taskSpec'
-import {attributionIssues,parseReview,reviewFormat} from '../shared/review'
+import {catalog,attributionIssues,parseReview,reviewFormat} from '../shared/review'
 import {initial,execute,type State} from '../renderer/quality'
 import {streamChat} from './llm'
 import type {Settings} from '../shared/types'
@@ -9,7 +9,7 @@ const read=(suffix:string)=>readFileSync('docs/fixtures/family-tour-pro/FTP-003'
 const source=read(''),input=JSON.stringify({source,review:'B — завтрак включён в пакет',previous:'x'})
 const spec=taskSpec('',source)!,old=read('-review')
 const draft=old.replace('Да (по памятке)','—').replace('двумя источниками','источником A')
-const evidence=['07:00','06:30','06:45'].map((quote,i)=>({section:'Таблица',source:'ABC'[i],quote,claim:quote}))
+const evidence=[['D2','A2'],['D3','A1'],['D4','B2'],['D5','C1'],['D15','B1'],['D20','C2']].map(([claim_id,id])=>({claim_id,evidence_ids:[id],support:'supported'}))
 const pass={verdict:'PASS',issues:[],evidence}
 const issue={section:'ВК',severity:'error',problem:'Грамматика',recommendation:'открывается'}
 const run=async(raw:string,text=draft,fast=true)=>{
@@ -33,7 +33,7 @@ it('can recheck an exhausted job without regeneration and advisory warnings do n
  expect(ask).toHaveBeenCalledTimes(1)
  expect(state.review?.warnings).toHaveLength(1)
 })
-it.each(['OK','{}',JSON.stringify({...pass,issues:[issue]}),JSON.stringify({...pass,verdict:'REWORK'}),JSON.stringify({...pass,evidence:evidence.slice(1)}),JSON.stringify({...pass,evidence:[...evidence,{...evidence[1],quote:'завтрак включён в пакет'}]})])('blocks inconsistent or ungrounded review %#',async raw=>{
+it.each(['OK','{}',JSON.stringify({...pass,issues:[issue]}),JSON.stringify({...pass,verdict:'REWORK'}),JSON.stringify({...pass,evidence:evidence.slice(2)}),JSON.stringify({...pass,evidence:[...evidence,{...evidence[1],evidence_ids:['B99']}]})])('blocks inconsistent or ungrounded review %#',async raw=>{
  expect((await run(raw)).state.stage).toBe('BLOCKED')
 })
 it('keeps blocking findings separate from correctable errors',async()=>{
@@ -45,7 +45,7 @@ it('keeps blocking findings separate from correctable errors',async()=>{
 it('maps a structured finding to only its target field',async()=>{
  const state:State={...initial(),draft,fast:true}
  const calls:unknown[]=[]
- const responses=[{...pass,verdict:'REWORK',issues:[issue]},{ВК:'Ресторан открывается по версии A в 07:00.'},pass]
+ const responses=[{...pass,verdict:'REWORK',issues:[issue]},{ВК:'Ресторан открывается по версии A в 07:00.'},{...pass,evidence:evidence.map(e=>({...e,evidence_ids:e.claim_id==='D15'?['A2']:e.evidence_ids,claim_id:e.claim_id==='D20'?'D13':e.claim_id==='D15'?'D11':e.claim_id}))}]
  await execute(input,spec,state,async(_,fields)=>{calls.push(fields);return {content:JSON.stringify(responses.shift())}},()=>{})
  expect(calls).toEqual(['review',['ВК'],'review'])
  expect(state.stage).toBe('На приёмку')
@@ -74,4 +74,37 @@ it('permits one operator repair after three attempts and keeps the original in h
  expect(state.revisions?.at(-1)).toBe(old)
  expect(state.round).toBe(4)
  expect(state.stage).toBe('На приёмку')
+})
+import {changes,edited} from '../renderer/editor'
+it('resolves original fragments by ID without copying or fuzzy matching',()=>{
+ const {refs}=catalog(input,draft,spec)
+ expect([...refs.keys()]).toEqual(['A1','A2','B1','B2','C1','C2'])
+ expect(refs.get('A1')?.quote).toBe('завтрак включён в пакет')
+ expect(refs.get('B2')?.quote).toContain('18:00')
+ const r=parseReview(JSON.stringify(pass),input,draft,spec)
+ expect(r.evidence[1]).toMatchObject({sourceId:'A1',source:'A',claimId:'D3',quote:'завтрак включён в пакет'})
+})
+it.each([{claim_id:'D999'},{evidence_ids:['A999']},{support:'insufficient'},{support:'contradicted'}])('blocks missing ids and adverse verdicts %#',async patch=>{
+ const {state}=await run(JSON.stringify({...pass,evidence:[...evidence,{...evidence[0],...patch}]}))
+ expect(state.stage).toBe('BLOCKED')
+})
+it('manual changes invalidate approval, preserve history and allow review only',async()=>{
+ const state=edited({...initial(),draft:old,stage:'На приёмку',round:4,review:parseReview(JSON.stringify(pass),input,draft,spec)},draft)
+ expect(state.review).toBeUndefined()
+ expect(state.stage).toBe('После редактирования')
+ expect(state.revisions?.at(-1)).toBe(old)
+ expect(changes(old,draft)?.some(c=>c.removed&&c.value.includes('Да (по памятке)'))).toBe(true)
+ expect(()=>edited(state,' ')).toThrow()
+ expect(()=>edited(state,draft)).toThrow()
+ const calls:unknown[]=[]
+ await execute(input,spec,state,async(_,fields)=>{calls.push(fields);return {content:JSON.stringify(pass)}},()=>{},true)
+ expect(calls).toEqual(['review'])
+ expect(state.round).toBe(4)
+ expect(state.stage).toBe('На приёмку')
+})
+it.each(['004','005'])('indexes the new FTP-%s task including actual source C',n=>{
+ const task=readFileSync('docs/fixtures/family-tour-pro/FTP-'+n+'.md','utf8')
+ const {refs}=catalog(task,'',taskSpec('',task)!)
+ expect(refs.get('B1')?.quote).toContain(n==='004'?'90 см':'16:00')
+ expect(refs.get(n==='004'?'C3':'C2')?.quote).toContain(n==='004'?'присмотре':'не подтверждено')
 })

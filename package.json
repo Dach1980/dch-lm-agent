@@ -1,6 +1,6 @@
 {
   "name": "lm-agent",
-  "version": "3.7.5",
+  "version": "3.7.6",
   "description": "Десктопный ИИ-агент для LM Studio",
   "main": "./out/main/index.js",
   "scripts": {
@@ -20,6 +20,7 @@
     "@types/yauzl": "2.10.3",
     "call-bind-apply-helpers": "1.0.2",
     "csv-parse": "6.1.0",
+    "diff": "8.0.4",
     "dompurify": "^3.2.0",
     "dxf-parser": "1.1.2",
     "echarts": "^6.1.0",

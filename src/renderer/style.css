@@ -167,3 +167,9 @@ label.check{display:flex;gap:8px;color:var(--text)}
 #automation input:not([type=checkbox]){width:auto;flex:1;min-width:120px}
 #automation small,#tokenMeter{display:block;line-height:1.55;margin-block:8px}
 #partialText{max-height:220px;overflow:auto;white-space:pre-wrap}
+#draftEditor{width:min(920px,94vw);padding:20px;max-height:94vh;overflow:auto}
+#draftEditor strong{margin-right:auto;font-size:17px}
+#editText{display:block;min-height:32vh;height:44vh;resize:vertical;font:15px/1.55 Consolas,monospace;margin:6px 0 14px}
+#editChanges{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24vh;overflow:auto}
+#editChanges .added{background:color-mix(in srgb,var(--ok) 20%,transparent)}
+#editChanges .removed{background:color-mix(in srgb,var(--bad) 18%,transparent);text-decoration:line-through}
