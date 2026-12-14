@@ -1,3 +1,4 @@
+import {manualReport} from './bionic'
 import '@github/tab-container-element'
 import {openCenter,summary} from './center'
 import {projects,roles} from '../shared/projects'
@@ -271,6 +272,24 @@ async function send() {
   if (busy) { stopped = true; api.abort(curId); api.abort(curTool); return }
   const text = (($('input') as HTMLTextAreaElement).value).trim()
   if (!text && !atts.length) return
+  if(/^\/bionic-report\b/i.test(text)){
+    if(atts.length)return alert('Уберите вложения. Отправляется только текст отчёта.')
+    setBusy(true)
+    try{
+      const args=manualReport(text)!
+      await saveSettings()
+      if(S.githubRepo.toLowerCase()!=='dach1980/dch-lm-agent'||S.githubBranch!=='agent-reports')
+        throw Error('Выберите профиль dch-lm-agent и ветку agent-reports.')
+      curTool=crypto.randomUUID()
+      const out=await api.runTool({id:curTool,name:'github_publish_report',args})
+      if(!out.startsWith('Отчёт опубликован: https://github.com/'))return alert(out)
+      ;($('input') as HTMLTextAreaElement).value=''
+      chat.messages.push({role:'user',content:text.split('\n')[0]},{role:'assistant',content:out})
+      renderChat()
+      await persist()
+    }catch(e){alert(String(e))}finally{setBusy(false)}
+    return
+  }
   const models=$("model") as HTMLSelectElement
   const chosen=inp("autoRoute").checked&&route(Array.from(models.options,o=>o.value),text)
   if(chosen)models.value=chosen

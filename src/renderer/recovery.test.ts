@@ -52,3 +52,32 @@ it('stops identical continuations instead of duplicating content',async()=>{
  await expect(recover('task','draft',undefined,ask,()=>{})).rejects.toThrow('повторила')
  expect(ask).toHaveBeenCalledTimes(2)
 })
+
+import {chatDraft} from './recovery'
+import {manualReport} from './bionic'
+it('FTP-003 repair survives empty verification and reload, only verification repeats',async()=>{
+ const state={...initial(),fast:true}
+ const spec={version:1 as const,sections:[{name:'ВК'},{name:'Семья'}]}
+ const draft='## ВК\nУчебный пример. Завтрак\n## Семья\nУчебный пример. Выезд'
+ const ask=vi.fn().mockResolvedValueOnce({content:'нет разделов'}).mockResolvedValueOnce({content:draft}).mockImplementation(()=>recover('review','Проверка',undefined,async()=>({content:''}),()=>{}))
+ await expect(execute('FTP-003',spec,state,ask,()=>{})).rejects.toThrow('не вернула текст')
+ const restored=JSON.parse(JSON.stringify(state))
+ expect(restored.stage).toBe('Проверка')
+ expect(chatDraft({state:restored})).toBe(draft)
+ restored.fast=false
+ const again=vi.fn(async()=>({content:'OK'}))
+ await execute('FTP-003',spec,restored,again,()=>{})
+ expect(again).toHaveBeenCalledTimes(1)
+ expect(restored.stage).toBe('На приёмку')
+ expect(restored.round).toBe(1)
+})
+it('labels history without promoting it',()=>{
+ const state=initial()
+ expect(chatDraft({state,history:[{draft:'old'}]})).toContain('Архивная версия')
+ expect(state.draft).toBe('')
+})
+it('serializes the exact operator report and rejects missing body',()=>{
+ const content='# "Inventory"\n'.repeat(250)
+ expect(JSON.parse(manualReport('/bionic-report BIONIC-11B\n'+content)!)).toEqual({task_id:'BIONIC-11B',content})
+ expect(()=>manualReport('/bionic-report BIONIC-11A')).toThrow()
+})

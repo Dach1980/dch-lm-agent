@@ -242,7 +242,8 @@ export async function execute(
     if (r.metric) state.metrics.push(stage + ' · ' + r.metric)
     return r.content.trim()
   }
-  if (!state.requirements && !state.fast)
+  if(state.stage==='Проверка'&&!state.draft.trim())throw Error('Нет текущего черновика для проверки. Откройте архив в чате.')
+  if (!state.requirements && !state.fast && state.stage!=='Проверка')
     state.requirements = (
       await step(
         'Требования',

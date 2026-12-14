@@ -1,4 +1,4 @@
-import {recover,type PartialAnswer} from './recovery'
+import {chatDraft,recover,type PartialAnswer} from './recovery'
 import {budget} from '../main/contextBudget'
 import {taskSpec} from '../shared/taskSpec'
 import {eligible,revision} from '../shared/jobQueue'
@@ -246,7 +246,7 @@ export function openCenter(
     guard()
     const stage = job.state.stage
     const limit =
-      stage === 'Требования' ? 1536 : stage === 'Проверка' ? 1536 : 8192
+      stage === 'Требования' ? 1536 : stage === 'Проверка' ? 4096 : 8192
     const approx=JSON.stringify([{role:'system',content:s.systemPrompt},{role:'user',content}])
     const used=Math.ceil(Array.from(approx).length/2.5)+192
     el('tokenMeter').textContent='Окно '+windowSize+' · вход ≈ '+used+' · свободно ≈ '+Math.max(0,windowSize-used)+' · ответ до '+Math.min(limit,Math.max(0,windowSize-used))+' токенов'
@@ -336,7 +336,8 @@ export function openCenter(
     auto.disabled=size.disabled=running
     watch.disabled=folder.disabled=running||auto.checked
     el('criteria').textContent = job?.state.requirements || ''
-    btn('toChat').disabled = running || !job?.state.draft
+    btn('toChat').disabled = running || !chatDraft(job)
+    btn('toChat').textContent = !job?.state.draft && chatDraft(job)?'Архив в чат':'В чат'
     const reason = deliveryBlock(job, s)
     const timingOnly = reason.startsWith('Задание запрещает')
     btn('sendTiming').hidden = !timingOnly
@@ -452,7 +453,7 @@ export function openCenter(
         })
       const focus=jobs[index]?.path
       // Preserve deleted tasks for later inspection without making them runnable.
-      for(const j of jobs)if(!next.some(n=>n.path===j.path)&&(j.state.draft||j.uncertain)){
+      for(const j of jobs)if(!next.some(n=>n.path===j.path)&&(chatDraft(j)||j.uncertain)){
         j.selected=false
         j.archived=true
         next.push(j)
@@ -670,7 +671,7 @@ export function openCenter(
   btn('leaveCenter').onclick = () => dlg.close()
   btn('toChat').onclick = () => {
     dlg.close()
-    insert(jobs[index].state.draft)
+    insert(chatDraft(jobs[index]))
   }
   dlg.oncancel = (e) => {
     if (running) e.preventDefault()

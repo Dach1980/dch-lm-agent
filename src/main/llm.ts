@@ -93,7 +93,7 @@ export async function streamChat(
 
   const dec = new TextDecoder()
   const calls: ToolCall[] = []
-  let truncated=false,finished=false
+  let truncated=false,finished=false,thinking=false,broken=false
   let buf = '', content = ''
   for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
     buf += dec.decode(chunk, { stream: true })
@@ -108,15 +108,17 @@ export async function streamChat(
       try {
         const part=JSON.parse(data)
         if(part.choices?.[0]?.finish_reason==='stop')finished=true
-        if(stageLimit && part.choices?.[0]?.finish_reason==='length') truncated=true
+        if(part.choices?.[0]?.finish_reason==='tool_calls')finished=true
+        if((tools||stageLimit) && part.choices?.[0]?.finish_reason==='length') truncated=true
         if(Number.isSafeInteger(part.usage?.prompt_tokens))promptTokens=part.usage.prompt_tokens
         if(Number.isSafeInteger(part.usage?.completion_tokens))generated=part.usage.completion_tokens
         if(typeof part.model==='string')reported=part.model.slice(0,160)
         if(Number.isSafeInteger(part.usage?.total_tokens))tokens=part.usage.total_tokens
         d=part.choices?.[0]?.delta
-      } catch { continue }
+      } catch { broken=true;continue }
       if (!d) continue
       if (!first && (d.reasoning_content||d.content))first=Date.now()
+      if(d.reasoning_content)thinking=true
       if (d.reasoning_content) onDelta('think', d.reasoning_content)
       if (d.content) { content += d.content; onDelta('content', d.content) }
       for (const tc of d.tool_calls ?? []) {
@@ -127,6 +129,20 @@ export async function streamChat(
       }
     }
   }
+  if(broken&&(tools||stageLimit))throw Error('Повреждён поток LM Studio. Проверьте журнал сервера. Инструменты не вызваны.')
+  if(tools){
+    const publish=calls.filter(c=>c.function.name==='github_publish_report')
+    if(publish.length){
+      const fail='Публикация остановлена до отправки. Для Bionic введите /bionic-report BIONIC-11A или BIONIC-11B и полный отчёт с новой строки.'
+      if(truncated||!finished||calls.length!==1)throw Error(fail)
+      try{
+        const a=JSON.parse(publish[0].function.arguments)
+        if(typeof a.task_id!=='string'||typeof a.content!=='string'||!a.content.trim())throw Error()
+      }catch{throw Error(fail)}
+    }
+    if(truncated||(!finished&&calls.length))throw Error('Вызов инструмента оборван. Запуск отменён.')
+  }
+  if(stageLimit&&!content.trim()&&thinking)throw Error('Получены только рассуждения без ответа. Отключите Thinking для модели и повторите этап.'+ (truncated?' Достигнут лимит ответа.':''))
   if(windowSize&&stageLimit&&!finished)truncated=true
   if(truncated&&windowSize&&!tools)return {truncated:true,metric:metric(),content,tool_calls:[]}
   if(truncated) throw Error('Ответ оборван по лимиту. Проверьте контекст и повторите этап.')

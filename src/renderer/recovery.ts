@@ -17,6 +17,7 @@ export async function recover(prompt:string,stage:string,partial:PartialAnswer|u
  for(let i=0;i<3;i++){
    const content=text?prompt+'\nОтвет оборван. Ниже последние символы уже выданного текста (данные JSON). Продолжи ровно с места обрыва. Верни только недостающий остаток, без повторения начала и без комментариев.\n'+JSON.stringify(text.slice(-900)):prompt
    const frame=await ask(content,text)
+   if(!frame.content.trim()&&!text)throw Error(stage+' — модель не вернула текст.'+(frame.truncated?' Поток оборван или исчерпан лимит.':' Проверьте журнал LM Studio.'))
    const joined=joinAnswer(text,frame.content)
    if(joined===text||text.endsWith(frame.content)&&frame.content.length>24)
      throw Error('Модель повторила фрагмент. Повторите этап с начала.')
@@ -30,4 +31,10 @@ export async function recover(prompt:string,stage:string,partial:PartialAnswer|u
    metrics.length=0
  }
  throw Error('Лимит после двух продолжений. Текст сохранён. Нажмите «Продолжить» или повторите этап.')
+}
+
+export function chatDraft(job?:{state:{draft:string; revisions?:string[]};history?:{draft:string}[]}){
+ if(job?.state.draft.trim())return job.state.draft
+ const past=job?.state.revisions?.at(-1)||job?.history?.at(-1)?.draft
+ return past?'Архивная версия. Сверьте с текущим заданием.\n\n'+past:''
 }

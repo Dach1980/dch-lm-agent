@@ -59,3 +59,25 @@ it('returns incomplete center output with measured usage and no reasoning',async
  expect(r.content).toBe('текст')
  expect(r.metric).toContain('вход 120 · выход 10')
 })
+
+it.each(['length','tool_calls','disconnect'])('blocks broken BIONIC publication %s',async reason=>{
+ const args=JSON.stringify({task_id:'BIONIC-11A',content:'x'.repeat(1000)})
+ const delta={tool_calls:[{index:0,function:{name:'github_publish_report',arguments:reason==='tool_calls'?args.slice(0,578):args}}]}
+ const data={choices:[{delta,finish_reason:reason==='disconnect'?null:reason}]}
+ vi.stubGlobal('fetch',async()=>new Response('data: '+JSON.stringify(data)+'\n\n'))
+ await expect(streamChat(settings,[],tools,'',new AbortController().signal,()=>{})).rejects.toThrow('Публикация остановлена')
+})
+it('distinguishes thinking-only verification',async()=>{
+ vi.stubGlobal('fetch',async()=>new Response('data: {"choices":[{"delta":{"reasoning_content":"private"},"finish_reason":"length"}]}\n\n'))
+ await expect(streamChat(settings,[],null,'',new AbortController().signal,()=>{},4096,8192)).rejects.toThrow('только рассуждения')
+})
+it('assembles a complete split report before operator confirmation',async()=>{
+ const args=JSON.stringify({task_id:'BIONIC-11A',content:'Отчёт'.repeat(250)})
+ const sse=[args.slice(0,578),args.slice(578)].map((part,i)=>{
+   const delta={tool_calls:[{index:0,function:{name:i?'':'github_publish_report',arguments:part}}]}
+   return 'data: '+JSON.stringify({choices:[{delta,finish_reason:i?'tool_calls':null}]})+'\n\n'
+ }).join('')
+ vi.stubGlobal('fetch',async()=>new Response(sse))
+ const r=await streamChat({...settings,textToolFallback:false},[],[{function:{name:'github_publish_report'}}],'',new AbortController().signal,()=>{})
+ expect(r.tool_calls[0].function.arguments).toBe(args)
+})
