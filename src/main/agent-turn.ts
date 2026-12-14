@@ -1,10 +1,11 @@
+import {reviewPermissions,type Approve} from './review-permission'
 import {spawn} from 'node:child_process'
 import {engineLaunch, initializeRequest, type Engine} from './agent-engine'
 
 export const reviewUrl='http://127.0.0.1:3786/mcp'
 
 type Notify=(message:string)=>void
-type Options={key?:string, notify?:Notify, url?:string}
+type Options={approve?:Approve, key?:string, notify?:Notify, url?:string}
 type Live={key:string,close:()=>void,ask:(text:string,signal:AbortSignal,notify:Notify)=>Promise<string>}
 let live:Live|undefined
 export function endSession(){live?.close();live=undefined}
@@ -68,10 +69,13 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
     child.stdout.on('error',()=>finish('Ошибка чтения канала'))
     child.stderr.resume()
     const send=(msg:object)=>child.stdin.write(JSON.stringify(goose?{jsonrpc:'2.0',...msg}:msg)+'\n')
+    const permissions=reviewPermissions(
+      ()=>goose&&review&&options.url&&waiting&&!done&&!signal.aborted&&pending>=3?session:'',
+      options.approve,msg=>notify(msg))
     function receive(line:string){
       const {id,method,params:p,result:r,error}=JSON.parse(line)
       if(method && id!=null){
-        if(method==='session/request_permission')send({id,result:{outcome:{outcome:'cancelled'}}})
+        if(method==='session/request_permission')permissions.request(p,outcome=>{if(!done)send({id,result:{outcome}})})
         else send({id,error:{code:-32601,message:'Client action disabled'}})
         return
       }
@@ -80,6 +84,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         if(goose){
           if(method!=='session/update'||p.sessionId!==session)return
           const u=p.update
+          if(review&&u.sessionUpdate==='tool_call')permissions.remember(u.toolCallId,u.title)
           if(u.sessionUpdate==='agent_message_chunk'&&u.content.type==='text'){
             if(!answer)notify('Формирование ответа')
             answer+=u.content.text

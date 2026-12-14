@@ -5,7 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 const dirs:string[]=[]
 afterEach(()=>{for(const d of dirs.splice(0))fs.rmSync(d,{recursive:true,force:true})})
-function run(engine:'goose'|'codex',reply:string,review=false,signal=AbortSignal.timeout(6000)){
+function run(engine:'goose'|'codex',reply:string,review=false,signal=AbortSignal.timeout(6000),options={}){
  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'dch38-'))
  dirs.push(cwd)
  const exe=path.join(cwd,'mock')
@@ -16,7 +16,7 @@ function run(engine:'goose'|'codex',reply:string,review=false,signal=AbortSignal
  if(id===1)send({id,result:{protocolVersion:1,agentCapabilities:{mcpCapabilities:{http:true}}}})
  else {${reply}}
  })`,{mode:0o700})
- return agentTurn(engine,exe,cwd,'Проверка',review,signal)
+ return agentTurn(engine,exe,cwd,'Проверка',review,signal,options)
 }
 const test=it.skipIf(process.platform==='win32')
 test('ACP HTTP, deny permission, assemble text without thought chunks',async()=>{
@@ -73,4 +73,30 @@ test('keep the same ACP conversation, report tool calls and reset between chats'
    expect(events.join()).toContain('dch_status')
    expect(events.join()).not.toContain('SECRET')
  }finally{endSession()}
+})
+
+test('Goose review queues three permissions with different option IDs',async()=>{
+ const names:string[]=[]
+ let busy=false
+ const result=await run('goose',`
+ if(method==='session/new')send({id,result:{sessionId:'a'}})
+ if(method==='session/prompt')for(const [i,t] of ['status','draft','evidence'].entries()){
+   const toolCallId='t'+i,title='dch: dch '+t
+   send({method:'session/update',params:{sessionId:'a',update:{sessionUpdate:'tool_call',toolCallId,title}}})
+   send({id:40+i,method:'session/request_permission',params:{sessionId:'a',toolCall:{toolCallId,title:i?title:undefined},options:[{kind:'allow_always',optionId:'all'},{kind:'allow_once',optionId:'ok'+i}]}})
+ }
+ if(id>=40){
+   const o=result.outcome
+   const correct=id===41?o.outcome==='cancelled':o.outcome==='selected'&&o.optionId==='ok'+(id-40)
+   send({method:'session/update',params:{sessionId:'a',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:correct?String(id):'bad'}}}})
+   if(id===42)send({id:3,result:{stopReason:'end_turn'}})
+ }`,true,undefined,{url:'http://127.0.0.1:3786/mcp',approve:async(name:string)=>{
+   names.push(busy?'overlap':name)
+   busy=true
+   await new Promise(resolve=>setTimeout(resolve,10))
+   busy=false
+   return name!=='dch_draft'
+ }})
+ expect(result).toBe('404142')
+ expect(names).toEqual(['dch_status','dch_draft','dch_evidence'])
 })
