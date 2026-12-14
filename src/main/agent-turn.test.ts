@@ -1,0 +1,47 @@
+import {it,expect,afterEach} from 'vitest'
+import {agentTurn} from './agent-turn'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+const dirs:string[]=[]
+afterEach(()=>{for(const d of dirs.splice(0))fs.rmSync(d,{recursive:true,force:true})})
+function run(engine:'goose'|'codex',reply:string,review=false,signal=AbortSignal.timeout(6000)){
+ const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'dch38-'))
+ dirs.push(cwd)
+ const exe=path.join(cwd,'mock')
+ fs.writeFileSync(exe,'#!/usr/bin/env node\n'+`
+ const send=m=>console.log(JSON.stringify(m))
+ require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const {id,method,params:p,result}=JSON.parse(line)
+ if(id===1)send({id,result:{protocolVersion:1,agentCapabilities:{mcpCapabilities:{http:true}}}})
+ else {${reply}}
+ })`,{mode:0o700})
+ return agentTurn(engine,exe,cwd,'Проверка',review,signal)
+}
+const test=it.skipIf(process.platform==='win32')
+test('ACP HTTP, deny permission, assemble text without thought chunks',async()=>{
+ expect(await run('goose',`
+ if(method==='session/new'&&p.mcpServers[0].url==='http://127.0.0.1:3786/mcp')send({id,result:{sessionId:'a'}})
+ if(method==='session/prompt'&&p.prompt[0].text==='Проверка')send({id:42,method:'session/request_permission'})
+ if(id===42&&result.outcome.outcome==='cancelled'){
+ for(const [sessionUpdate,text] of [['agent_thought_chunk','skip'],['agent_message_chunk','о'],['agent_message_chunk','к']])
+ send({method:'session/update',params:{sessionId:'a',update:{sessionUpdate,content:{type:'text',text}}}})
+ send({id:3,result:{stopReason:'end_turn'}})
+ }`,true)).toBe('ок')
+})
+test('Codex read only and no duplicate streamed text',async()=>{
+ expect(await run('codex',`
+ if(method==='thread/start'&&p.sandbox==='read-only'&&p.approvalPolicy==='never')send({id,result:{thread:{id:'b'}}})
+ if(method==='turn/start'&&p.threadId==='b'){
+ send({id,result:{}})
+ send({method:'item/agentMessage/delta',params:{threadId:'b',delta:'ok'}})
+ send({method:'item/completed',params:{threadId:'b',item:{type:'agentMessage',text:'ok'}}})
+ send({method:'turn/completed',params:{threadId:'b',turn:{status:'completed'}}})
+ }`)).toBe('ok')
+})
+test('abort pending call',async()=>{
+ await expect(run('goose','',false,AbortSignal.timeout(100))).rejects.toThrow('Остановлено')
+})
+test('reject RPC failure',async()=>{
+ await expect(run('goose',"send({id,error:{message:'unavailable'}})")).rejects.toThrow('unavailable')
+})

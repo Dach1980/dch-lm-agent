@@ -267,12 +267,50 @@ function setBusy(b: boolean) {
   btn.textContent = b ? '■' : '↑'
   btn.setAttribute('aria-label', b ? 'Остановить' : 'Отправить')
   btn.classList.toggle('stop', b)
+  engineView()
+}
+
+function engineView(){
+  const engine=inp('engine').value
+  const native=engine==='native'
+  const review=engine==='goose'&&inp('profile').value==='pro'
+  for(const id of ['model','openTask','attachFile'])$(id).style.display=native?'':'none'
+  $('reviewChoice').style.display=review?'':'none'
+  if(!review)inp('reviewBridge').checked=false
+  $('engineHint').textContent=native?'Центр заданий и чат используют DCH Native · LM Studio':
+    engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
+    'Новая сессия на каждый запрос · только текущий текст · настройки провайдера '+engine
+  inp('engine').disabled=busy
+  inp('reviewBridge').disabled=busy
+  if(!busy)$('send').textContent=engine==='chatgpt'?'↗':'↑'
+}
+async function sendExternal(engine:string,text:string){
+  if(atts.length||taskCommand(text)||text.startsWith('/bionic-report'))return alert('Для вложений и команд DCH выберите DCH Native.')
+  const input=$('input') as HTMLTextAreaElement
+  const original=input.value
+  stopped=false
+  curId=crypto.randomUUID()
+  curTool=''
+  setBusy(true)
+  $('engineHint').textContent='Ожидаем '+engine+'…'
+  try{
+    const reply=await api.agentTurn(curId,inp('profile').value,engine,text,inp('reviewBridge').checked)
+    if(engine==='chatgpt'){alert('Текст скопирован. Вставьте его в ChatGPT.');return}
+    if(stopped)return
+    chat.messages.push({role:'user',content:text},{role:'assistant',content:reply,metric:engine==='goose'?'Goose · ACP':'Codex · App Server'})
+    renderChat()
+    await persist()
+    if(input.value===original){input.value='';input.style.height='auto'}
+  }catch(e){if(!stopped)alert(String(e))}
+  finally{setBusy(false)}
 }
 
 async function send() {
   if (busy) { stopped = true; api.abort(curId); api.abort(curTool); return }
   const text = (($('input') as HTMLTextAreaElement).value).trim()
   if (!text && !atts.length) return
+  const engine=inp('engine').value
+  if(engine!=='native')return sendExternal(engine,text)
   if(/^\/bionic-report\b/i.test(text)){
     if(atts.length)return alert('Уберите вложения. Отправляется только текст отчёта.')
     setBusy(true)
@@ -399,6 +437,8 @@ async function init() {
   role.value=S.role||'Универсальный'
   role.onchange=saveSettings
   project.value=await api.profile()
+  inp('engine').onchange=engineView
+  engineView()
   const original=project.value
   $('activeProject').textContent=project.selectedOptions[0].textContent
   project.onchange=async()=>{

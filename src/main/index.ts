@@ -58,6 +58,14 @@ if (smokeDir) {
             await new Promise(resolve => setTimeout(resolve, 50))
           }
           el('openCenter').click()
+          const engine=el('engine')
+          if(engine.value!=='native'||!window.api.agentTurn)return false
+          for(const name of ['goose','codex','chatgpt','native']){
+            engine.value=name
+            engine.dispatchEvent(new Event('change'))
+            if(engine.value!==name || (el('model').style.display==='none')!==(name!=='native') ||
+              (el('reviewChoice').style.display!=='none')!==(name==='goose'))return false
+          }
           return el('center').open && el('profile').value === 'pro' &&
             el('target').textContent.includes('Dach1980/FamilyTour-Creative-Library / main')
         })()`)
@@ -146,6 +154,48 @@ else {
 }
 
 let engineProbeBusy=false
+import {agentTurn,reviewUrl} from './agent-turn'
+import {clipboard} from 'electron'
+const trustedExe=new Map<string,string>()
+app.on('before-quit',()=>{for(const controller of aborts.values())controller.abort()})
+ipcMain.handle('engine:turn',async (event,id:string,profile:string,engine:string,text:string,review:boolean)=>{
+  if(event.sender!==win?.webContents||profile!==active()||!['goose','codex','chatgpt'].includes(engine)
+     ||typeof text!=='string'||!text.trim()||text.length>32000||typeof id!=='string'||aborts.has(id))
+    throw Error('Проверьте профиль и текст сообщения (до 32 000 знаков)')
+  const ctrl=new AbortController()
+  aborts.set(id,ctrl)
+  try{
+    if(engine==='chatgpt'){
+      const choice=await dialog.showMessageBox({message:'Скопировать сообщение и открыть ChatGPT?',detail:'Вставьте запрос вручную. Доступ к DCH через MCP требует отдельного подключения в ChatGPT. История не копируется.',buttons:['Скопировать и открыть','Отмена'],defaultId:1,cancelId:1})
+      if(choice.response||ctrl.signal.aborted)throw Error('Отменено')
+      clipboard.writeText(text)
+      await shell.openExternal('https://chatgpt.com/')
+      return ''
+    }
+    const s=loadSettings()
+    if(s.readOnly||!s.toolsEnabled)throw Error('Запуск внешнего процесса запрещён настройками «Файлы и команды». DCH Native остаётся доступен.')
+    if(review&&(engine!=='goose'||profile!=='pro'))throw Error('DCH MCP доступен в профиле Family Tour Pro')
+    if(!path.isAbsolute(s.workDir)||!fs.existsSync(s.workDir)||!fs.statSync(s.workDir).isDirectory())
+      throw Error('Проверьте рабочую папку в настройках «Файлы и команды».')
+    const key=profile+'/'+engine
+    const defaultGoose=path.join(app.getPath('home'),'.local','bin','goose.exe')
+    let exe=trustedExe.get(key)
+    if(!exe&&engine==='goose'&&fs.existsSync(defaultGoose))exe=defaultGoose
+    if(!exe){
+      const picked=await dialog.showOpenDialog({title:'Выберите '+engine+'.exe',properties:['openFile'],filters:[{name:'Executable',extensions:['exe']}]})
+      if(picked.canceled||!picked.filePaths[0])throw Error('Отменено')
+      exe=picked.filePaths[0]
+    }
+    if(!fs.existsSync(exe)){trustedExe.delete(key);throw Error('EXE отсутствует. Выберите его повторно.')}
+    const result=await dialog.showMessageBox({type:'warning',message:'Отправить текущее сообщение в '+engine+'?',detail:[
+      exe,s.workDir,'Внешний процесс использует свой провайдер и расширения. Возможны облачная передача данных и расход средств. DCH не изолирует процесс.',
+      review?'Goose получит доступ к снимку задания через '+reviewUrl:'',
+      text.slice(0,300)].filter(Boolean).join('\n'),buttons:['Отправить','Отмена'],defaultId:1,cancelId:1})
+    if(result.response||ctrl.signal.aborted||active()!==profile)throw Error('Отменено')
+    trustedExe.set(key,exe)
+    return await agentTurn(engine==='goose'?'goose':'codex',exe,s.workDir,text,review,ctrl.signal)
+  }finally{aborts.delete(id)}
+})
 ipcMain.handle('engine:probe', async (_e, engine:unknown) => {
   if(engine!=='goose'&&engine!=='codex')return 'Неизвестный движок'
   if(engineProbeBusy)return 'Проверка уже выполняется'

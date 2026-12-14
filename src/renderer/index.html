@@ -79,7 +79,14 @@
 <div id="composer">
 <div id="chips"></div>
 <textarea id="input" rows="1" placeholder="Чем могу помочь?"></textarea>
-<div class="bar">
+<div class="bar" style="flex-wrap:wrap">
+<select id="engine" aria-label="Движок чата" style="color:var(--accent);font-weight:600;max-width:48%">
+<option value="native">DCH Native</option>
+<option value="goose">Goose · ACP</option>
+<option value="codex">Codex · App Server</option>
+<option value="chatgpt">ChatGPT · браузер</option>
+</select>
+<label id="reviewChoice" style="display:none"><input type="checkbox" id="reviewBridge"> DCH MCP · 3786</label>
 <select id="model" title="Модель"></select>
 <button id="openTask" title="Прямое чтение задания GitHub">GitHub ТЗ</button>
 <button id="attachFile" title="Прикрепить файлы">＋ Файл</button>
@@ -87,7 +94,7 @@
 <button id="send" aria-label="Отправить">↑</button>
 </div>
 </div>
-<p class="foot">Модель работает локально через LM Studio и может ошибаться.</p>
+<p id="engineHint" class="foot" role="status"></p>
 </div>
 </main>
 </div>
@@ -138,7 +145,7 @@
 <label for="mcpAllowedTools">MCP: разрешённые имена инструментов через запятую (пусто = только discovery)</label><input id="mcpAllowedTools" placeholder="example_tool"><p class="hint">Вызовы только при выключенном режиме чтения и отдельном подтверждении.</p>
 </section>
 <section id="panel-engines" role="tabpanel" aria-labelledby="tab-engines" hidden><h3>Внешние движки</h3>
-<p>Основной движок — <strong>DCH Native</strong>. Для работы с LM Studio и Family Tour Pro эти проверки не требуются.</p>
+<p>Движок чата выбирается под полем ввода. Центр заданий использует <strong>DCH Native</strong>. Для работы с LM Studio и Family Tour Pro эти проверки не требуются.</p>
 <div class="probe"><strong>Goose ACP</strong><p>Проверяет, отвечает ли установленный Goose на запрос инициализации по протоколу ACP.</p><button id="probeGoose">Проверить Goose</button></div>
 <div class="probe"><strong>Codex App Server</strong><p>Проверяет протокол локального сервера Codex. Профиль и модель чата не изменятся.</p><button id="probeCodex">Проверить Codex</button></div>
 <p class="hint">После выбора EXE и подтверждения запускается внешний процесс без песочницы. Выбирайте только доверенный файл. Задания не передаются.</p><p id="engineStatus" role="status"></p>

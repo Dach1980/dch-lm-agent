@@ -3,6 +3,7 @@ import type { Attachment, Chat, ChatMeta, Delta, Message, Settings, ShellInfo, S
 
 const inv = <T>(ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a) as Promise<T>
 const api = {
+  agentTurn:(id:string,profile:string,engine:string,text:string,review:boolean)=>inv<string>('engine:turn',id,profile,engine,text,review),
   queueSnapshot:(key:string,data?:string):string|null=>{
     const r=ipcRenderer.sendSync('queue:snapshot',key,data)
     if(r.error)throw Error(r.error)
