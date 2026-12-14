@@ -58,12 +58,19 @@ export function catalog(input:string,draft:string,spec:Spec){
    const fragments=body.split(/[,;]\s+|(?<=[.!?])\s+/u).map(x=>x.trim()).filter(Boolean)
    fragments.forEach((quote,i)=>refs.set(source+(i+1),{source,quote}))
  }
+ let serial=0
  const claims=new Map<string,{section:string,claim:string}>()
  for(const [section,blocks] of splitSections(draft,spec)){
-   for(const body of blocks)for(const line of body.split('\n')){
+
+   for(const body of blocks)for(const token of marked.lexer(body)){
+    const lines=token.raw.split('\n')
+    for(const [index,line] of lines.entries()){
      const claim=line.trim()
      if(!claim||claim==='Учебный пример'||/^[| :\-]+$/.test(claim))continue
-     claims.set('D'+(claims.size+1),{section,claim})
+     serial++
+     if(token.type==='table'&&index===0)continue
+     claims.set('D'+serial,{section,claim})
+    }
    }
  }
  return {refs,claims}

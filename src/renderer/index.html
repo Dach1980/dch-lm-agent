@@ -86,7 +86,9 @@
 <option value="codex">Codex · App Server</option>
 <option value="chatgpt">ChatGPT · браузер</option>
 </select>
-<label id="reviewChoice" style="display:none"><input type="checkbox" id="reviewBridge"> DCH MCP · 3786</label>
+<label id="reviewChoice" style="display:none"><input type="checkbox" id="reviewBridge"> MCP · независимая проверка</label>
+<input id="reviewTask" value="FTP-003" maxlength="7" aria-label="Номер задания MCP" style="width:95px;display:none">
+<button id="resetGoose" style="display:none" title="Завершить текущую сессию Goose">Сбросить контекст</button>
 <select id="model" title="Модель"></select>
 <button id="openTask" title="Прямое чтение задания GitHub">GitHub ТЗ</button>
 <button id="attachFile" title="Прикрепить файлы">＋ Файл</button>

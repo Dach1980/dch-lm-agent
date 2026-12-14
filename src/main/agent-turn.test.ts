@@ -45,3 +45,32 @@ test('abort pending call',async()=>{
 test('reject RPC failure',async()=>{
  await expect(run('goose',"send({id,error:{message:'unavailable'}})")).rejects.toThrow('unavailable')
 })
+
+import {endSession} from './agent-turn'
+test('keep the same ACP conversation, report tool calls and reset between chats',async()=>{
+ const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'dch39-'))
+ dirs.push(cwd)
+ const exe=path.join(cwd,'goose')
+ fs.writeFileSync(exe,'#!/usr/bin/env node\n'+`
+ let n=0
+ const send=m=>console.log(JSON.stringify(m))
+ require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const {id,method,params:p}=JSON.parse(line)
+ if(method==='initialize')send({id,result:{protocolVersion:1}})
+ if(method==='session/new')send({id,result:{sessionId:'a'}})
+ if(method==='session/prompt'&&p.sessionId==='a'){
+ send({method:'session/update',params:{sessionId:'a',update:{sessionUpdate:'tool_call',title:'dch_status',rawInput:'SECRET'}}})
+ send({method:'session/update',params:{sessionId:'a',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:p.prompt[0].text+(++n)}}}})
+ send({id,result:{stopReason:'end_turn'}})
+ }
+ })`,{mode:0o700})
+ const events:string[]=[]
+ const ask=(key:string)=>agentTurn('goose',exe,cwd,key,false,AbortSignal.timeout(4000),{key,notify:v=>events.push(v)})
+ try{
+   expect(await ask('chat1')).toBe('chat11')
+   expect(await ask('chat1')).toBe('chat12')
+   expect(await ask('chat2')).toBe('chat21')
+   expect(events.join()).toContain('dch_status')
+   expect(events.join()).not.toContain('SECRET')
+ }finally{endSession()}
+})

@@ -3,32 +3,64 @@ import {engineLaunch, initializeRequest, type Engine} from './agent-engine'
 
 export const reviewUrl='http://127.0.0.1:3786/mcp'
 
-// Each call owns its process. Never replay a different provider's history.
-export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review:boolean,signal:AbortSignal):Promise<string>{
+type Notify=(message:string)=>void
+type Options={key?:string, notify?:Notify, url?:string}
+type Live={key:string,close:()=>void,ask:(text:string,signal:AbortSignal,notify:Notify)=>Promise<string>}
+let live:Live|undefined
+export function endSession(){live?.close();live=undefined}
+
+export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review:boolean,signal:AbortSignal,options:Options={}):Promise<string>{
   const spec=engineLaunch(engine,exe)
   const goose=engine==='goose'
   if(review&&!goose)throw Error('DCH MCP доступен для Goose')
+  const key=goose&&!review?options.key:undefined
+  let notify=options.notify||(()=>{})
+  if(key&&live?.key===key)return live.ask(text,signal,notify)
+  endSession()
+  notify('Запуск · '+engine)
   return new Promise((resolve,reject)=>{
     if(signal.aborted)return reject(Error('Остановлено'))
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>
       ['PATH','SYSTEMROOT','WINDIR','TEMP','TMP','HOME','USERPROFILE','APPDATA','LOCALAPPDATA','LANG','COMSPEC','PATHEXT','PROGRAMDATA'].includes(k.toUpperCase())))
     const child=spawn(spec.executable,spec.args,{cwd,env,windowsHide:true,shell:false})
     let done=false, pending=1, session='', buffer='', answer='', delta='', total=0
-    const finish=(reason?:string)=>{
+    let waiting=true
+    let idle:ReturnType<typeof setTimeout>|undefined
+    const close=()=>{
       if(done)return
       done=true
+      if(live?.close===close)live=undefined
+      clearTimeout(idle)
       clearTimeout(timer)
       signal.removeEventListener('abort',cancel)
-      child.stdin.destroy()
-      child.stdout.destroy()
-      child.stderr.destroy()
-      child.kill()
+      child.stdin.destroy();child.stdout.destroy();child.stderr.destroy();child.kill()
+    }
+    const finish=(reason?:string)=>{
+      if(done)return
       const result=(answer||delta).trim()
-      if(reason||!result) reject(Error(reason||'Движок не вернул текст'))
-      else resolve(result)
+      clearTimeout(timer)
+      signal.removeEventListener('abort',cancel)
+      if(!waiting){close();return}
+      waiting=false
+      if(reason||!result){close();reject(Error(reason||'Движок не вернул текст'));return}
+      if(key){
+        idle=setTimeout(close,15*60*1000)
+        live={key,close,ask:(next,nextSignal,listener)=>new Promise<string>((ok,fail)=>{
+          if(done||waiting||nextSignal.aborted)return fail(Error('Сессия недоступна'))
+          clearTimeout(idle)
+          live=undefined;waiting=true;resolve=ok;reject=fail;signal=nextSignal;notify=listener
+          total=0;answer='';delta='';pending++
+          timer=deadline()
+          signal.addEventListener('abort',cancel,{once:true})
+          notify('Goose · продолжение сессии')
+          send({id:pending,method:'session/prompt',params:{sessionId:session,prompt:[{type:'text',text:next}]}})
+        })}
+      }else close()
+      resolve(result)
     }
     const cancel=()=>finish('Остановлено')
-    const timer=setTimeout(()=>finish('Превышено время ожидания движка (12 мин)'),720000)
+    const deadline=()=>setTimeout(()=>finish('Превышено время ожидания движка (12 мин)'),720000)
+    let timer=deadline()
     signal.addEventListener('abort',cancel,{once:true})
     child.once('error',()=>finish('Не удалось запустить '+engine))
     child.once('close',code=>finish('Движок закрыл канал, код '+code))
@@ -44,11 +76,19 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         return
       }
       if(method){
-        if(!session||pending<3)return
+        if(!waiting||!session||pending<3)return
         if(goose){
-          if(method==='session/update'&&p.sessionId===session&&p.update.sessionUpdate==='agent_message_chunk'&&p.update.content.type==='text')
-            answer+=p.update.content.text
+          if(method!=='session/update'||p.sessionId!==session)return
+          const u=p.update
+          if(u.sessionUpdate==='agent_message_chunk'&&u.content.type==='text'){
+            if(!answer)notify('Формирование ответа')
+            answer+=u.content.text
+          }
+          if(['tool_call','tool_call_update'].includes(u.sessionUpdate))
+            notify('Инструмент · '+String(u.title||u.kind||u.toolCallId).slice(0,100)+' · '+(u.status||'вызов'))
+          if(u.sessionUpdate==='plan')notify('План · этапов '+u.entries.length)
         }else if(p?.threadId===session){
+          if(method==='item/started'&&p.item.type!=='reasoning')notify('Codex · '+p.item.type)
           if(method==='item/agentMessage/delta')delta+=p.delta
           if(method==='item/completed'&&p.item.type==='agentMessage')answer+=p.item.text+'\n'
           if(method==='turn/completed')finish(p.turn.status==='completed'?undefined:'Codex: '+(p.turn.error?.message||p.turn.status))
@@ -60,17 +100,19 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       if(id===1){
         if(goose&&r.protocolVersion!==1)return finish('Нужен ACP 1')
         if(review&&!r.agentCapabilities?.mcpCapabilities?.http)return finish('Goose не объявил поддержку MCP HTTP. Отключите DCH MCP или обновите Goose.')
+        notify('Создание сессии')
         pending=2
         if(!goose)send({method:'initialized',params:{}})
-        send(goose?{id:2,method:'session/new',params:{cwd,mcpServers:review?[{type:'http',name:'dch',url:reviewUrl,headers:[]}]:[]}}:
+        send(goose?{id:2,method:'session/new',params:{cwd,mcpServers:review?[{type:'http',name:'dch',url:options.url||reviewUrl,headers:[]}]:[]}}:
           {id:2,method:'thread/start',params:{cwd,ephemeral:true,approvalPolicy:'never',sandbox:'read-only'}})
       }else if(id===2){
         session=goose?r.sessionId:r.thread.id
         if(!session||typeof session!=='string')return finish('Нет ID сессии')
+        notify('Отправка запроса')
         pending=3
         send(goose?{id:3,method:'session/prompt',params:{sessionId:session,prompt:[{type:'text',text}]}}:
           {id:3,method:'turn/start',params:{threadId:session,input:[{type:'text',text,text_elements:[]}]}})
-      }else if(id===3){
+      }else if(id>=3){
         if(goose)finish(r.stopReason==='end_turn'?undefined:'Goose: '+r.stopReason)
         else pending=4
       }

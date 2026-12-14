@@ -108,3 +108,10 @@ it.each(['004','005'])('indexes the new FTP-%s task including actual source C',n
  expect(refs.get('B1')?.quote).toContain(n==='004'?'90 см':'16:00')
  expect(refs.get(n==='004'?'C3':'C2')?.quote).toContain(n==='004'?'присмотре':'не подтверждено')
 })
+
+it('retains row IDs but removes structural headers from new evidence requests',()=>{
+ const {claims}=catalog(input,'## Таблица\n\n| Факт | Источник | Что известно |\n|---|---|---|\n| Питание | A | Завтрак включён в пакет. |',spec)
+ expect(claims.has('D1')).toBe(false)
+ expect(()=>parseReview(JSON.stringify({...pass,evidence:[{claim_id:'D1',evidence_ids:['A1'],support:'supported'}]}),input,draft,spec)).toThrow('Нет фрагмента черновика D1')
+ expect(claims.get('D2')?.claim).toContain('Питание')
+})
