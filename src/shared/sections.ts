@@ -1,3 +1,4 @@
+import {marked} from 'marked'
 import type {Spec} from './taskSpec'
 const aliases:Record<string,RegExp>={
  'Урок':/^урок /i,'Таблица':/^таблица фактов/i,'Запрос':/^(черновик )?запрос/i,
@@ -5,31 +6,24 @@ const aliases:Record<string,RegExp>={
 }
 export function splitSections(text:string,spec:Spec){
  const blocks=new Map<string,string[]>()
- const entries:{list:string[],lines:string[],index:number}[]=[]
- let fence='',active:string[]|undefined
- for(const line of text.replace(/\r\n?/g,'\n').split('\n')){
-  const mark=line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1]
-  if(fence){
-   if(mark?.startsWith(fence)&&line.trim()===mark)fence=''
-   active?.push(line)
+ let active:string[]|undefined
+ for(const token of marked.lexer(text.replace(/\r\n?/g,'\n'))){
+  if(token.type!=='heading'||!token.raw.trimStart().startsWith('#')){
+   if(active)active[active.length-1]+=token.raw
    continue
   }
-  if(mark)fence=mark
-  const heading=line.match(/^ {0,3}#{1,6}\s+(?:\d+[.)]\s*)?(.+?)\s*$/)?.[1]?.replaceAll('**','')
-  if(!heading){active?.push(line);continue}
+  const title=token.text.replaceAll('**','').replace(/^\d+[.)]\s*/,'').trim()
+  const heading=title.replace(/\s*[·—–:|-]\s*Учебный пример\.?$/iu,'').trim()
   const name=spec.sections.find(r=>r.name.toLowerCase()===heading.toLowerCase())?.name ??
     spec.sections.find(r=>Object.hasOwn(aliases,r.name)&&aliases[r.name].test(heading))?.name
   active=undefined
   if(!name)continue
-  const list=blocks.get(name)??[]
-  list.push('')
-  blocks.set(name,list)
-  active=[]
-  // Store lines for this occurrence by reference via a separate entry below.
-  entries.push({list,lines:active,index:list.length-1})
+  active=blocks.get(name)??[]
+  active.push(title!==heading?'Учебный пример\n\n':'')
+  blocks.set(name,active)
  }
- for(const {list,lines,index} of entries)
-   list[index]=lines.join('\n').replace(/\n---\s*$/,'').trim()
+ for(const list of blocks.values())for(let i=0;i<list.length;i++)
+   list[i]=list[i].replace(/\n---\s*$/,'').trim()
  return blocks
 }
 export function continuous(body:string,end:number,minutes:boolean){

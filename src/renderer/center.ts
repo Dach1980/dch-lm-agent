@@ -217,7 +217,7 @@ export function openCenter(
     return actual
   }
   void probe(s.model).catch(()=>{el('contextInfo').textContent='Используется ручное окно'})
-  async function generate(prompt:string,job:Job){
+  async function generate(prompt:string,job:Job,fields?:string[]){
     const stage=job.state.stage
     const model=automatic||stage==='Подготовка'?s.model:helper.value||s.model
     const windowSize=await probe(model)
@@ -225,6 +225,10 @@ export function openCenter(
       job.partial=part
       if(metric)job.state.metrics.push(stage+' · '+metric)
       save()
+    }
+    if(fields){
+      job.partial=undefined
+      return fragment(prompt,job,model,windowSize,()=>{},fields)
     }
     return recover(prompt,stage,job.partial,async(content,prefix)=>{
       let streamed='',lastSave=Date.now()
@@ -242,7 +246,7 @@ export function openCenter(
       }
     },checkpoint)
   }
-  async function fragment(content:string,job:Job,model:string,windowSize:number,record:(delta:string)=>void) {
+  async function fragment(content:string,job:Job,model:string,windowSize:number,record:(delta:string)=>void,fields?:string[]) {
     guard()
     const stage = job.state.stage
     const limit =
@@ -299,7 +303,7 @@ export function openCenter(
         id: requestId,
         withTools: false,
         stageModel: model,
-        stageLimit: limit,windowSize,autoFolder:automatic,
+        fields,stageLimit: limit,windowSize,autoFolder:automatic,
         messages: [{ role: 'user', content }],
       })
       guard()
@@ -546,7 +550,7 @@ export function openCenter(
           context,
           j.path.endsWith('/FTP-001.md') || taskSpec(j.path,source) || false,
           j.state,
-          (content) => generate(content, j),
+          (content,fields) => generate(content, j,fields),
           () => {
             save()
             draw()

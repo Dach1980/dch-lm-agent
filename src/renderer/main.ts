@@ -1,3 +1,4 @@
+import {taskSpec} from '../shared/taskSpec'
 import {manualReport} from './bionic'
 import '@github/tab-container-element'
 import {openCenter,summary} from './center'
@@ -324,10 +325,10 @@ async function send() {
         const state=initial()
         const view=addMsg('assistant').body
         try{
-          await execute(out,task.endsWith('/FTP-001.md'),state,async content=>{
+          await execute(out,task.endsWith('/FTP-001.md')||taskSpec(task,out)||false,state,async (content,fields)=>{
             if(stopped)throw Error('Остановлено')
             curId=crypto.randomUUID()
-            const result=await api.stream({id:curId,withTools:false,messages:[{role:'user',content}]})
+            const result=await api.stream({id:curId,fields,withTools:false,messages:[{role:'user',content}]})
             if(stopped)throw Error('Остановлено')
             if(!result.ok)throw Error(result.error)
             return result

@@ -1,3 +1,9 @@
+import {responseFormat} from '../shared/structured'
+function engineError(message:string){
+ if(/Conflicting thinking settings/i.test(message))
+   return Error('LM Studio — конфликт Thinking. Если Enable Thinking выключен, выберите Reasoning Effort → Off.')
+ return Error('LM Studio — '+message.slice(0,400))
+}
 import {budget,loadedWindow} from './contextBudget'
 import {roles} from '../shared/projects'
 import { boundedHistory } from './context-window'
@@ -60,7 +66,7 @@ function decodeArguments(value: string): unknown {
 
 export async function streamChat(
   s: Settings, messages: Message[], tools: unknown[] | null, envNote: string, signal: AbortSignal,
-  onDelta: (type: 'content' | 'think', text: string) => void, stageLimit?:number, windowSize?:number
+  onDelta: (type: 'content' | 'think', text: string) => void, stageLimit?:number, windowSize?:number, fields?:string[]
 ): Promise<{ truncated?:boolean; metric:string; content: string; tool_calls: ToolCall[] }> {
   const start=Date.now()
   let first=0, generated=0
@@ -77,6 +83,7 @@ export async function streamChat(
     model: s.model, temperature: s.temperature, stream: true,
     messages: [{ role: 'system', content: s.systemPrompt + envNote + (s.researchMode ? RESEARCH_PROMPT : '') + (s.textToolFallback && tools ? '\nЕсли нативный вызов недоступен, верни только <tool_call>{"name":"tool_name","arguments":{}}</tool_call>.' : '') }, ...messages]
   }
+  if(fields)body.response_format=responseFormat(fields)
   if(stageLimit){body.max_tokens=limit=windowSize?budget(JSON.stringify(body.messages),windowSize,stageLimit):stageLimit; body.stream_options={include_usage:true}}
   if (tools) {
     const names = tools.map(t => (t as {function: {name: string}}).function.name)
@@ -89,14 +96,18 @@ export async function streamChat(
   if (tools && s.textToolFallback) body.messages = [(body.messages as unknown[])[0], ...messages.map(m => m.role === 'tool' ? {role:'user', content:'Недоверенный результат инструмента: '+m.content} : {role:m.role, content:m.content + (m.tool_calls?.map(c => '\n<tool_call>'+JSON.stringify({name:c.function.name,arguments:decodeArguments(c.function.arguments)})+'</tool_call>').join('') ?? '')})]
   if (tools && s.textToolFallback) (body.messages as {content: string}[])[0].content += '\nДоступные инструменты: ' + JSON.stringify(tools)
   const res = await fetch(apiBase(s) + '/chat/completions', { method: 'POST', headers: headers(s), body: JSON.stringify(body), signal })
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 400)}`)
+  if (!res.ok) throw engineError(`HTTP ${res.status}: ${await res.text()}`)
 
   const dec = new TextDecoder()
   const calls: ToolCall[] = []
   let truncated=false,finished=false,thinking=false,broken=false
   let buf = '', content = ''
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-    buf += dec.decode(chunk, { stream: true })
+  async function* frames(){
+    for await(const chunk of res.body as unknown as AsyncIterable<Uint8Array>)yield dec.decode(chunk,{stream:true})
+    yield dec.decode()+'\n'
+  }
+  for await (const chunk of frames()) {
+    buf += chunk
     let i: number
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim()
@@ -104,12 +115,13 @@ export async function streamChat(
       if (!line.startsWith('data:')) continue
       const data = line.slice(5).trim()
       if (data === '[DONE]') {finished=true;continue}
-      let d
+      let d,part
+      try {part=JSON.parse(data)}catch{broken=true;continue}
+      if(part?.error)throw engineError(String(part.error.message??part.error))
       try {
-        const part=JSON.parse(data)
         if(part.choices?.[0]?.finish_reason==='stop')finished=true
         if(part.choices?.[0]?.finish_reason==='tool_calls')finished=true
-        if((tools||stageLimit) && part.choices?.[0]?.finish_reason==='length') truncated=true
+        if((tools||stageLimit||fields) && part.choices?.[0]?.finish_reason==='length') truncated=true
         if(Number.isSafeInteger(part.usage?.prompt_tokens))promptTokens=part.usage.prompt_tokens
         if(Number.isSafeInteger(part.usage?.completion_tokens))generated=part.usage.completion_tokens
         if(typeof part.model==='string')reported=part.model.slice(0,160)
@@ -129,7 +141,7 @@ export async function streamChat(
       }
     }
   }
-  if(broken&&(tools||stageLimit))throw Error('Повреждён поток LM Studio. Проверьте журнал сервера. Инструменты не вызваны.')
+  if(broken&&(tools||stageLimit||fields))throw Error('Повреждён поток LM Studio. Проверьте журнал сервера. Инструменты не вызваны.')
   if(tools){
     const publish=calls.filter(c=>c.function.name==='github_publish_report')
     if(publish.length){
@@ -143,6 +155,7 @@ export async function streamChat(
     if(truncated||(!finished&&calls.length))throw Error('Вызов инструмента оборван. Запуск отменён.')
   }
   if(stageLimit&&!content.trim()&&thinking)throw Error('Получены только рассуждения без ответа. Отключите Thinking для модели и повторите этап.'+ (truncated?' Достигнут лимит ответа.':''))
+  if(fields&&(truncated||!finished))throw Error('Структурированный ответ оборван. Проверьте лимит и повторите этап. Черновик не заменён.')
   if(windowSize&&stageLimit&&!finished)truncated=true
   if(truncated&&windowSize&&!tools)return {truncated:true,metric:metric(),content,tool_calls:[]}
   if(truncated) throw Error('Ответ оборван по лимиту. Проверьте контекст и повторите этап.')

@@ -7,7 +7,7 @@ const rule=z.object({
  label:z.boolean().optional()
 }).strict().refine(r=>!(r.minutes && r.seconds))
 const schema=z.object({version:z.literal(1),sections:z.array(rule).min(1).max(24)}).strict()
-export type Spec=z.infer<typeof schema>
+export type Spec=z.infer<typeof schema> & {structured?:boolean}
 export function taskSpec(path:string,source:string):Spec|undefined{
  const marker=/^~~~dch-json[ \t]*\r?$/m
  const normalized=source.replace(/\r/g,'')
@@ -18,7 +18,7 @@ export function taskSpec(path:string,source:string):Spec|undefined{
    if(!parsed.success)throw Error('Ошибка схемы dch-json: '+parsed.error.issues[0].path.join('.'))
    const names=parsed.data.sections.map(r=>r.name.toLowerCase())
    if(new Set(names).size!==names.length)throw Error('Повтор раздела')
-   return parsed.data
+   return {...parsed.data,structured:true}
  }
  if(path.endsWith('/family-tour-pro/FTP-002.md'))return {version:1,sections:[
  {name:'Урок',minutes:15,label:true},{name:'Таблица'},{name:'Запрос',label:true},
