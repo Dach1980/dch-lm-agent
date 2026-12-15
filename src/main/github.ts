@@ -18,7 +18,7 @@ export function reportText(v: unknown, token: string,limit=48000): string {
   if ((token && v.includes(token)) || /github_pat_|gh[pousr]_[A-Za-z0-9]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|password|token)\s*[:=]\s*\S{8,}/i.test(v)) throw new Error('В отчёте обнаружены возможные секреты')
   return v
 }
-async function request(url: string, token: string, signal: AbortSignal, body?: object, fetcher = fetch) {
+export async function request(url: string, token: string, signal: AbortSignal, body?: object, fetcher = fetch) {
   const r = await fetcher(url,{method:body?'PUT':'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json','User-Agent':'DCH-LM-Agent'},...(body?{body:JSON.stringify(body)}:{})})
   if (r.status !== (body?201:200)) throw new Error('GitHub HTTP '+r.status)
   return await r.json()

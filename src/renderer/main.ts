@@ -654,3 +654,6 @@ for(const [id,engine] of [['probeGoose','goose'],['probeCodex','codex']] as cons
     catch {status.textContent='Не удалось проверить движок'}
   })
 }
+
+import {installSwitch} from './switch'
+installSwitch()

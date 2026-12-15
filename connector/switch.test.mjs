@@ -4,7 +4,8 @@ import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
-const body=process.argv[2]?readFileSync(process.argv[2]):Buffer.from('Пример🌍'.repeat(500))
+async function smoke(){
+const body=!process.env.VITEST&&process.argv[2]?readFileSync(process.argv[2]):Buffer.from('Пример🌍'.repeat(500))
 const id=createHash('sha256').update(body).digest('hex')
 const [a,b]=InMemoryTransport.createLinkedPair()
 const s=router('test/example','main',async url=>{
@@ -30,3 +31,8 @@ for(const kind of ['dot','chatgpt'])assert.equal(data(await call({id,kind})).fra
 for(const bad of ['../foo','0'.repeat(64)])assert.ok((await call({id:bad,kind:'report'})).isError)
 await c.close()
 console.log('PASS',body.length)
+}
+if(process.env.VITEST){
+ const {it}=await import('vitest')
+ it('Switch 0.1 stdio contract',smoke)
+}else await smoke()

@@ -77,6 +77,22 @@ if (smokeDir) {
             el('target').textContent.includes('Dach1980/FamilyTour-Creative-Library / main')
         })()`)
         if (!switched) throw Error('Family Tour Pro profile switch failed')
+        ipcMain.removeHandler('switch:queue')
+        let attempts=0
+        ipcMain.handle('switch:queue',async(_,p,action)=>{
+          if(action==='list')return {scope:'fixture',usage:{count:attempts,chars:15},rows:[{id:'one',path:'docs/tasks/demo.md',state:'Новое',local:attempts?'Готово локально':''}]}
+          if(action==='run')attempts++
+          return action==='view'?'review':'answer'
+        })
+        const checked=await contents.executeJavaScript(`(async()=>{
+          const el=id=>document.getElementById(id)
+          for(const id of ['switchOpen','sw-view','sw-run','sw-close']){
+            for(let i=0;i<80&&el(id).disabled;i++)await new Promise(r=>setTimeout(r,50))
+            el(id).click()
+          }
+          return !el('switchPanel').open&&el('sw-body').textContent==='answer'&&el('sw-run').disabled&&!el('sw-publish').disabled
+        })()`)
+        if(!checked||attempts!==1)throw Error('Switch UI smoke failed')
         const sandbox=missionStore(profile,'smoke')
         const scripted=['1. Check','evidence','summary']
         const report=await executeMission(sandbox,'test','',[],async()=>({text:scripted.shift()||'',limited:false}),new AbortController().signal,()=>{})
@@ -444,4 +460,70 @@ ipcMain.handle('queue:grant',async(_,folder:string)=>{
  if(r.response!==0||scope(folder)!==binding)return false
  grant=binding
  return true
+})
+
+import {ledger,prepare,reserve,scan,switchRead} from './switch'
+import {publishReport} from './github'
+ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string)=>{
+ const s=loadSettings()
+ if(event.sender!==win?.webContents||active()!==profile||!s.toolsEnabled||!s.githubEnabled)throw Error('Проверьте профиль, инструменты и GitHub')
+ const token=githubToken()
+ const store=ledger(profileDir(),s)
+ const guard=()=>{
+  const now=loadSettings()
+  if(profile!==active()||!now.githubEnabled||!now.toolsEnabled||now.githubRepo!==s.githubRepo||now.githubBranch!==s.githubBranch||now.workDir!==s.workDir||token!==githubToken())throw Error('Изменились настройки')
+  if(['run','publish'].includes(action)&&(now.readOnly||!now.githubPublish))throw Error('Нужно разрешить публикацию GitHub и отключить режим только чтения')
+ }
+ const scope=s.githubRepo+' @ '+s.githubBranch
+ const rows=await switchRead('dch_queue',()=>scan(s,token,AbortSignal.timeout(20000)))
+ guard()
+ if(action==='list')return {scope,usage:store.usage(),rows:rows.map(r=>({...r,local:store.state(r.id)}))}
+ const row=rows.find(x=>x.id===id)
+ if(!row)throw Error('Обновите список. Версия изменилась.')
+ if(action==='answer')return store.read(id)
+ if(action==='view')return (await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.timeout(20000)))).body
+ if(externalBusy||aborts.size||!['run','publish'].includes(action))throw Error('Дождитесь завершения активного запроса')
+ const ctrl=new AbortController(),rid='switch-'+id
+ externalBusy=true
+ aborts.set(rid,ctrl)
+ const notify=(label:string)=>{if(!event.sender.isDestroyed())event.sender.send('engine:step',rid,label)}
+ try{
+  const confirm=async(message:string,detail:string)=>{
+   const choice=await dialog.showMessageBox({type:'warning',message,detail:scope+'\n'+detail,buttons:['Подтвердить','Отмена'],defaultId:1,cancelId:1})
+   if(choice.response)throw Error('Отменено')
+   guard()
+   ctrl.signal.throwIfAborted()
+  }
+  if(action==='publish'){
+   const body=reportText(store.read(id),token)
+   await confirm('Опубликовать ответ Goose?',row.result+'\n'+body.slice(0,600))
+   return await publishReport(s,token,row.result,body,ctrl.signal)
+  }
+  if(row.state!=='Новое'||store.state(id))throw Error('Повторный запуск заблокирован')
+  if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir).isDirectory())throw Error('Проверьте рабочую папку')
+  const {prompt}=await switchRead('dch_source',()=>prepare(s,token,row,ctrl.signal))
+  reportText(prompt,token)
+  const key=profile+'/goose'
+  let exe=trustedExe.get(key)||path.join(app.getPath('home'),'.local','bin','goose.exe')
+  if(!fs.existsSync(exe)){
+   const pick=await dialog.showOpenDialog({title:'Выберите goose.exe',properties:['openFile'],filters:[{name:'Goose',extensions:['exe']}]})
+   if(pick.canceled||!pick.filePaths.length)throw Error('Отменено')
+   exe=pick.filePaths[0]
+  }
+  await confirm('Зарезервировать в GitHub и отправить в Goose?',[
+   row.path,row.sha,'Новый файл с путём и SHA задания',row.claim,
+   'Одна попытка. После остановки резерв останется. Предыдущая активная ACP-сессия завершится.',
+   exe,s.workDir,'Goose использует свои настройки. Возможны облачная передача и расходы. Используйте Approve Mode. Процесс не изолирован.',
+   prompt.length+' знаков',prompt.slice(0,600)].join('\n'))
+  trustedExe.set(key,exe)
+  store.check(prompt.length)
+  notify('Резервирование в GitHub')
+  await reserve(s,token,row,ctrl.signal)
+  store.start(id,prompt.length)
+  guard()
+  ctrl.signal.throwIfAborted()
+  const answer=await agentTurn('goose',exe,s.workDir,prompt,false,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),{notify})
+  store.save(id,answer)
+  return answer
+ }finally{externalBusy=false;aborts.delete(rid)}
 })
