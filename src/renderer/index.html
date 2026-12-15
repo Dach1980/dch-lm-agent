@@ -78,11 +78,16 @@
 <div id="composerWrap">
 <div id="composer">
 <div id="chips"></div>
+<section id="missionBox" hidden>
+<div class="missionTop"><strong>План работы</strong><select id="missionPick" aria-label="Сохранённые планы"><option value="">Новый план</option></select>
+<label><input type="checkbox" id="missionFiles"> Выбрать материалы</label></div>
+<div id="missionState" aria-live="polite"></div>
+</section>
 <textarea id="input" rows="1" placeholder="Чем могу помочь?"></textarea>
 <div class="bar" style="flex-wrap:wrap">
 <select id="engine" aria-label="Движок чата" style="color:var(--accent);font-weight:600;max-width:48%">
 <option value="native">DCH Native</option>
-<option value="goose">Goose · ACP</option>
+<option value="goose">Goose · ACP</option> <option value="plan">План · Goose</option>
 <option value="codex">Codex · App Server</option>
 <option value="chatgpt">ChatGPT · браузер</option>
 </select>

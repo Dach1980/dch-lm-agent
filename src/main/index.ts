@@ -60,9 +60,10 @@ if (smokeDir) {
           el('openCenter').click()
           const engine=el('engine')
           if(engine.value!=='native'||!window.api.agentTurn)return false
-          for(const name of ['goose','codex','chatgpt','native']){
+          for(const name of ['goose','plan','codex','chatgpt','native']){
             engine.value=name
             engine.dispatchEvent(new Event('change'))
+            if(name==='plan'&&el('missionBox').hidden)return false
             if(name==='goose'){
               if(el('resetGoose').style.display==='none')return false
               el('reviewBridge').checked=true
@@ -76,6 +77,10 @@ if (smokeDir) {
             el('target').textContent.includes('Dach1980/FamilyTour-Creative-Library / main')
         })()`)
         if (!switched) throw Error('Family Tour Pro profile switch failed')
+        const sandbox=missionStore(profile,'smoke')
+        const scripted=['1. Check','evidence','summary']
+        const report=await executeMission(sandbox,'test','',[],async()=>({text:scripted.shift()||'',limited:false}),new AbortController().signal,()=>{})
+        if(!report.includes('evidence')||!sandbox.list()[0]?.finished)throw Error('LangGraph smoke failed')
         const ExcelJS = await workbookEngine()
         const book = new ExcelJS.Workbook()
         book.addWorksheet('Smoke').addRow(['DCH',42])
@@ -161,6 +166,15 @@ else {
 }
 
 let engineProbeBusy=false
+import {missionStore,executeMission,readMaterials} from './mission'
+function currentMissions(){
+ const s=loadSettings()
+ return missionStore(profileDir(),JSON.stringify([active(),s.githubRepo,s.githubBranch,s.workDir]))
+}
+ipcMain.handle('mission:list',(event,profile:string)=>{
+ if(event.sender!==win?.webContents||profile!==active())throw Error('Профиль изменился')
+ return currentMissions().list()
+})
 import {agentTurn,endSession} from './agent-turn'
 import {openReview,reviewData} from './review-bridge'
 let externalBusy=false
@@ -169,7 +183,13 @@ ipcMain.on('engine:reset',()=>{if(!externalBusy)endSession()})
 import {clipboard} from 'electron'
 const trustedExe=new Map<string,string>()
 app.on('before-quit',()=>{endSession();for(const controller of aborts.values())controller.abort()})
-ipcMain.handle('engine:turn',async (event,id:string,profile:string,engine:string,text:string,review:boolean,chat:string,task:string)=>{
+ipcMain.handle('engine:turn',async (event,id:string,profile:string,engine:string,text:string,review:boolean,chat:string,task:string,resume='',withFiles=false)=>{
+  const planning=engine==='plan'
+  if(planning){
+    if(review||typeof resume!=='string'||typeof withFiles!=='boolean'||typeof text!=='string'||text.length>2400)
+      throw Error('Для плана укажите цель до 2400 знаков без режима MCP.')
+    engine='goose'
+  }
   if(externalBusy||typeof chat!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(chat)||typeof review!=='boolean')throw Error('Проверьте активный чат')
   if(event.sender!==win?.webContents||profile!==active()||!['goose','codex','chatgpt'].includes(engine)
      ||typeof text!=='string'||!text.trim()||text.length>32000||typeof id!=='string'||aborts.has(id))
@@ -208,12 +228,39 @@ ipcMain.handle('engine:turn',async (event,id:string,profile:string,engine:string
       exe=picked.filePaths[0]
     }
     if(!fs.existsSync(exe)){trustedExe.delete(key);throw Error('EXE отсутствует. Выберите его повторно.')}
-    const result=await dialog.showMessageBox({type:'warning',message:'Отправить текущее сообщение в '+engine+'?',detail:[
+    const store=planning?currentMissions():null
+    const saved=resume&&store?store.read(resume):null
+    if(saved&&saved.goal!==text)throw Error('Цель изменилась. Выберите новый план.')
+    if(saved?.report)return saved.report
+    let paths:string[]=[]
+    if(store&&(saved?saved.files.length>0:withFiles)){
+      const picked=await dialog.showOpenDialog({title:'Материалы для Goose · до 8 файлов UTF-8 по 1 МиБ',properties:['openFile','multiSelections'],filters:[{name:'Текст',extensions:['md','txt','json','csv']}]})
+      if(picked.canceled||!picked.filePaths.length)throw Error('Выбор материалов отменён')
+      paths=picked.filePaths
+    }
+    const result=await dialog.showMessageBox({type:'warning',message:planning?'Запустить план анализа через Goose?':'Отправить текущее сообщение в '+engine+'?',detail:[
+      ...(planning?['Отдельная сессия на этап. До 5 шагов и 2 продолжений на этап. Цель, промежуточные ответы и отчёт сохраняются локально. Фрагменты выбранных файлов передаются провайдеру. Не выбирайте секреты.',...paths]:[]),
       exe,s.workDir,'Внешний процесс использует свой провайдер и расширения. Возможны облачная передача данных и расход средств. DCH не изолирует процесс.',
       data?'Отдельная сессия · встроенный MCP · '+data.id+' · черновик и цитаты без оценок':'',
       text.slice(0,300)].filter(Boolean).join('\n'),buttons:['Отправить','Отмена'],defaultId:1,cancelId:1})
     if(result.response||ctrl.signal.aborted||active()!==profile)throw Error('Отменено')
     trustedExe.set(key,exe)
+    if(store){
+      const program=exe
+      const guard=()=>{
+        ctrl.signal.throwIfAborted()
+        if(profile!==active()||store.scope!==currentMissions().scope||loadSettings().readOnly||!loadSettings().toolsEnabled)
+          throw Error('Настройки изменились. Работа приостановлена.')
+      }
+      guard()
+      return await executeMission(store,text,resume,readMaterials(paths),async prompt=>{
+        guard()
+        let limited=false
+        const part=await agentTurn('goose',program,s.workDir,prompt,false,ctrl.signal,{notify,onLimit:()=>{limited=true}})
+        guard()
+        return {text:part,limited}
+      },ctrl.signal,notify)
+    }
     if(data){
       notify('Подключение MCP · '+data.id)
       notify('Связей по фактам · '+data.links.length+' · исключено связей заголовков · '+Object.values(data.structural).reduce((a,b)=>a+b,0))

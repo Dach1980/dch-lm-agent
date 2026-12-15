@@ -1,6 +1,6 @@
 {
   "name": "lm-agent",
-  "version": "4.0.0-alpha.1",
+  "version": "4.0.0-alpha.2",
   "description": "Десктопный ИИ-агент для LM Studio",
   "main": "./out/main/index.js",
   "scripts": {
@@ -14,6 +14,8 @@
   },
   "dependencies": {
     "@duckdb/node-api": "^1.4.4-r.1",
+    "@langchain/core": "1.5.5",
+    "@langchain/langgraph": "1.8.1",
     "@modelcontextprotocol/sdk": "1.25.3",
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/rus": "^1.0.0",

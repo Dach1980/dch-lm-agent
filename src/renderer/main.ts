@@ -287,13 +287,43 @@ let steps:string[]=[]
 api.onAgentStep?.((id,label)=>{
   if(id!==curId||!progress||stopped)return
   $('engineHint').textContent=label
+  if(label.startsWith('План · '))$('missionState').textContent=label
   if(steps.at(-1)===label)return
   steps=[...steps.slice(-39),label]
   progress.textContent=steps.join('\n')
   scroll()
 })
+const pick=$('missionPick') as HTMLSelectElement
+let missions:Awaited<ReturnType<typeof api.missions>>=[]
+function missionView(){
+ const r=missions.find(x=>x.id===pick.value)
+ inp('missionFiles').disabled=busy||!!r
+ if(r)inp('missionFiles').checked=!!r.files.length
+ $('missionState').textContent=r?[r.finished?'Отчёт готов · отправьте, чтобы открыть':('Продолжить · '+r.done+'/'+r.plan.length),
+  r.files.length?'Материалы · '+r.files.join(', '):'',...r.plan.map((x,i)=>(i<r.done?'✓ ':'○ ')+x)].filter(Boolean).join('\n'):'Опишите цель. Можно выбрать до 8 файлов MD, TXT, JSON или CSV.'
+}
+async function refreshMissions(){
+ const profile=inp('profile').value
+ try{
+  const rows=await api.missions(profile)
+  if(profile!==inp('profile').value||busy)return
+  missions=rows
+  pick.replaceChildren(new Option('Новый план',''))
+  for(const r of rows)pick.add(new Option((r.finished?'✓ ':r.done+'/'+r.plan.length+' · ')+r.goal.slice(0,65),r.id))
+  missionView()
+ }catch(e){$('missionState').textContent=String(e)}
+}
+pick.onchange=()=>{
+ const r=missions.find(x=>x.id===pick.value)
+ inp('input').value=r?.goal||''
+ inp('input').dispatchEvent(new Event('input'))
+ missionView()
+}
 function engineView(){
   const engine=inp('engine').value
+  $('missionBox').hidden=engine!=='plan'
+  pick.disabled=busy
+  inp('missionFiles').disabled=busy||!!pick.value
   const native=engine==='native'
   const review=engine==='goose'&&inp('profile').value==='pro'
   for(const id of ['model','openTask','attachFile'])$(id).style.display=native?'':'none'
@@ -305,7 +335,7 @@ function engineView(){
   inp('resetGoose').disabled=busy
   inp('reviewTask').disabled=busy
   $('engineHint').textContent=native?'Центр заданий и чат используют DCH Native · LM Studio':
-    engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
+    engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
     blind?'Встроенный MCP · отдельная сессия без прежнего вердикта':
     engine==='goose'?'Goose помнит текущую сессию до 15 минут бездействия':'Codex · отдельный запрос · чтение'
   inp('engine').disabled=busy
@@ -328,15 +358,15 @@ async function sendExternal(engine:string,text:string){
       progress.style.whiteSpace='pre-wrap'
       progress.textContent='Ожидаем подтверждения…'
     }
-    const reply=await api.agentTurn(curId,inp('profile').value,engine,text,inp('reviewBridge').checked,chat.id,inp('reviewTask').value.trim().toUpperCase())
+    const reply=await api.agentTurn(curId,inp('profile').value,engine,text,inp('reviewBridge').checked,chat.id,inp('reviewTask').value.trim().toUpperCase(),engine==='plan'?pick.value:'',engine==='plan'&&inp('missionFiles').checked)
     if(engine==='chatgpt'){alert('Текст скопирован. Вставьте его в ChatGPT.');return}
     if(stopped)return
-    chat.messages.push({role:'user',content:text},{role:'assistant',content:reply,metric:[engine==='goose'?'Goose · ACP':'Codex · App Server',...steps].join('\n')})
+    chat.messages.push({role:'user',content:text},{role:'assistant',content:reply,metric:[engine==='plan'?'LangGraph · Goose':engine==='goose'?'Goose · ACP':'Codex · App Server',...steps].join('\n')})
     renderChat()
     await persist()
     if(input.value===original){input.value='';input.style.height='auto'}
   }catch(e){if(!stopped)alert(String(e))}
-  finally{progress=undefined;renderChat();setBusy(false)}
+  finally{progress=undefined;renderChat();setBusy(false);if(engine==='plan')void refreshMissions()}
 }
 
 async function send() {
@@ -471,7 +501,7 @@ async function init() {
   role.value=S.role||'Универсальный'
   role.onchange=saveSettings
   project.value=await api.profile()
-  inp('engine').onchange=()=>{api.resetEngine?.();engineView()}
+  inp('engine').onchange=()=>{api.resetEngine?.();engineView();if(inp('engine').value==='plan')void refreshMissions()}
   inp('reviewBridge').onchange=()=>{api.resetEngine?.();engineView()}
   $('resetGoose').onclick=()=>{api.resetEngine();$('engineHint').textContent='Контекст сброшен. История чата сохранена.'}
   engineView()

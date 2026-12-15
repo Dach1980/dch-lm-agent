@@ -5,7 +5,8 @@ const inv = <T>(ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a) as 
 const api = {
   onAgentStep:(cb:(id:string,label:string)=>void)=>{ipcRenderer.on('engine:step',(_e,id,label)=>cb(id,label))},
   resetEngine:()=>ipcRenderer.send('engine:reset'),
-  agentTurn:(id:string,profile:string,engine:string,text:string,review:boolean,chat:string,task:string)=>inv<string>('engine:turn',id,profile,engine,text,review,chat,task),
+  missions:(profile:string)=>inv<Array<{id:string,goal:string,plan:string[],done:number,finished:boolean,files:string[]}>>('mission:list',profile),
+  agentTurn:(id:string,profile:string,engine:string,text:string,review:boolean,chat:string,task:string,resume='',withFiles=false)=>inv<string>('engine:turn',id,profile,engine,text,review,chat,task,resume,withFiles),
   queueSnapshot:(key:string,data?:string):string|null=>{
     const r=ipcRenderer.sendSync('queue:snapshot',key,data)
     if(r.error)throw Error(r.error)

@@ -5,7 +5,7 @@ import {engineLaunch, initializeRequest, type Engine} from './agent-engine'
 export const reviewUrl='http://127.0.0.1:3786/mcp'
 
 type Notify=(message:string)=>void
-type Options={approve?:Approve, key?:string, notify?:Notify, url?:string}
+type Options={onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string}
 type Live={key:string,close:()=>void,ask:(text:string,signal:AbortSignal,notify:Notify)=>Promise<string>}
 let live:Live|undefined
 export function endSession(){live?.close();live=undefined}
@@ -47,6 +47,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       if(goose&&reason==='Goose: max_tokens'){
         close()
         notify('Достигнут лимит токенов · ответ не завершён')
+        if(options.onLimit){options.onLimit(result);return resolve(result)}
         if(!result)return reject(Error('Goose исчерпал лимит токенов до получения текста. Сократите объём проверки.'))
         return resolve('**НЕ ЗАВЕРШЕНО · max_tokens. Частичный текст, итоговый вердикт недействителен.**\n\n'+result+'\n\n**Конец фрагмента · проверка не завершена.**')
       }

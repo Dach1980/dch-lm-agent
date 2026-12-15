@@ -119,3 +119,14 @@ test('no text on exhaustion cannot count as success',async()=>{
  if(method==='session/prompt')send({id,result:{stopReason:'max_tokens'}})
  `,true)).rejects.toThrow('до получения текста')
 })
+
+test('planner receives the raw fragment and max_tokens signal',async()=>{
+ let saved=''
+ const text=await run('goose',`
+ if(method==='session/new')send({id,result:{sessionId:'s'}})
+ if(method==='session/prompt'){
+   send({method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'часть'}}}})
+   send({id,result:{stopReason:'max_tokens'}})
+ }`,false,undefined,{onLimit:(s:string)=>{saved=s}})
+ expect([saved,text]).toEqual(['часть','часть'])
+})
