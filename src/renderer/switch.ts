@@ -11,7 +11,7 @@ export function installSwitch(){
  <p id="sw-info" style="overflow-wrap:anywhere"></p>
  <div class="taskbar"><button id="sw-view">Прочитать</button><button id="sw-run" class="primary">Передать Goose</button>
  <button id="sw-stop">Стоп</button><button id="sw-answer">Ответ</button><button id="sw-publish">Опубликовать ответ…</button></div>
- <p id="sw-status" role="status"></p><pre id="sw-body" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto"></pre>`
+ <p id="sw-hint"></p><p id="sw-status" role="status"></p><pre id="sw-body" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto"></pre>`
  document.body.append(modal)
  const el=(id:string)=>modal.querySelector<HTMLElement>('#sw-'+id)!
  const items=el('items') as HTMLSelectElement
@@ -26,6 +26,7 @@ export function installSwitch(){
     (['answer','publish'].includes(key)&&r.local!=='Готово локально')||
     (key==='publish'&&(r.state==='Опубликовано'||viewed!=='answer'+r.id))))
   }
+  el('hint').textContent=r&&r.state==='Новое'&&!r.local&&viewed!==r.id&&!busy?'Сначала нажмите «Прочитать», затем «Передать Goose».':''
   items.disabled=busy
  }
  function clear(){viewed='';el('body').textContent='';paint()}
@@ -48,7 +49,7 @@ export function installSwitch(){
   paint()
   try{
    if(action==='list'){await refresh();return}
-   el('status').textContent='Запрос…'
+   el('status').textContent=action==='run'?'Проверяю выбранную рецензию и настройки Goose…':'Запрос…'
    const result=await api.switchQueue(profile,action,id) as string
    el('body').textContent=result
    viewed=action==='view'?id:'answer'+id

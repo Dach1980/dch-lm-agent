@@ -86,7 +86,10 @@ if (smokeDir) {
         })
         const checked=await contents.executeJavaScript(`(async()=>{
           const el=id=>document.getElementById(id)
-          for(const id of ['switchOpen','sw-view','sw-run','sw-close']){
+          el('switchOpen').click()
+          for(let i=0;i<80&&!el('sw-hint').textContent;i++)await new Promise(r=>setTimeout(r,50))
+          if(!el('sw-run').disabled||!el('sw-hint').textContent.includes('Прочитать'))return false
+          for(const id of ['sw-view','sw-run','sw-close']){
             for(let i=0;i<80&&el(id).disabled;i++)await new Promise(r=>setTimeout(r,50))
             el(id).click()
           }
@@ -489,7 +492,7 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
  const notify=(label:string)=>{if(!event.sender.isDestroyed())event.sender.send('engine:step',rid,label)}
  try{
   const confirm=async(message:string,detail:string)=>{
-   const choice=await dialog.showMessageBox({type:'warning',message,detail:scope+'\n'+detail,buttons:['Подтвердить','Отмена'],defaultId:1,cancelId:1})
+   const choice=await dialog.showMessageBox(win!,{type:'warning',message,detail:scope+'\n'+detail,buttons:['Подтвердить','Отмена'],defaultId:1,cancelId:1})
    if(choice.response)throw Error('Отменено')
    guard()
    ctrl.signal.throwIfAborted()
@@ -501,15 +504,17 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
   }
   if(row.state!=='Новое'||store.state(id))throw Error('Повторный запуск заблокирован')
   if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir).isDirectory())throw Error('Проверьте рабочую папку')
-  const {prompt}=await switchRead('dch_source',()=>prepare(s,token,row,ctrl.signal))
+  const {prompt}=await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.any([ctrl.signal,AbortSignal.timeout(20000)])))
   reportText(prompt,token)
   const key=profile+'/goose'
   let exe=trustedExe.get(key)||path.join(app.getPath('home'),'.local','bin','goose.exe')
   if(!fs.existsSync(exe)){
-   const pick=await dialog.showOpenDialog({title:'Выберите goose.exe',properties:['openFile'],filters:[{name:'Goose',extensions:['exe']}]})
+   notify('Выберите goose.exe в открывшемся окне')
+   const pick=await dialog.showOpenDialog(win!,{title:'Выберите goose.exe',properties:['openFile'],filters:[{name:'Goose',extensions:['exe']}]})
    if(pick.canceled||!pick.filePaths.length)throw Error('Отменено')
    exe=pick.filePaths[0]
   }
+  notify('Ожидаю подтверждения передачи Goose')
   await confirm('Зарезервировать в GitHub и отправить в Goose?',[
    row.path,row.sha,'Новый файл с путём и SHA задания',row.claim,
    'Одна попытка. После остановки резерв останется. Предыдущая активная ACP-сессия завершится.',
