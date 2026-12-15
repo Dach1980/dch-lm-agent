@@ -36,6 +36,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       signal.removeEventListener('abort',cancel)
       child.stdin.destroy();child.stdout.destroy();child.stderr.destroy();child.kill()
     }
+    const titles=new Map<string,string>()
     const finish=(reason?:string)=>{
       if(done)return
       const result=(answer||delta).trim()
@@ -43,6 +44,12 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       signal.removeEventListener('abort',cancel)
       if(!waiting){close();return}
       waiting=false
+      if(goose&&reason==='Goose: max_tokens'){
+        close()
+        notify('Достигнут лимит токенов · ответ не завершён')
+        if(!result)return reject(Error('Goose исчерпал лимит токенов до получения текста. Сократите объём проверки.'))
+        return resolve('**НЕ ЗАВЕРШЕНО · max_tokens. Частичный текст, итоговый вердикт недействителен.**\n\n'+result+'\n\n**Конец фрагмента · проверка не завершена.**')
+      }
       if(reason||!result){close();reject(Error(reason||'Движок не вернул текст'));return}
       if(key){
         idle=setTimeout(close,15*60*1000)
@@ -89,8 +96,9 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
             if(!answer)notify('Формирование ответа')
             answer+=u.content.text
           }
+          if(u.sessionUpdate==='tool_call'&&u.title&&titles.size<500)titles.set(u.toolCallId,String(u.title).slice(0,100))
           if(['tool_call','tool_call_update'].includes(u.sessionUpdate))
-            notify('Инструмент · '+String(u.title||u.kind||u.toolCallId).slice(0,100)+' · '+(u.status||'вызов'))
+            notify('Инструмент · '+String(u.title||titles.get(u.toolCallId)||u.kind||u.toolCallId).slice(0,100)+' · '+(u.status||'вызов'))
           if(u.sessionUpdate==='plan')notify('План · этапов '+u.entries.length)
         }else if(p?.threadId===session){
           if(method==='item/started'&&p.item.type!=='reasoning')notify('Codex · '+p.item.type)

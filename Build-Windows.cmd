@@ -9,7 +9,7 @@ call npm.cmd run typecheck || goto failed
 call npm.cmd test || goto failed
 call npm.cmd run dist:win || goto failed
 echo Portable smoke check passed.
-explorer.exe /select,"%CD%\dist\DCH-LM-Agent-Portable-3.9.1-x64.exe"
+explorer.exe /select,"%CD%\dist\DCH-LM-Agent-Portable-4.0.0-alpha.1-x64.exe"
 pause
 exit /b 0
 :failed

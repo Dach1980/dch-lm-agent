@@ -100,3 +100,22 @@ test('Goose review queues three permissions with different option IDs',async()=>
  expect(result).toBe('404142')
  expect(names).toEqual(['dch_status','dch_draft','dch_evidence'])
 })
+
+test('partial Goose answer is marked incomplete and thought chunks stay private',async()=>{
+ const answer=await run('goose',`
+ if(method==='session/new')send({id,result:{sessionId:'s'}})
+ if(method==='session/prompt'){
+   for(const [sessionUpdate,text] of [['agent_thought_chunk','SECRET'],['agent_message_chunk','Текст']])
+    send({method:'session/update',params:{sessionId:'s',update:{sessionUpdate,content:{type:'text',text}}}})
+   send({id,result:{stopReason:'max_tokens'}})
+ }`,true)
+ expect(answer).toContain('НЕ ЗАВЕРШЕНО')
+ expect(answer).toContain('Текст')
+ expect(answer).not.toContain('SECRET')
+})
+test('no text on exhaustion cannot count as success',async()=>{
+ await expect(run('goose',`
+ if(method==='session/new')send({id,result:{sessionId:'s'}})
+ if(method==='session/prompt')send({id,result:{stopReason:'max_tokens'}})
+ `,true)).rejects.toThrow('до получения текста')
+})
