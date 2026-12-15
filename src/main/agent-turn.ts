@@ -1,11 +1,12 @@
 import {reviewPermissions,type Approve} from './review-permission'
+import {gooseTextEnvironment,requireChatMode,type LocalTextOnly} from './switch-local'
 import {spawn} from 'node:child_process'
 import {engineLaunch, initializeRequest, type Engine} from './agent-engine'
 
 export const reviewUrl='http://127.0.0.1:3786/mcp'
 
 type Notify=(message:string)=>void
-type Options={onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string}
+type Options={onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string, localTextOnly?:LocalTextOnly}
 type Live={key:string,close:()=>void,ask:(text:string,signal:AbortSignal,notify:Notify)=>Promise<string>}
 let live:Live|undefined
 export function endSession(){live?.close();live=undefined}
@@ -14,7 +15,8 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
   const spec=engineLaunch(engine,exe)
   const goose=engine==='goose'
   if(review&&!goose)throw Error('DCH MCP доступен для Goose')
-  const key=goose&&!review?options.key:undefined
+  if(options.localTextOnly&&(!goose||review))throw Error('Режим без инструментов поддерживается только в обычном Goose ACP')
+  const key=goose&&!review&&!options.localTextOnly?options.key:undefined
   let notify=options.notify||(()=>{})
   if(key&&live?.key===key)return live.ask(text,signal,notify)
   endSession()
@@ -23,7 +25,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
     if(signal.aborted)return reject(Error('Остановлено'))
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>
       ['PATH','SYSTEMROOT','WINDIR','TEMP','TMP','HOME','USERPROFILE','APPDATA','LOCALAPPDATA','LANG','COMSPEC','PATHEXT','PROGRAMDATA'].includes(k.toUpperCase())))
-    const child=spawn(spec.executable,spec.args,{cwd,env,windowsHide:true,shell:false})
+    const child=spawn(spec.executable,spec.args,{cwd,env:options.localTextOnly?{...env,...gooseTextEnvironment(options.localTextOnly)}:env,windowsHide:true,shell:false})
     let done=false, pending=1, session='', buffer='', answer='', delta='', total=0
     let waiting=true
     let idle:ReturnType<typeof setTimeout>|undefined
@@ -83,6 +85,10 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
     function receive(line:string){
       const {id,method,params:p,result:r,error}=JSON.parse(line)
       if(method && id!=null){
+        if(options.localTextOnly&&method==='session/request_permission'){
+          send({id,result:{outcome:{outcome:'cancelled'}}})
+          return finish('Goose запросил инструмент; выполнение остановлено')
+        }
         if(method==='session/request_permission')permissions.request(p,outcome=>{if(!done)send({id,result:{outcome}})})
         else send({id,error:{code:-32601,message:'Client action disabled'}})
         return
@@ -92,6 +98,8 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         if(goose){
           if(method!=='session/update'||p.sessionId!==session)return
           const u=p.update
+          if(options.localTextOnly&&(['tool_call','tool_call_update'].includes(u.sessionUpdate)||(u.sessionUpdate==='current_mode_update'&&u.currentModeId!=='chat')))
+            return finish('Goose вышел за пределы Chat Only; выполнение остановлено')
           if(review&&u.sessionUpdate==='tool_call')permissions.remember(u.toolCallId,u.title)
           if(u.sessionUpdate==='agent_message_chunk'&&u.content.type==='text'){
             if(!answer)notify('Формирование ответа')
@@ -122,6 +130,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       }else if(id===2){
         session=goose?r.sessionId:r.thread.id
         if(!session||typeof session!=='string')return finish('Нет ID сессии')
+        if(options.localTextOnly)try{requireChatMode(r)}catch(error){return finish((error as Error).message)}
         notify('Отправка запроса')
         pending=3
         send(goose?{id:3,method:'session/prompt',params:{sessionId:session,prompt:[{type:'text',text}]}}:

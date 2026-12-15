@@ -485,7 +485,8 @@ ipcMain.handle('queue:grant',async(_,folder:string)=>{
 })
 
 import {ledger,prepare,reserve,scan,switchRead} from './switch'
-import {publishReport} from './github'
+import {connectLimits,connectSources,connectPrompt,connectResult,deliverSwitchResult,readConnectJob} from './switch-connect'
+import {switchGooseLocal} from './switch-local'
 ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string)=>{
  const s=loadSettings()
  if(event.sender!==win?.webContents||active()!==profile||!s.toolsEnabled||!s.githubEnabled)throw Error('Проверьте профиль, инструменты и GitHub')
@@ -493,7 +494,7 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
  const store=ledger(profileDir(),s)
  const guard=()=>{
   const now=loadSettings()
-  if(profile!==active()||!now.githubEnabled||!now.toolsEnabled||now.githubRepo!==s.githubRepo||now.githubBranch!==s.githubBranch||now.workDir!==s.workDir||token!==githubToken())throw Error('Изменились настройки')
+  if(profile!==active()||!now.githubEnabled||!now.toolsEnabled||now.githubRepo!==s.githubRepo||now.githubBranch!==s.githubBranch||now.workDir!==s.workDir||now.model!==s.model||now.baseUrl!==s.baseUrl||now.apiKey!==s.apiKey||token!==githubToken())throw Error('Изменились настройки')
   if(['run','publish'].includes(action)&&(now.readOnly||!now.githubPublish))throw Error('Нужно разрешить публикацию GitHub и отключить режим только чтения')
  }
  const scope=s.githubRepo+' @ '+s.githubBranch
@@ -518,12 +519,20 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
   }
   if(action==='publish'){
    const body=reportText(store.read(id),token)
-   await confirm('Опубликовать ответ Goose?',row.result+'\n'+body.slice(0,600))
-   return await publishReport(s,token,row.result,body,ctrl.signal)
+   await confirm('Опубликовать ответ Goose?',row.result+'\nПроверьте полный ответ перед публикацией. Аудитория GitHub может быть публичной.\n'+body.slice(0,600))
+   return await deliverSwitchResult(s,token,row.result,body,ctrl.signal)
   }
   if(row.state!=='Новое'||store.state(id))throw Error('Повторный запуск заблокирован')
-  if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir).isDirectory())throw Error('Проверьте рабочую папку')
-  const {prompt}=await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.any([ctrl.signal,AbortSignal.timeout(20000)])))
+  if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir,{throwIfNoEntry:false})?.isDirectory())throw Error('Проверьте рабочую папку: Настройки → Файлы и команды')
+  const loaded=await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.any([ctrl.signal,AbortSignal.timeout(20000)])))
+  const task=readConnectJob(loaded.body)
+  const gooseLocal=switchGooseLocal(s)
+  const inputs=task?task.sources.map(x=>x.path+' : '+x.start+'–'+x.end).join('\n'):''
+  const sources=task?await switchRead('dch_source',()=>connectSources(s,token,task,async()=>{
+   await confirm('Прочитать указанные источники из GitHub?',task.id+' · '+task.revision+'\n'+inputs+'\nДо '+connectLimits.text+' байт фрагментов; до '+connectLimits.file+' байт на файл. Отказ остановит запуск.')
+   return true
+  },ctrl.signal)):[]
+  const prompt=task?connectPrompt(task,sources):loaded.prompt
   reportText(prompt,token)
   const key=profile+'/goose'
   let exe=trustedExe.get(key)||path.join(app.getPath('home'),'.local','bin','goose.exe')
@@ -537,8 +546,9 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
   await confirm('Зарезервировать в GitHub и отправить в Goose?',[
    row.path,row.sha,'Новый файл с путём и SHA задания',row.claim,
    'Одна попытка. После остановки резерв останется. Предыдущая активная ACP-сессия завершится.',
-   exe,s.workDir,'Goose использует свои настройки. Возможны облачная передача и расходы. Используйте Approve Mode. Процесс не изолирован.',
-   prompt.length+' знаков',prompt.slice(0,600)].join('\n'))
+   exe,s.workDir,'Goose: Chat Only, локальная LM Studio '+gooseLocal.host+'. Не песочница ОС. Не подтверждайте передачу секретов.',
+   task?task.id+' · '+task.revision+'\n'+sources.map(s=>s.path+':'+s.start+'–'+s.end+' · '+s.sha+' · '+Buffer.byteLength(s.lines.join('\n'))+' байт').join('\n'):'',
+   Buffer.byteLength(prompt)+' байт; '+prompt.length+' знаков запроса',prompt.slice(0,300)].join('\n'))
   trustedExe.set(key,exe)
   store.check(prompt.length)
   notify('Резервирование в GitHub')
@@ -546,8 +556,9 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
   store.start(id,prompt.length)
   guard()
   ctrl.signal.throwIfAborted()
-  const answer=await agentTurn('goose',exe,s.workDir,prompt,false,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),{notify})
-  store.save(id,answer)
+  const raw=await agentTurn('goose',exe,s.workDir,prompt,false,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),{notify,localTextOnly:gooseLocal})
+  const answer=task?connectResult(raw,task,sources,{repo:s.githubRepo,taskPath:row.path,taskSha:row.sha,version:app.getVersion()}):raw
+  store.save(id,reportText(answer,token))
   return answer
  }finally{externalBusy=false;aborts.delete(rid)}
 })
