@@ -61,6 +61,10 @@ export function missionStore(root:string,project:string,existingScope?:string){
 }
 // Derive stable keys for both new and v1 checkpoints without changing their format.
 export const missionStepId=(runId:string,index:number)=>`${runId}:${index+1}`
+// Leave ordinary creative tasks unaffected.
+function requestsCodeAudit(goal:string){
+ return /(?:аудит|экспертиз|ревью|исследован|анализ|проверь|изучи).{0,90}(?:исходник|код(?:а|овой|(?=\s|$))|репозитор|архитектур)|(?:code|source|repository|architecture).{0,50}(?:audit|review|analysis)|(?:audit|review|analy[sz]e).{0,60}(?:code|source|repository|architecture)/iu.test(goal.replace(/\s+/g,' '))
+}
 const GraphState=Annotation.Root({run:Annotation<Run>()})
 function compact(s:string,n:number){
  if(s.length<=n)return s
@@ -147,9 +151,10 @@ export async function executeMission(store:ReturnType<typeof missionStore>,goal:
    notify('Подготовка итогового отчёта')
    const result=await generate(r,'Составь итоговый отчёт до 350 слов. Отдели факты от предположений, ограничения от выполненных проверок. Предложи следующие действия.')
    const checks=files.map(f=>'- '+f.name+' · '+f.check+' · SHA-256 '+f.sha.slice(0,12)).join('\n')
-   const report=[result,'### Материалы и ограничения',checks||'Файлы не предоставлены. Использован только текст задачи.',
+   const evidenceStatus=requestsCodeAudit(r.goal)?(files.length?'**Предварительный анализ материалов. Версия исходников и ссылки не проверены автоматически.**':'**Гипотезы, не аудит кода: исходники не предоставлены.**'):''
+   const report=[evidenceStatus,result,'### Материалы и ограничения',checks||'Файлы не предоставлены. Использован только текст задачи.',
     'Модели передавались ограниченные фрагменты. Проверки запущенных сервисов не выполнялись.',
-    ...r.notes.map((n,i)=>'### '+(i+1)+'. '+r.plan[i]+'\n\n'+n)].join('\n\n')
+    ...r.notes.map((n,i)=>'### '+(i+1)+'. '+r.plan[i]+'\n\n'+n)].filter(Boolean).join('\n\n')
    return commit({...r,report,partial:''})
  })
  .addConditionalEdges(START,route,['planning','work','summary'])

@@ -93,3 +93,11 @@ it('preserves long steps with equal prefixes across checkpoint and resume',async
  expect(full).toContain(first)
  expect(full).toContain(second)
 })
+
+it('qualifies code-audit evidence without restricting creative plans',async()=>{
+ const {store,signal}=setup()
+ const run=(goal:string,docs:ReturnType<typeof material>[])=>executeMission(store,goal,'',docs,fake('1. Read','note','summary'),signal,noop)
+ expect(await run('Проведи аудит исходного кода',[])).toMatch(/^\*\*Гипотезы, не аудит кода/)
+ expect(await run('Проведи аудит исходного кода',[material('source.txt','example')])).toMatch(/^\*\*Предварительный анализ материалов/)
+ expect(await run('Напиши историю',[])).toMatch(/^summary/)
+})
