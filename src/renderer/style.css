@@ -178,3 +178,10 @@ label.check{display:flex;gap:8px;color:var(--text)}
 .missionTop{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:13px}
 #missionPick{max-width:min(100%,320px);flex:1;min-width:120px}
 #missionState{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:13px;margin-top:6px;max-height:18vh;overflow:auto}
+
+.reportActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;white-space:normal}
+.reportActions span,.planReport [role=status]{font-size:13px;overflow-wrap:anywhere}
+.planReport{width:min(920px,90vw);max-height:88vh;padding:18px;border:1px solid #879aa955;border-radius:16px}
+.planReport[open]{display:flex;flex-direction:column}
+.planReport strong{margin-right:auto}
+.planReport pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;line-height:1.55;padding:12px;background:color-mix(in srgb,var(--accent) 4%,transparent);font-size:14px}

@@ -30,7 +30,7 @@ export async function openReview(doc:Doc,notify:(s:string)=>void){
         req.headers.origin||req.url!==route){res.writeHead(403).end();return}
     if(req.method!=='POST'){res.writeHead(405).end();return}
     try{
-      const m=new McpServer({name:'dch-review',version:'4.0.0-alpha.2'})
+      const m=new McpServer({name:'dch-review',version:'4.0.0-alpha.3'})
       const annotations={readOnlyHint:true,destructiveHint:false,openWorldHint:false}
       function output(name:string,value:unknown){
         notify('DCH MCP · '+name)

@@ -30,8 +30,8 @@ export function readMaterials(paths:string[]){
   return material(path.basename(p),fs.readFileSync(p,'utf8'))
  })
 }
-export function missionStore(root:string,project:string){
- const scope=hash(project)
+export function missionStore(root:string,project:string,existingScope?:string){
+ const scope=existingScope===undefined?hash(project):z.string().regex(/^[a-f0-9]{64}$/).parse(existingScope)
  const dir=path.join(root,'missions-v1',scope)
  function location(id:string){return path.join(dir,z.string().uuid().parse(id)+'.json')}
  function read(id:string){
@@ -87,13 +87,14 @@ export function parsePlan(raw:string){
  return plan
 }
 export async function executeMission(store:ReturnType<typeof missionStore>,goal:string,resume:string,
- docs:Material[],ask:Ask,signal:AbortSignal,notify:(s:string)=>void){
+ docs:Material[],ask:Ask,signal:AbortSignal,notify:(s:string)=>void,onStart?:(id:string)=>void){
  if([process.env.LANGCHAIN_TRACING_V2,process.env.LANGSMITH_TRACING,process.env.LANGCHAIN_TRACING].some(v=>v&&v!=='false'&&v!=='0'))
   throw Error('Для локального плана отключите внешнюю трассировку LangSmith.')
  const materials=[...docs].sort((a,b)=>a.name.localeCompare(b.name)||a.sha.localeCompare(b.sha))
  const files=materials.map(({name,sha,check})=>({name,sha,check}))
  const run=resume?store.read(resume):schema.parse({version:1,id:randomUUID(),scope:store.scope,
    goal,files,plan:[],notes:[],partial:'',report:'',updated:0})
+ onStart?.(run.id)
  if(run.goal!==goal)throw Error('Цель изменилась. Выберите новый запуск.')
  if(run.report)return run.report
  if(JSON.stringify(files)!==JSON.stringify(run.files))throw Error('Состав или содержимое файлов изменились. Для продолжения выберите исходные файлы или начните новый план.')

@@ -76,7 +76,7 @@ export async function streamChat(
   const metric=()=> 'Запрос '+s.model+' · ответ '+(reported||'ID не указан сервером')+' · '+((Date.now()-start)/1000).toFixed(1)+' с'+(first?' · первый токен '+((first-start)/1000).toFixed(2)+' с':'')+
     (generated>1 && first && Date.now()>first?' · '+((generated-1)*1000/(Date.now()-first)).toFixed(2)+' ток/с':stageLimit?' · скорость недоступна':'')+(tokens===undefined?'':' · '+tokens+' токенов')+(limit&&windowSize?' · вход '+(promptTokens??'н/д')+' · выход '+(generated||'н/д')+' · лимит '+limit+' · окно '+windowSize+(truncated?' · обрыв':''):'')
   if(s.role&&Object.hasOwn(roles,s.role))envNote+='\n'+roles[s.role as keyof typeof roles]
-  messages=messages.map(({metric,...m})=>m)
+  messages=messages.map(({metric,reportRef,...m})=>metric?.startsWith('LangGraph')&&m.content.length>900?{...m,content:m.content.slice(0,320)+'… [полный отчёт в плане]'}:m)
   const bounded=boundedHistory(messages)
   messages=bounded.messages
   if(bounded.omitted) envNote+='\nСтарые сообщения исключены из текущего контекста (сохранены в истории): '+bounded.omitted+'. Не предполагай их содержание; запроси checkpoint при необходимости.'

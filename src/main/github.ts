@@ -13,8 +13,8 @@ export function reportPath(id: unknown): string {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('Некорректный ID задания')
   return 'docs/audit/reports/'+id+'-'+randomUUID()+'.md'
 }
-export function reportText(v: unknown, token: string): string {
-  if (typeof v !== 'string' || !v.trim() || Buffer.byteLength(v)>48000) throw new Error('Отчёт должен быть непустым и не более 48 КБ')
+export function reportText(v: unknown, token: string,limit=48000): string {
+  if (typeof v !== 'string' || !v.trim() || Buffer.byteLength(v)>limit) throw new Error('Отчёт должен быть непустым и не более '+limit+' байт')
   if ((token && v.includes(token)) || /github_pat_|gh[pousr]_[A-Za-z0-9]+|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|password|token)\s*[:=]\s*\S{8,}/i.test(v)) throw new Error('В отчёте обнаружены возможные секреты')
   return v
 }
@@ -33,7 +33,7 @@ export async function readTask(s:GitTarget, token:string, p:unknown, signal:Abor
 }
 export async function publishReport(s:GitTarget,token:string,path:string,content:string,signal:AbortSignal,fetcher=fetch):Promise<string> {
   if (!/^docs\/audit\/reports\/[A-Za-z0-9_-]+\.md$/.test(path)) throw new Error('Недопустимый путь отчёта')
-  reportText(content,token)
+  reportText(content,token,/^docs\/audit\/reports\/plan-[a-f0-9]{64}\.md$/.test(path)?900000:48000)
   const r=await request(target(s)+'/contents/'+path,token,signal,{message:'docs: add agent report [skip ci]',content:Buffer.from(content).toString('base64'),branch:s.githubBranch},fetcher)
   if(r.content?.path!==path || !/^[a-f0-9]{40}$/.test(r.commit?.sha)) throw new Error('Публикация не подтверждена; проверьте репозиторий')
   return 'https://github.com/'+s.githubRepo+'/blob/'+r.commit.sha+'/'+path

@@ -8,8 +8,8 @@ export function engineLaunch(engine: Engine, executable: string) {
 }
 export function initializeRequest(engine:Engine) {
  return engine==='goose'
- ? {jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'dch-lm-agent',version:'4.0.0-alpha.2'}}}
- : {id:1,method:'initialize',params:{clientInfo:{name:'dch-lm-agent',title:'DCH LM Agent',version:'4.0.0-alpha.2'},capabilities:{experimentalApi:false}}}
+ ? {jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'dch-lm-agent',version:'4.0.0-alpha.3'}}}
+ : {id:1,method:'initialize',params:{clientInfo:{name:'dch-lm-agent',title:'DCH LM Agent',version:'4.0.0-alpha.3'},capabilities:{experimentalApi:false}}}
 }
 export function parseHandshake(line:string) {
  const m=JSON.parse(line)

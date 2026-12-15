@@ -166,14 +166,52 @@ else {
 }
 
 let engineProbeBusy=false
+import {card,readPlan,publishPlan,destination} from './plan-report'
+import type {ReportRef} from '../shared/types'
+import {reportText} from './github'
 import {missionStore,executeMission,readMaterials} from './mission'
 function currentMissions(){
  const s=loadSettings()
  return missionStore(profileDir(),JSON.stringify([active(),s.githubRepo,s.githubBranch,s.workDir]))
 }
+ipcMain.handle('mission:report',async(event,profile:string,ref:ReportRef,action:string)=>{
+ const check=()=>{
+   if(!win||event.sender!==win.webContents||profile!==active())throw Error('Профиль изменился')
+ }
+ check()
+ const {report,goal,id}=readPlan(profileDir(),ref)
+ if(action==='view')return report
+ if(action==='save'){
+  const r=await dialog.showSaveDialog(win!,{title:'Сохранить полный отчёт',defaultPath:'DCH-report-'+id.slice(0,8)+'.md',filters:[{name:'Markdown',extensions:['md']}]})
+  if(r.canceled||!r.filePath)return ''
+  check()
+  if(path.extname(r.filePath).toLowerCase()!=='.md')throw Error('Выберите файл .md')
+  fs.writeFileSync(r.filePath,report,{encoding:'utf8',flush:true})
+  return r.filePath
+ }
+ if(action!=='publish')throw Error('Неизвестная операция')
+ const settings=()=>{
+   check()
+   const s=loadSettings()
+   if(!s.githubEnabled||!s.githubPublish||!s.toolsEnabled||s.readOnly)throw Error('Проверьте разрешения GitHub и «Файлы и команды» в настройках профиля.')
+   if(currentMissions().scope!==ref.scope)throw Error('Выберите исходный проект, ветку и рабочую папку плана.')
+   return s
+ }
+ const s=settings()
+ const token=githubToken()
+ reportText(report,token,900000)
+ if(/\bFTP-001\b/i.test(goal))throw Error('Публикация FTP-001 запрещена')
+ const name=destination(s,report)
+ const answer=await dialog.showMessageBox(win!,{type:'warning',message:'Опубликовать полный отчёт в GitHub?',detail:[s.githubRepo+' @ '+s.githubBranch,name,report.length+' знаков, включая все этапы. Материалы могут стать общедоступными.'].join('\n'),buttons:['Опубликовать','Отмена'],defaultId:1,cancelId:1})
+ if(answer.response!==0)return ''
+ settings()
+ if(token!==githubToken())throw Error('Изменились учётные данные')
+ return publishPlan(s,token,report)
+})
 ipcMain.handle('mission:list',(event,profile:string)=>{
  if(event.sender!==win?.webContents||profile!==active())throw Error('Профиль изменился')
- return currentMissions().list()
+ const store=currentMissions()
+ return store.list().map(row=>({...row,scope:store.scope}))
 })
 import {agentTurn,endSession} from './agent-turn'
 import {openReview,reviewData} from './review-bridge'
@@ -231,7 +269,7 @@ ipcMain.handle('engine:turn',async (event,id:string,profile:string,engine:string
     const store=planning?currentMissions():null
     const saved=resume&&store?store.read(resume):null
     if(saved&&saved.goal!==text)throw Error('Цель изменилась. Выберите новый план.')
-    if(saved?.report)return saved.report
+    if(saved?.report&&store)return card(profileDir(),{id:saved.id,scope:store.scope})
     let paths:string[]=[]
     if(store&&(saved?saved.files.length>0:withFiles)){
       const picked=await dialog.showOpenDialog({title:'Материалы для Goose · до 8 файлов UTF-8 по 1 МиБ',properties:['openFile','multiSelections'],filters:[{name:'Текст',extensions:['md','txt','json','csv']}]})
@@ -253,13 +291,16 @@ ipcMain.handle('engine:turn',async (event,id:string,profile:string,engine:string
           throw Error('Настройки изменились. Работа приостановлена.')
       }
       guard()
-      return await executeMission(store,text,resume,readMaterials(paths),async prompt=>{
+      let runId=resume
+      await executeMission(store,text,resume,readMaterials(paths),async prompt=>{
         guard()
         let limited=false
         const part=await agentTurn('goose',program,s.workDir,prompt,false,ctrl.signal,{notify,onLimit:()=>{limited=true}})
         guard()
         return {text:part,limited}
-      },ctrl.signal,notify)
+      },ctrl.signal,notify,value=>{runId=value})
+      guard()
+      return card(profileDir(),{id:runId,scope:store.scope})
     }
     if(data){
       notify('Подключение MCP · '+data.id)
