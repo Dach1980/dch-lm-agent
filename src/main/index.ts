@@ -35,6 +35,17 @@ if (smokeDir) {
       try {
         const ready = await contents.executeJavaScript("Boolean(window.api?.getSettings && document.getElementById('openLab')?.onclick)")
         if (!ready) throw Error('Renderer startup failed')
+        const identity = await contents.executeJavaScript(`(() => {
+          const el=document.getElementById('buildIdentity')
+          return el && {version:el.dataset.version,sha:el.dataset.sha,builtAt:el.dataset.builtAt,text:el.innerText,visible:el.getClientRects().length>0}
+        })()`)
+        if(!identity?.visible || identity.version!==app.getVersion() ||
+           identity.sha!==process.env.GITHUB_SHA || !/^[a-f0-9]{40}$/.test(identity.sha) ||
+           !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(identity.builtAt) ||
+           !Number.isFinite(Date.parse(identity.builtAt)) ||
+           [identity.version,identity.sha,identity.builtAt].some(x=>!identity.text.includes(x)))
+          throw Error('Portable build identity mismatch')
+        console.log('DCH_BUILD_IDENTITY_PASS',identity.version,identity.sha,identity.builtAt)
         const opened=await contents.executeJavaScript(`(async()=>{
           const el=id=>document.getElementById(id)
           for(let n=0;n<100&&!el('openCenter')?.onclick;n++)await new Promise(r=>setTimeout(r,50))
@@ -97,9 +108,17 @@ if (smokeDir) {
         })()`)
         if(!checked||attempts!==1)throw Error('Switch UI smoke failed')
         const sandbox=missionStore(profile,'smoke')
-        const scripted=['1. Check','evidence','summary']
-        const report=await executeMission(sandbox,'test','',[],async()=>({text:scripted.shift()||'',limited:false}),new AbortController().signal,()=>{})
-        if(!report.includes('evidence')||!sandbox.list()[0]?.finished)throw Error('LangGraph smoke failed')
+        const prefix='Long step '+ 'x'.repeat(170)
+        const first=prefix+' FIRST_TAIL',second=prefix+' SECOND_TAIL'
+        const scripted=['1. '+first+'\n2. '+second,'evidence','second evidence','summary']
+        const progress:string[]=[]
+        const report=await executeMission(sandbox,'test','',[],async()=>({text:scripted.shift()||'',limited:false}),new AbortController().signal,label=>progress.push(label))
+        const checkpoint=sandbox.list()[0]
+        if(!checkpoint?.finished || checkpoint.plan[0]!==first || checkpoint.plan[1]!==second ||
+           !report.includes('### 1. '+first) || !report.includes('### 2. '+second) ||
+           !progress.some(line=>line.includes('[…]')) || progress.some(line=>line.includes(first)||line.includes(second)))
+          throw Error('Portable mission long-step regression failed')
+        console.log('DCH_PORTABLE_LONG_STEPS_PASS')
         const ExcelJS = await workbookEngine()
         const book = new ExcelJS.Workbook()
         book.addWorksheet('Smoke').addRow(['DCH',42])

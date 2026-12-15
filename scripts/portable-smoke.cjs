@@ -2,14 +2,15 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const { randomUUID } = require('node:crypto')
-const { spawnSync } = require('node:child_process')
+const { spawnSync, execFileSync } = require('node:child_process')
 const id = randomUUID()
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dch-smoke-'))
 try {
   const name = 'DCH-LM-Agent-Portable-' + require('../package.json').version + '-x64.exe'
   const exe = path.join(dir,name)
   fs.copyFileSync(path.resolve('dist',name),exe)
-  const env = {...process.env, DCH_SMOKE_ID:id}
+  const sha = (process.env.GITHUB_SHA ?? execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'})).trim().toLowerCase()
+  const env = {...process.env, DCH_SMOKE_ID:id, GITHUB_SHA:sha}
   for(const k of ['NODE_PATH','NODE_OPTIONS','ELECTRON_RUN_AS_NODE','ELECTRON_RENDERER_URL']) delete env[k]
   const result = spawnSync(exe, [], {cwd:dir,env,timeout:120000,stdio:'inherit'})
   const log=path.join(dir,"startup.log")

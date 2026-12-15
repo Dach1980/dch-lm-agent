@@ -15,6 +15,13 @@ import {openLab} from './lab'
 import {route} from './plan'
 import 'highlight.js/styles/github-dark.css'
 import './style.css'
+
+declare const __DCH_BUILD__: {version:string;sha:string;builtAt:string}
+const buildIdentity=document.getElementById('buildIdentity')!
+buildIdentity.dataset.version=__DCH_BUILD__.version
+buildIdentity.dataset.sha=__DCH_BUILD__.sha
+buildIdentity.dataset.builtAt=__DCH_BUILD__.builtAt
+buildIdentity.textContent=`${__DCH_BUILD__.version}\nSHA ${__DCH_BUILD__.sha}\nСборка ${__DCH_BUILD__.builtAt}`
 import type { Attachment, Chat, ChatMeta, Delta, Message, Settings } from '../shared/types'
 import { renderMd } from './markdown'
 import { taskCommand } from './task-command'
