@@ -532,6 +532,7 @@ async function init() {
   $('resetGoose').onclick=()=>{api.resetEngine();$('engineHint').textContent='Контекст сброшен. История чата сохранена.'}
   engineView()
   const original=project.value
+  $('familyManagerOpen').hidden=original!=='pro'
   $('activeProject').textContent=project.selectedOptions[0].textContent
   project.onchange=async()=>{
     if(busy||((inp('input').value||atts.length)&&!confirm('При переключении несохранённый ввод будет утрачен. Продолжить?'))){project.value=original;return}
@@ -664,3 +665,5 @@ for(const [id,engine] of [['probeGoose','goose'],['probeCodex','codex']] as cons
 
 import {installSwitch} from './switch'
 installSwitch()
+import {installFamilyManager} from './family-manager'
+installFamilyManager()
