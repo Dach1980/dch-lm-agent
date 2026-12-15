@@ -88,6 +88,23 @@ if (smokeDir) {
             el('target').textContent.includes('Dach1980/FamilyTour-Creative-Library / main')
         })()`)
         if (!switched) throw Error('Family Tour Pro profile switch failed')
+        const managerOK=await contents.executeJavaScript(`(() => {
+          document.getElementById('leaveCenter').click()
+          const el=id=>document.getElementById(id)
+          if(el('familyManagerOpen').hidden)return false
+          el('familyManagerOpen').click()
+          el('fm-question').value='Можно ли заселиться раньше?'
+          el('fm-source-a').value='Доступ с 12:00'
+          el('fm-source-b').value='Доступ с 14:00'
+          el('fm-conflict').checked=true
+          el('fm-form').requestSubmit()
+          const card=el('fm-internal').value, draft=el('fm-family').value
+          const ok=!el('fm-output').hidden&&card.includes('12:00')&&card.includes('14:00')&&
+                   draft.includes('подтверждения нет')&&!draft.includes('12:00')&&!draft.includes('14:00')
+          el('fm-close').click()
+          return ok
+        })()`)
+        if(!managerOK)throw Error('Family Tour Pro manager intake smoke failed')
         ipcMain.removeHandler('switch:queue')
         let attempts=0
         ipcMain.handle('switch:queue',async(_,p,action)=>{
