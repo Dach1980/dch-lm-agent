@@ -6,7 +6,7 @@ import {engineLaunch, initializeRequest, type Engine} from './agent-engine'
 export const reviewUrl='http://127.0.0.1:3786/mcp'
 
 type Notify=(message:string)=>void
-type Options={onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string, localTextOnly?:LocalTextOnly}
+type Options={onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string, localTextOnly?:LocalTextOnly, beforePrompt?:(signal:AbortSignal)=>Promise<void>}
 type Live={key:string,close:()=>void,ask:(text:string,signal:AbortSignal,notify:Notify)=>Promise<string>}
 let live:Live|undefined
 export function endSession(){live?.close();live=undefined}
@@ -16,6 +16,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
   const goose=engine==='goose'
   if(review&&!goose)throw Error('DCH MCP доступен для Goose')
   if(options.localTextOnly&&(!goose||review))throw Error('Режим без инструментов поддерживается только в обычном Goose ACP')
+  if(options.beforePrompt&&!options.localTextOnly)throw Error('Граница отправки разрешена только для Switch Chat Only')
   const key=goose&&!review&&!options.localTextOnly?options.key:undefined
   let notify=options.notify||(()=>{})
   if(key&&live?.key===key)return live.ask(text,signal,notify)
@@ -28,10 +29,12 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
     const child=spawn(spec.executable,spec.args,{cwd,env:options.localTextOnly?{...env,...gooseTextEnvironment(options.localTextOnly)}:env,windowsHide:true,shell:false})
     let done=false, pending=1, session='', buffer='', answer='', delta='', total=0
     let waiting=true
+    const handoff=new AbortController()
     let idle:ReturnType<typeof setTimeout>|undefined
     const close=()=>{
       if(done)return
       done=true
+      handoff.abort()
       if(live?.close===close)live=undefined
       clearTimeout(idle)
       clearTimeout(timer)
@@ -94,12 +97,13 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         return
       }
       if(method){
-        if(!waiting||!session||pending<3)return
+        if(!waiting||!session)return
         if(goose){
           if(method!=='session/update'||p.sessionId!==session)return
           const u=p.update
           if(options.localTextOnly&&(['tool_call','tool_call_update'].includes(u.sessionUpdate)||(u.sessionUpdate==='current_mode_update'&&u.currentModeId!=='chat')))
             return finish('Goose вышел за пределы Chat Only; выполнение остановлено')
+          if(pending<3)return
           if(review&&u.sessionUpdate==='tool_call')permissions.remember(u.toolCallId,u.title)
           if(u.sessionUpdate==='agent_message_chunk'&&u.content.type==='text'){
             if(!answer)notify('Формирование ответа')
@@ -109,7 +113,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
           if(['tool_call','tool_call_update'].includes(u.sessionUpdate))
             notify('Инструмент · '+String(u.title||titles.get(u.toolCallId)||u.kind||u.toolCallId).slice(0,100)+' · '+(u.status||'вызов'))
           if(u.sessionUpdate==='plan')notify('План · этапов '+u.entries.length)
-        }else if(p?.threadId===session){
+        }else if(pending>=3&&p?.threadId===session){
           if(method==='item/started'&&p.item.type!=='reasoning')notify('Codex · '+p.item.type)
           if(method==='item/agentMessage/delta')delta+=p.delta
           if(method==='item/completed'&&p.item.type==='agentMessage')answer+=p.item.text+'\n'
@@ -131,10 +135,23 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         session=goose?r.sessionId:r.thread.id
         if(!session||typeof session!=='string')return finish('Нет ID сессии')
         if(options.localTextOnly)try{requireChatMode(r)}catch(error){return finish((error as Error).message)}
-        notify('Отправка запроса')
-        pending=3
-        send(goose?{id:3,method:'session/prompt',params:{sessionId:session,prompt:[{type:'text',text}]}}:
-          {id:3,method:'turn/start',params:{threadId:session,input:[{type:'text',text,text_elements:[]}]}})
+        const prompt=()=>{
+          if(done)return
+          if(signal.aborted||handoff.signal.aborted)return finish('Остановлено до отправки')
+          if(!child.stdin.writable)return finish('ACP закрыл канал до отправки')
+          notify('Отправка запроса')
+          pending=3
+          send(goose?{id:3,method:'session/prompt',params:{sessionId:session,prompt:[{type:'text',text}]}}:
+            {id:3,method:'turn/start',params:{threadId:session,input:[{type:'text',text,text_elements:[]}]}})
+        }
+        if(!options.beforePrompt){prompt();return}
+        // Prepare and send within this one ACP session. Ignore duplicate handshake responses.
+        pending=0
+        if(signal.aborted||!child.stdin.writable)return finish('ACP не готов к отправке')
+        const before=options.beforePrompt
+        const sendSignal=AbortSignal.any([signal,handoff.signal])
+        void Promise.resolve().then(()=>{sendSignal.throwIfAborted();return before(sendSignal)}).then(prompt)
+          .catch(error=>finish(error instanceof Error?error.message:String(error)))
       }else if(id>=3){
         if(goose)finish(r.stopReason==='end_turn'?undefined:'Goose: '+r.stopReason)
         else pending=4

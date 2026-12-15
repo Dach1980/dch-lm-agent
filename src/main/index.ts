@@ -484,7 +484,7 @@ ipcMain.handle('queue:grant',async(_,folder:string)=>{
  return true
 })
 
-import {ledger,prepare,reserve,scan,switchRead} from './switch'
+import {ledger,prepare,reserveSwitchAttempt,scan,switchRead} from './switch'
 import {connectLimits,connectSources,connectPrompt,connectResult,deliverSwitchResult,readConnectJob} from './switch-connect'
 import {switchGooseLocal} from './switch-local'
 ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string)=>{
@@ -550,13 +550,10 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
    task?task.id+' · '+task.revision+'\n'+sources.map(s=>s.path+':'+s.start+'–'+s.end+' · '+s.sha+' · '+Buffer.byteLength(s.lines.join('\n'))+' байт').join('\n'):'',
    Buffer.byteLength(prompt)+' байт; '+prompt.length+' знаков запроса',prompt.slice(0,300)].join('\n'))
   trustedExe.set(key,exe)
-  store.check(prompt.length)
-  notify('Резервирование в GitHub')
-  await reserve(s,token,row,ctrl.signal)
-  store.start(id,prompt.length)
-  guard()
-  ctrl.signal.throwIfAborted()
-  const raw=await agentTurn('goose',exe,s.workDir,prompt,false,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),{notify,localTextOnly:gooseLocal})
+  const raw=await agentTurn('goose',exe,s.workDir,prompt,false,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),{
+   notify,localTextOnly:gooseLocal,
+   beforePrompt:sendSignal=>reserveSwitchAttempt(s,token,row,store,prompt.length,sendSignal,guard,()=>notify('Резервирование в GitHub'))
+  })
   const answer=task?connectResult(raw,task,sources,{repo:s.githubRepo,taskPath:row.path,taskSha:row.sha,version:app.getVersion()}):raw
   store.save(id,reportText(answer,token))
   return answer

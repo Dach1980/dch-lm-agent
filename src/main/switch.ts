@@ -64,6 +64,21 @@ export async function reserve(s:GitTarget,token:string,row:ReturnType<typeof que
  return publishReport(s,token,row.claim,'DCH Switch 0.2 · Goose\n\n'+row.path+'\n\nGit blob '+row.sha+'\n',signal,fetcher)
 }
 
+// This is called by the same, ready ACP session just before its first prompt.
+export async function reserveSwitchAttempt(s:GitTarget,token:string,row:ReturnType<typeof queue>[number],store:ReturnType<typeof ledger>,chars:number,signal:AbortSignal,guard:()=>void,onReserve=()=>{},fetcher=fetch){
+ signal.throwIfAborted()
+ guard()
+ if(row.state!=='Новое'||store.state(row.id))throw Error('Повторный запуск заблокирован')
+ store.check(chars)
+ onReserve()
+ signal.throwIfAborted()
+ // The GitHub Contents create is exclusive; no local attempt until it is confirmed.
+ await reserve(s,token,row,signal,fetcher)
+ store.start(row.id,chars)
+ signal.throwIfAborted()
+ guard()
+}
+
 // No listening socket. Only the main process can bind a profile and GitHub credentials.
 import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js'

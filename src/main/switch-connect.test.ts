@@ -105,3 +105,12 @@ it('requires local LM Studio and confirmed ACP Chat Only before supplying text',
  expect(()=>requireChatMode({})).toThrow('не переданы')
  expect(()=>requireChatMode({modes:{currentModeId:'chat'}})).not.toThrow()
 })
+
+it('does not accept an invalid JSON answer for the actual demo task',()=>{
+ const task=readConnectJob(fs.readFileSync(new URL('../../docs/audit/tasks/DCH-CONNECT-01.md',import.meta.url),'utf8'))!
+ expect(task.id).toBe('DCH-CONNECT-01')
+ const output=connectResult('Я всё проверил.',task,[],metadata)
+ expect(output).toContain('"status": "UNVERIFIED"')
+ expect(output).toContain('"modelClaimsWithMatchedQuotes": []')
+ expect(output).not.toContain('Я всё проверил.')
+})
