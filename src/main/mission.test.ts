@@ -2,7 +2,7 @@ import {it,expect,afterEach} from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {excerpt,executeMission,missionStore,material,readMaterials,parsePlan,type Ask} from './mission'
+import {excerpt,executeMission,missionStore,material,readMaterials,parsePlan,missionStepId,type Ask} from './mission'
 const roots:string[]=[]
 function setup(){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'dch-plan-'))
@@ -74,4 +74,22 @@ it('brings a relevant passage into the budget',()=>{
  const view=excerpt('a'.repeat(5000)+'Bionic RAG Engine'+'b'.repeat(6000),'Bionic Engine',600)
  expect(view).toContain('Bionic')
  expect(view.length).toBeLessThanOrEqual(600)
+})
+
+it('preserves long steps with equal prefixes across checkpoint and resume',async()=>{
+ const {root,store,signal}=setup()
+ const prefix='x'.repeat(170)
+ const first=prefix+' first', second=prefix+' second'
+ expect(parsePlan('1. '+first+'\n2. '+second)).toEqual([first,second])
+ await expect(executeMission(store,'audit','',[],fake('1. '+first+'\n2. '+second,'one'),signal,noop)).rejects.toThrow('interrupted')
+ const next=missionStore(root,'a')
+ const item=next.list()[0]
+ expect(item.plan).toEqual([first,second])
+ expect(item.done).toBe(1)
+ const prompts:string[]=[]
+ const ask:Ask=async prompt=>{prompts.push(prompt);return {text:prompts.length===1?'two':'summary',limited:false}}
+ const full=await executeMission(next,'audit',item.id,[],ask,signal,noop)
+ expect(prompts[0]).toContain(missionStepId(item.id,1))
+ expect(full).toContain(first)
+ expect(full).toContain(second)
 })
