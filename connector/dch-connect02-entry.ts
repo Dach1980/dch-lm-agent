@@ -1,7 +1,7 @@
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js'
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'
 import {z} from 'zod'
-import {operations,callLocal,type Build} from '../src/shared/dch-connect02-ipc'
+import {operations,callLocal,maxToolOutput,type Build} from '../src/shared/dch-connect02-ipc'
 
 declare const __DCH_CONNECT_BUILD__:Build
 const build=__DCH_CONNECT_BUILD__
@@ -12,17 +12,21 @@ const descriptions={
  dch_selftest:'Run one built-in local Switch fixture. No network, model, or publication.',
  dch_run_demo:'Request the single pinned DCH-CONNECT-01 demo. Requires local in-app approvals.',
  dch_status:'Read state of one locally initiated demo in the same profile.',
- dch_result:'Read the allowlisted compact result of one demo in the same profile.'
+ dch_result:'Read the compact result of one run in the same profile.',
+ dch_list_jobs:'List eligible read-only source review jobs from the current DCH profile queue. Does not invoke a model.',
+ dch_run_job:'Request one listed source review job at the exact revision. Requires local in-app approvals.'
 }
 for(const op of operations){
  const withId=op==='dch_status'||op==='dch_result'
- const inputSchema=withId?z.object({runId:id}).strict():z.object({}).strict()
+ const writes=op==='dch_run_demo'||op==='dch_run_job'
+ const inputSchema=withId?z.object({runId:id}).strict():op==='dch_run_job'?z.object({jobId:z.string().regex(/^[a-f0-9]{64}$/),revision:z.string().regex(/^[a-f0-9]{40}$/)}).strict():z.object({}).strict()
  server.registerTool(op,{description:descriptions[op],inputSchema,annotations:{
-  readOnlyHint:op!=='dch_run_demo',destructiveHint:false,idempotentHint:op!=='dch_run_demo',openWorldHint:op==='dch_run_demo'
+  readOnlyHint:!writes,destructiveHint:false,idempotentHint:!writes,openWorldHint:writes||op==='dch_list_jobs'
  }},async(args,extra)=>{
-  const reply=await callLocal(__dirname,build,op,'runId' in args?args.runId:undefined,extra.signal)
+  const reply=await callLocal(__dirname,build,op,'runId' in args?args.runId:undefined,extra.signal,
+   'jobId' in args&&'revision' in args?{jobId:args.jobId,revision:args.revision}:undefined)
   const text=JSON.stringify(reply)
-  const safe=text.length<=1200?reply:{status:'FAILED',reason:'OUTPUT_LIMIT'}
+  const safe=text.length<=maxToolOutput?reply:{status:'FAILED',reason:'OUTPUT_LIMIT'}
   return {structuredContent:safe,content:[{type:'text' as const,text:JSON.stringify(safe)}]}
  })
 }

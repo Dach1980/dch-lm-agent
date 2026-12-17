@@ -21,8 +21,9 @@ ipcMain.handle('github:open-report', async (_e, url:unknown)=>{
   await shell.openExternal(url)
 })
 
-import {serveLocal,type Build} from '../shared/dch-connect02-ipc'
+import {serveLocal,type Build,type JobSelection} from '../shared/dch-connect02-ipc'
 import {demoBlob,demoPath,demoRepo,localController} from './dch-connect02'
+import {allowedTask,compactResult,desktopQueue,readUsage,sourceReview,type Usage} from './dch-connect03'
 declare const __DCH_MAIN_BUILD__: Build
 let win: BrowserWindow | null = null
 let connector: Awaited<ReturnType<typeof serveLocal>>|undefined
@@ -36,11 +37,17 @@ async function startConnect02(){
   if(!st.isFile()||st.isSymbolicLink()||st.size>512)return
   const bundle=JSON.parse(fs.readFileSync(marker,'utf8'))
   if(bundle?.sha!==__DCH_MAIN_BUILD__.sha||bundle?.version!==app.getVersion()||__DCH_MAIN_BUILD__.version!==app.getVersion())return
-  const invoke=localController(__DCH_MAIN_BUILD__,active,async p=>{
-   const result=await runSwitchQueue(win!.webContents,p,'run',hash(demoPath+'\n'+demoBlob),true)
-   if(typeof result!=='string')throw Error('Missing local Switch result')
-   return result
-  },()=>!!win&&!win.isDestroyed()&&!connectorClosing)
+  const invoke=localController(__DCH_MAIN_BUILD__,active,async(p,job,stage)=>{
+   const selected=job??{jobId:hash(demoPath+'\n'+demoBlob),revision:''}
+   let compact:ReturnType<typeof compactResult>|undefined
+   const result=await runSwitchQueue(win!.webContents,p,'run',selected.jobId,{selected,demo:!job,stage,publishSummary:x=>{compact=x}})
+   if(typeof result!=='string'||!compact)throw Error('Missing local Switch result')
+   return compact
+  },()=>!!win&&!win.isDestroyed()&&!connectorClosing,{
+   binding:()=>{const s=loadSettings();return hash(JSON.stringify([profileEpoch,active(),s.githubRepo,s.githubBranch,s.workDir,s.model,s.baseUrl,s.apiKey,s.githubEnabled,s.toolsEnabled,s.githubPublish,s.readOnly]))},
+   model:()=>{const value=loadSettings().model;return /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,119}$/.test(value)?value:'unknown'},
+   list:listDesktopJobs,
+  })
   const running=await serveLocal(pair,__DCH_MAIN_BUILD__,invoke)
   if(connectorClosing)running.close()
   else connector=running
@@ -168,11 +175,13 @@ const aborts = new Map<string, AbortController>()
 import {active,selectProfile} from './profile'
 import {githubToken} from './github-secret'
 import {catalog,approvedSource} from './github'
+let profileEpoch=0
 ipcMain.handle('profile:current',()=>active())
 ipcMain.handle('profile:switch',(event,id:string)=>{
  if(aborts.size)throw Error('Дождитесь завершения запросов')
  endSession()
  selectProfile(id)
+ profileEpoch++
  event.sender.reload()
 })
 ipcMain.handle('profile:folder',async(_,create:boolean)=>{
@@ -521,21 +530,44 @@ import {hash,ledger,prepare,reserveSwitchAttempt,scan,switchRead} from './switch
 import {connectLimits,connectSources,connectPrompt,connectResult,deliverSwitchResult,readConnectJob} from './switch-connect'
 import {switchGooseLocal} from './switch-local'
 ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string)=>runSwitchQueue(event.sender,profile,action,id))
-async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:string,id:string,external=false){
- const s=loadSettings()
+function desktopAllowed(s:Settings){
+ return s.toolsEnabled&&s.githubEnabled&&s.githubRepo.toLowerCase()===demoRepo.toLowerCase()&&
+   !!s.githubBranch&&!/^(main|master|refs\/heads\/(main|master))$/i.test(s.githubBranch)
+}
+async function listDesktopJobs(profile:string){
+ const s=loadSettings(),epoch=profileEpoch
+ if(profile!==active()||!desktopAllowed(s))return {status:'BLOCKED',reason:'PROFILE_NOT_CONFIGURED'}
+ const token=githubToken()
+ const store=ledger(profileDir(),s)
+ const guard=()=>{
+   const now=loadSettings()
+   if(epoch!==profileEpoch||profile!==active()||!desktopAllowed(now)||now.githubRepo!==s.githubRepo||
+      now.githubBranch!==s.githubBranch||githubToken()!==token)throw Error('Профиль изменился')
+ }
+ let blocked:string|undefined
+ if(s.readOnly||!s.githubPublish)blocked='RESERVATION_DISABLED'
+ else if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir,{throwIfNoEntry:false})?.isDirectory())blocked='WORKDIR_NOT_CONFIGURED'
+ else try{switchGooseLocal(s);store.check(0)}catch{blocked='LOCAL_MODEL_OR_LIMITS'}
+ return desktopQueue(s,token,store,guard,blocked)
+}
+type DesktopRun={selected:JobSelection;demo:boolean;stage:(value:string)=>void;publishSummary:(value:ReturnType<typeof compactResult>)=>void}
+async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:string,id:string,external?:DesktopRun){
+ const s=loadSettings(),epoch=profileEpoch
  if(sender!==win?.webContents||active()!==profile||!s.toolsEnabled||!s.githubEnabled)throw Error('Проверьте профиль, инструменты и GitHub')
- if(external&&(action!=='run'||s.githubRepo.toLowerCase()!==demoRepo.toLowerCase()||externalBusy||aborts.size))
-   throw Error('Не настроен профиль DCH-CONNECT-01')
+ if(external&&(action!=='run'||!desktopAllowed(s)||externalBusy||aborts.size))
+   throw Error('Не настроен профиль DCH-CONNECT')
  const token=githubToken()
  const store=ledger(profileDir(),s)
  const guard=()=>{
   const now=loadSettings()
-  if(profile!==active()||!now.githubEnabled||!now.toolsEnabled||now.githubRepo!==s.githubRepo||now.githubBranch!==s.githubBranch||now.workDir!==s.workDir||now.model!==s.model||now.baseUrl!==s.baseUrl||now.apiKey!==s.apiKey||token!==githubToken())throw Error('Изменились настройки')
+  if(epoch!==profileEpoch||profile!==active()||!now.githubEnabled||!now.toolsEnabled||now.githubRepo!==s.githubRepo||now.githubBranch!==s.githubBranch||now.workDir!==s.workDir||now.model!==s.model||now.baseUrl!==s.baseUrl||now.apiKey!==s.apiKey||token!==githubToken())throw Error('Изменились настройки')
   if(['run','publish'].includes(action)&&(now.readOnly||!now.githubPublish))throw Error('Нужно разрешить публикацию GitHub и отключить режим только чтения')
  }
  const scope=s.githubRepo+' @ '+s.githubBranch
  if(external){
-   const consent=await dialog.showMessageBox(win!,{type:'warning',message:'Прочитать закреплённое задание DCH-CONNECT-01 для локального MCP?',detail:demoRepo+' @ '+s.githubBranch+'\n'+demoPath+'\nGit blob: '+demoBlob+'\nЭто разрешение только на чтение. Резерв и отправка потребуют отдельного подтверждения.',buttons:['Прочитать','Отмена'],defaultId:1,cancelId:1})
+   external.stage('APPROVAL')
+   const identity=external.demo?demoPath+'\nGit blob: '+demoBlob:'ID очереди: '+id+'\nРевизия исходников: '+external.selected.revision
+   const consent=await dialog.showMessageBox(win!,{type:'warning',message:'Прочитать закреплённое задание для локального MCP?',detail:scope+'\n'+identity+'\nЭто разрешение только на чтение. Резерв и отправка потребуют отдельного подтверждения.',buttons:['Прочитать','Отмена'],defaultId:1,cancelId:1})
    if(consent.response)throw Error('Отменено')
    guard()
  }
@@ -544,7 +576,7 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
  if(action==='list')return {scope,usage:store.usage(),rows:rows.map(r=>({...r,local:store.state(r.id)}))}
  const row=rows.find(x=>x.id===id)
  if(!row)throw Error('Обновите список. Версия изменилась.')
- if(external&&(row.path!==demoPath||row.sha!==demoBlob))throw Error('Закреплённое задание не найдено')
+ if(external&&(!allowedTask(row.path)||(external.demo&&(row.path!==demoPath||row.sha!==demoBlob))))throw Error('Закреплённое задание не найдено')
  if(action==='answer')return store.read(id)
  if(action==='view')return (await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.timeout(20000)))).body
  if(externalBusy||aborts.size||!['run','publish'].includes(action))throw Error('Дождитесь завершения активного запроса')
@@ -567,8 +599,9 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
   if(row.state!=='Новое'||store.state(id))throw Error('Повторный запуск заблокирован')
   if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir,{throwIfNoEntry:false})?.isDirectory())throw Error('Проверьте рабочую папку: Настройки → Файлы и команды')
   const loaded=await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.any([ctrl.signal,AbortSignal.timeout(20000)])))
-  const task=readConnectJob(loaded.body)
-  if(external&&task?.id!=='DCH-CONNECT-01')throw Error('Некорректное закреплённое задание')
+  const task=external?sourceReview(loaded.body):readConnectJob(loaded.body)
+  if(external&&(!task||(external.demo?task.id!=='DCH-CONNECT-01':task.revision!==external.selected.revision)))throw Error('Ревизия изменилась или тип задания недопустим')
+  external?.stage('SOURCES')
   const gooseLocal=switchGooseLocal(s)
   const inputs=task?task.sources.map(x=>x.path+' : '+x.start+'–'+x.end).join('\n'):''
   const sources=task?await switchRead('dch_source',()=>connectSources(s,token,task,async()=>{
@@ -577,6 +610,7 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
   },ctrl.signal)):[]
   const prompt=task?connectPrompt(task,sources):loaded.prompt
   reportText(prompt,token)
+  if(external){reportText(prompt,s.apiKey);store.check(prompt.length)}
   const key=profile+'/goose'
   let exe=trustedExe.get(key)||path.join(app.getPath('home'),'.local','bin','goose.exe')
   if(!fs.existsSync(exe)){
@@ -593,12 +627,28 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
    task?task.id+' · '+task.revision+'\n'+sources.map(s=>s.path+':'+s.start+'–'+s.end+' · '+s.sha+' · '+Buffer.byteLength(s.lines.join('\n'))+' байт').join('\n'):'',
    Buffer.byteLength(prompt)+' байт; '+prompt.length+' знаков запроса',prompt.slice(0,300)].join('\n'))
   trustedExe.set(key,exe)
+  external?.stage('ACP')
+  let usage:Usage|undefined
   const raw=await agentTurn('goose',exe,s.workDir,prompt,false,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),{
-   notify,localTextOnly:gooseLocal,
-   beforePrompt:sendSignal=>reserveSwitchAttempt(s,token,row,store,prompt.length,sendSignal,guard,()=>notify('Резервирование в GitHub'))
+   notify:label=>{notify(label);if(label==='Отправка запроса')external?.stage('MODEL')},localTextOnly:gooseLocal,
+   onUsage:external?value=>{usage=readUsage(value)}:undefined,
+   beforePrompt:async sendSignal=>{
+    if(external){
+     guard()
+     const current=await scan(s,token,AbortSignal.any([sendSignal,AbortSignal.timeout(12000)]))
+     const confirmed=current.find(x=>x.id===row.id)
+     if(!confirmed)throw Error('Версия изменилась')
+     if(confirmed.state!=='Новое')throw Error('Повторный запуск заблокирован')
+    }
+    return reserveSwitchAttempt(s,token,row,store,prompt.length,sendSignal,guard,()=>{
+     external?.stage('RESERVATION');notify('Резервирование в GitHub')
+    })
+   }
   })
   const answer=task?connectResult(raw,task,sources,{repo:s.githubRepo,taskPath:row.path,taskSha:row.sha,version:app.getVersion()}):raw
+  external?.stage('SAVING')
   store.save(id,reportText(answer,token))
+  if(external&&task)external.publishSummary(compactResult(answer,sources,{repo:s.githubRepo,revision:task.revision,model:gooseLocal.model,token,apiKey:s.apiKey,usage}))
   return answer
  }finally{externalBusy=false;aborts.delete(rid)}
 }

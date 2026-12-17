@@ -6,7 +6,7 @@ import {engineLaunch, initializeRequest, type Engine} from './agent-engine'
 export const reviewUrl='http://127.0.0.1:3786/mcp'
 
 type Notify=(message:string)=>void
-type Options={onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string, localTextOnly?:LocalTextOnly, beforePrompt?:(signal:AbortSignal)=>Promise<void>}
+type Options={onUsage?:(usage:unknown)=>void,onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string, localTextOnly?:LocalTextOnly, beforePrompt?:(signal:AbortSignal)=>Promise<void>}
 type Live={key:string,close:()=>void,ask:(text:string,signal:AbortSignal,notify:Notify)=>Promise<string>}
 let live:Live|undefined
 export function endSession(){live?.close();live=undefined}
@@ -122,6 +122,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         return
       }
       if(id!==pending)return
+      if(goose&&id>=3&&options.localTextOnly&&r&&typeof r==='object')options.onUsage?.(r.usage)
       if(error)return finish(engine+': '+String(error.message||error.code).slice(0,600))
       if(id===1){
         if(goose&&r.protocolVersion!==1)return finish('Нужен ACP 1')

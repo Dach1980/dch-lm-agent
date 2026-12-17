@@ -19,7 +19,16 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
  fs.mkdirSync(dir);fs.mkdirSync(other)
  const sha='a'.repeat(40),build={sha,version:'4.0.0-alpha.3.2'}
  let modelCalls=0,profile='default'
- const ctl=()=>localController(build,()=>profile,async()=>{modelCalls++;throw Error('Отменено')},()=>true)
+ const revA='c'.repeat(40),revB='d'.repeat(40),jobA='1'.repeat(64),jobB='2'.repeat(64)
+ const finished=new Set<string>()
+ const ctl=()=>localController(build,()=>profile,async(_,job,stage)=>{
+  if(!job){modelCalls++;throw Error('Отменено')}
+  if(job.jobId===jobA){stage('APPROVAL');throw Error('Отменено')}
+  modelCalls++;stage('MODEL');finished.add(job.jobId)
+  return {status:'QUOTES_VERIFIED',revision:job.revision,summary:[],tokens:{inputTokens:17,outputTokens:4}}
+ },()=>true,{binding:()=>profile,model:()=>'local-qwen',list:async()=>({status:'OK',jobs:[
+  {jobId:jobA,revision:revA,status:'READY'}, {jobId:jobB,revision:revB,status:finished.has(jobB)?'BLOCKED':'READY'}
+ ]})})
  let svc:Awaited<ReturnType<typeof serveLocal>>|undefined
  const clients:Client[]=[]
  try{
@@ -32,7 +41,7 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
   }
   const client=await connect(dir), wrong=await connect(other)
   const call=async(name:string,args:Record<string,string>={},c=client)=>(await c.callTool({name,arguments:args})).structuredContent as Record<string,unknown>
-  expect((await client.listTools()).tools.map(x=>x.name).sort()).toEqual(['dch_health','dch_result','dch_run_demo','dch_selftest','dch_status'])
+  expect((await client.listTools()).tools.map(x=>x.name).sort()).toEqual(['dch_health','dch_list_jobs','dch_result','dch_run_demo','dch_run_job','dch_selftest','dch_status'])
   expect(await call('dch_health')).toMatchObject({status:'DISCONNECTED'})
   svc=await serveLocal(dir,build,ctl())
   await expect(serveLocal(dir,build,ctl())).rejects.toMatchObject({code:'EADDRINUSE'})
@@ -59,10 +68,30 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
   profile='default'
   expect(await call('dch_run_demo')).toMatchObject({status:'BLOCKED'})
   expect(modelCalls).toBe(1)
+  expect(await call('dch_list_jobs')).toMatchObject({status:'OK',jobs:[{jobId:jobA},{jobId:jobB}]})
+  expect(await call('dch_run_job',{jobId:jobB,revision:revA})).toMatchObject({status:'BLOCKED'})
+  profile='pro'
+  expect(await call('dch_run_job',{jobId:jobB,revision:revB})).toMatchObject({status:'BLOCKED'})
+  profile='default'
+  const rejected=await call('dch_run_job',{jobId:jobA,revision:revA})
+  expect(rejected.status).toBe('STARTED')
+  await expect.poll(()=>call('dch_result',{runId:String(rejected.runId)})).toMatchObject({status:'CANCELLED',stage:'APPROVAL'})
+  expect(modelCalls).toBe(1)
+  const concurrent=await Promise.all([call('dch_run_job',{jobId:jobB,revision:revB}),call('dch_run_job',{jobId:jobB,revision:revB})])
+  expect(concurrent.map(x=>x.status).sort()).toEqual(['BLOCKED','STARTED'])
+  const started=concurrent.find(x=>x.status==='STARTED')!
+  await expect.poll(()=>call('dch_result',{runId:String(started.runId)})).toMatchObject({status:'QUOTES_VERIFIED',stage:'LOCAL_RESULT',tokens:{inputTokens:17,outputTokens:4}})
+  for(let i=0;i<5;i++){
+   await call('dch_status',{runId:String(started.runId)})
+   await call('dch_result',{runId:String(started.runId)})
+  }
+  expect(modelCalls).toBe(2)
   svc.close()
   expect(await call('dch_health')).toMatchObject({status:'DISCONNECTED'})
   svc=await serveLocal(dir,build,ctl())
   expect((await call('dch_health')).instanceId).not.toEqual(health.instanceId)
+  await call('dch_list_jobs')
+  expect(await call('dch_run_job',{jobId:jobB,revision:revB})).toMatchObject({status:'BLOCKED'})
  }finally{
   svc?.close()
   await Promise.all(clients.map(c=>c.close().catch(()=>{})))
@@ -78,9 +107,10 @@ it('real child STDIO works without an app; nothing claims to be connected',async
  try{
   execFileSync(process.execPath,['scripts/build-connect02.cjs',root],{env:{...process.env,GITHUB_SHA:'b'.repeat(40)}})
   await c.connect(new StdioClientTransport({command:process.execPath,args:[path.join(root,'dch-mcp.cjs')],stderr:'pipe'}))
-  expect((await c.listTools()).tools).toHaveLength(5)
+  expect((await c.listTools()).tools).toHaveLength(7)
   expect((await c.callTool({name:'dch_health',arguments:{}})).structuredContent).toMatchObject({status:'DISCONNECTED'})
   expect((await c.callTool({name:'dch_status',arguments:{runId:'../../etc'}})).isError).toBe(true)
+  expect((await c.callTool({name:'dch_run_job',arguments:{jobId:'a'.repeat(64),revision:'a'.repeat(40),text:'anything'}})).isError).toBe(true)
  }finally{
   await c.close().catch(()=>{})
   fs.rmSync(root,{recursive:true,force:true})

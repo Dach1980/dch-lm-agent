@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {connectPrompt,connectResult,connectSources,readConnectJob} from './switch-connect'
-import {instance,type Build,type Operation,type Reply} from '../shared/dch-connect02-ipc'
+import {instance,operations,type Build,type JobSelection,type Operation,type Reply} from '../shared/dch-connect02-ipc'
 import fixture from './dch-connect02-fixture.json'
 
 export const demoRepo='Dach1980/dch-lm-agent'
@@ -36,35 +36,74 @@ export async function selftest():Promise<Reply>{
  return {status:'PASS',kind:'fixture',checks:['pinned_git_blob','exact_lines','false_quote_rejected'],source,lines:checks,durationMs:Date.now()-started}
 }
 
-type Run={profile:string;started:number;status:string;result?:Reply}
-export function localController(build:Build,profile:()=>string,run:(profile:string)=>Promise<string>,available:()=>boolean){
+type Run={profile:string;started:number;status:string;phase:string;revision?:string;model:string;result?:Reply}
+type Selection={binding:string;checked:number;jobs:Map<string,string>}
+type QueueAccess={
+ binding:()=>string;
+ model:()=>string;
+ list:(profile:string)=>Promise<Reply>;
+}
+export function localController(build:Build,profile:()=>string,
+ run:(profile:string,selection:JobSelection|undefined,stage:(value:string)=>void)=>Promise<Reply>,
+ available:()=>boolean,queue?:QueueAccess){
  const instanceId=instance(),jobs=new Map<string,Run>()
- const caps=['dch_health','dch_selftest','dch_run_demo','dch_status','dch_result']
- return async(op:Operation,id?:string):Promise<Reply>=>{
+ const demoAttempts=new Set<string>()
+ let selection:Selection|undefined
+ const allowedStages=['QUEUE','APPROVAL','SOURCES','ACP','RESERVATION','MODEL','SAVING','LOCAL_RESULT']
+ const exposed=(j:Run,runId?:string):Reply=>({status:j.status,stage:j.phase,revision:j.revision,model:j.model,
+   kind:'live-model',sha:build.sha,tokens:'unknown',durationMs:Date.now()-j.started,runId})
+ return async(op:Operation,id?:string,selected?:JobSelection):Promise<Reply>=>{
   if(!available())return {status:'DISCONNECTED',reason:'NO_OPEN_WINDOW'}
-  if(op==='dch_health')return {status:'CONNECTED',version:build.version,sha:build.sha,instanceId,capabilities:caps}
+  if(op==='dch_health')return {status:'CONNECTED',version:build.version,sha:build.sha,instanceId,capabilities:[...operations]}
   if(op==='dch_selftest')return selftest()
-  if(op==='dch_run_demo'){
-   const p=profile()
-   if(jobs.size>=16||[...jobs.values()].some(j=>j.profile===p||j.status==='RUNNING'))return {status:'BLOCKED',reason:'ATTEMPT_ALREADY_REGISTERED'}
-   const runId=instance(),item:Run={profile:p,started:Date.now(),status:'RUNNING'}
+  if(op==='dch_list_jobs'){
+   if(!queue)return {status:'BLOCKED',reason:'PROFILE_NOT_CONFIGURED'}
+   const p=profile(),binding=queue.binding()
+   try{
+    const list=await queue.list(p)
+    if(profile()!==p||queue.binding()!==binding)return {status:'BLOCKED',reason:'PROFILE_CHANGED'}
+    if(list.status==='OK'){
+     const ready=(list.jobs as Array<JobSelection&{status:string}>).filter(x=>x.status==='READY')
+     selection={binding,checked:Date.now(),jobs:new Map(ready.map(x=>[x.jobId,x.revision]))}
+    }else if(selection?.binding===binding)selection=undefined
+    return list
+   }catch{if(selection?.binding===binding)selection=undefined;return {status:'BLOCKED',reason:'QUEUE_UNAVAILABLE'}}
+  }
+  if(op==='dch_run_demo'||op==='dch_run_job'){
+   const p=profile(),isDemo=op==='dch_run_demo'
+   if(!isDemo&&(!queue||!selected||!selection||selection.binding!==queue.binding()||
+     Date.now()-selection.checked>900000||selection.jobs.get(selected.jobId)!==selected.revision))
+     return {status:'BLOCKED',reason:'REFRESH_QUEUE_OR_REVISION_CHANGED'}
+   if(jobs.size>=32||[...jobs.values()].some(j=>j.status==='RUNNING')||(isDemo&&demoAttempts.has(p)))
+     return {status:'BLOCKED',reason:'ATTEMPT_ALREADY_REGISTERED'}
+   if(isDemo)demoAttempts.add(p)
+   else selection!.jobs.delete(selected!.jobId)
+   const binding=queue?.binding()
+   const runId=instance(),item:Run={profile:p,started:Date.now(),status:'RUNNING',phase:'QUEUE',revision:selected?.revision??fixture.revision,model:queue?.model()??'unknown'}
    jobs.set(runId,item)
    setImmediate(()=>{
-    void run(p).then(text=>{
-     const x=resultData(text)
+    void Promise.resolve().then(()=>{
+     if(profile()!==p||queue?.binding()!==binding)throw Error('Профиль изменился')
+     return run(p,selected,stage=>{if(allowedStages.includes(stage))item.phase=stage})
+    }).then(result=>{
      item.status='DONE'
-     item.result={status:String(x.status),source,lines:[109,147],kind:'live-model',durationMs:Date.now()-item.started,runId}
+     item.phase='LOCAL_RESULT'
+     item.result={...exposed(item,runId),...result}
     }).catch(error=>{
-     const cancelled=/Отменено|AbortError|aborted/i.test(String(error))
+     const message=String(error)
+     const cancelled=/Отменено|Остановлено|AbortError|aborted/i.test(message)
      item.status=cancelled?'CANCELLED':'BLOCKED'
-     item.result={status:item.status,reason:cancelled?'OPERATOR_CANCELLED':'LOCAL_SWITCH_PRECONDITION_OR_FAILURE',durationMs:Date.now()-item.started,runId,kind:'live-model'}
+     const reason=cancelled?'OPERATOR_CANCELLED':/Профиль|Изменились настройки/i.test(message)?'PROFILE_CHANGED':
+      /Версия изменилась|ревизия изменилась/i.test(message)?'REVISION_CHANGED':
+      /Повторный запуск|уже взято/i.test(message)?'ATTEMPT_ALREADY_REGISTERED':'LOCAL_SWITCH_PRECONDITION_OR_FAILURE'
+     item.result={...exposed(item,runId),reason}
     })
    })
-   return {status:'STARTED',runId,kind:'live-model'}
+   return {...exposed(item,runId),status:'STARTED'}
   }
   const j=id?jobs.get(id):undefined
   if(!j||j.profile!==profile())return {status:'NOT_FOUND'}
   if(op==='dch_result'&&j.result)return j.result
-  return {status:j.status,runId:id,durationMs:j.result?.durationMs??Date.now()-j.started,kind:'live-model'}
+  return j.result?{...exposed(j,id),model:j.result.model,tokens:j.result.tokens,durationMs:j.result.durationMs}:exposed(j,id)
  }
 }

@@ -26,7 +26,7 @@ async function main(){
   client=await connect(dir)
   const call=async(name,args={},c=client)=>(await c.callTool({name,arguments:args},undefined,{timeout:10000})).structuredContent
   const listed=(await client.listTools()).tools.map(x=>x.name).sort()
-  if(listed.join(',')!=='dch_health,dch_result,dch_run_demo,dch_selftest,dch_status')throw Error('STDIO catalog mismatch')
+  if(listed.join(',')!=='dch_health,dch_list_jobs,dch_result,dch_run_demo,dch_run_job,dch_selftest,dch_status')throw Error('STDIO catalog mismatch')
   if((await call('dch_health')).status!=='DISCONNECTED')throw Error('Connector accepted closed app')
   const absent=path.join(dir,'wrong pair');fs.mkdirSync(absent)
   fs.copyFileSync(path.join(dir,'dch-mcp.cjs'),path.join(absent,'dch-mcp.cjs'))
@@ -45,6 +45,11 @@ async function main(){
     !/^[a-f0-9]{32}$/.test(live.instanceId))throw Error('Live Portable identity mismatch')
   if((await call('dch_health',{},wrong)).status!=='DISCONNECTED')throw Error('Accepted unrelated pair')
   if((await call('dch_selftest')).status!=='PASS')throw Error('Live fixture failed')
+  const jobs=await call('dch_list_jobs')
+  if(jobs?.status!=='BLOCKED'||jobs.reason!=='PROFILE_NOT_CONFIGURED')throw Error('Fresh Portable must not read GitHub')
+  const rejected=await call('dch_run_job',{jobId:'a'.repeat(64),revision:sha})
+  if(rejected?.status!=='BLOCKED'||rejected.reason!=='REFRESH_QUEUE_OR_REVISION_CHANGED')throw Error('Unlisted job must be blocked before consent')
+
   for(let i=0;i<10;i++){
    const h=i%2?await call('dch_status',{runId:'a'.repeat(32)}):await call('dch_health')
    if(i%2?h.status!=='NOT_FOUND':h.instanceId!==live.instanceId)throw Error('Read check failed')
@@ -53,7 +58,7 @@ async function main(){
   for(let n=0;n<110&&exit===undefined;n++)await delay(500)
   if(exit!==0||fs.readFileSync(path.join(dir,'startup.ok'),'utf8')!==id)throw Error('Portable startup failed: '+exit)
   if((await call('dch_health')).status!=='DISCONNECTED')throw Error('Connector claimed closed app was live')
-  console.log('DCH_CONNECT02_WIN_PASS',sha,'initialize, list, IPC, selftest, wrong pair, disconnect')
+  console.log('DCH_CONNECT03_WIN_PASS',sha,'seven tools, live IPC, fixture, fresh-profile and unlisted-job refusals, wrong pair, disconnect')
   console.log('DCH_PORTABLE_BOOT_PASS: renderer, preload, ExcelJS workbook')
  }finally{
   if(app?.pid&&app.exitCode===null){
