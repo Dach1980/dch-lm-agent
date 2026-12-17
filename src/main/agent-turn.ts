@@ -11,6 +11,12 @@ type Options={onUsage?:(usage:unknown)=>void,onLimit?:(fragment:string)=>void,ap
 type Live={key:string,close:()=>void,ask:(text:string,signal:AbortSignal,notify:Notify)=>Promise<string>}
 let live:Live|undefined
 export function endSession(){live?.close();live=undefined}
+function acpAbort(signal:AbortSignal){
+ return signal.reason?.name==='TimeoutError'
+  ?new SwitchFailure('ACP_DEADLINE','Остановлено: истёк заданный срок ACP')
+  :new SwitchFailure('OPERATOR_CANCELLED','Остановлено')
+}
+
 
 export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review:boolean,signal:AbortSignal,options:Options={}):Promise<string>{
   const spec=engineLaunch(engine,exe)
@@ -24,7 +30,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
   endSession()
   notify('Запуск · '+engine)
   return new Promise((resolve,reject)=>{
-    if(signal.aborted)return reject(new SwitchFailure('OPERATOR_CANCELLED','Остановлено'))
+    if(signal.aborted)return reject(acpAbort(signal))
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>
       ['PATH','SYSTEMROOT','WINDIR','TEMP','TMP','HOME','USERPROFILE','APPDATA','LOCALAPPDATA','LANG','COMSPEC','PATHEXT','PROGRAMDATA'].includes(k.toUpperCase())))
     let child:ReturnType<typeof spawn>
@@ -77,7 +83,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       }else close()
       resolve(result)
     }
-    const cancel=()=>finish('Остановлено','OPERATOR_CANCELLED')
+    const cancel=()=>{const failure=acpAbort(signal);finish(failure.message,failure.code,failure)}
     const deadline=()=>setTimeout(()=>finish('Превышено время ожидания движка (12 мин)','ACP_DEADLINE'),720000)
     let timer=deadline()
     signal.addEventListener('abort',cancel,{once:true})
@@ -147,7 +153,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         if(options.localTextOnly)try{requireChatMode(r)}catch(error){return finish((error as Error).message,'ACP_CHAT_NOT_CONFIRMED')}
         const prompt=()=>{
           if(done)return
-          if(signal.aborted||handoff.signal.aborted)return finish('Остановлено до отправки','OPERATOR_CANCELLED')
+          if(signal.aborted||handoff.signal.aborted)return cancel()
           if(!stdin.writable)return finish('ACP закрыл канал до отправки','ACP_CHANNEL_WRITE_FAILED')
           notify('Отправка запроса')
           pending=3
@@ -157,14 +163,14 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         if(!options.beforePrompt){prompt();return}
         // Prepare and send within this one ACP session. Ignore duplicate handshake responses.
         pending=0
-        if(signal.aborted)return finish('Остановлено до отправки','OPERATOR_CANCELLED')
+        if(signal.aborted)return cancel()
         if(!stdin.writable)return finish('ACP не готов к отправке','ACP_CHANNEL_WRITE_FAILED')
         const before=options.beforePrompt
         const sendSignal=AbortSignal.any([signal,handoff.signal])
         void Promise.resolve().then(()=>{sendSignal.throwIfAborted();return before(sendSignal)}).then(prompt)
           .catch(error=>{
             if(error instanceof SwitchFailure)return finish(error.message,error.code,error)
-            if(sendSignal.aborted)return finish('Остановлено до отправки','OPERATOR_CANCELLED')
+            if(sendSignal.aborted)return cancel()
             return finish('Не удалось подготовить резерв','RESERVATION_PRECHECK_FAILED')
           })
       }else if(id>=3){

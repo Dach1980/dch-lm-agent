@@ -100,3 +100,11 @@ it('does not open a session, write or send for an already cancelled run',async()
  expect(t.events).toEqual([])
  expect(t.writes()).toBe(0);expect(t.store.usage().count).toBe(0)
 })
+it('reports an actual AbortSignal deadline without spawning or reserving',async()=>{
+ const signal=AbortSignal.timeout(1)
+ await new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}))
+ await expect(agentTurn('goose',path.resolve('goose.exe'),process.cwd(),'input',false,signal,{
+  localTextOnly:{host:'http://127.0.0.1:1234',model:'fixture',apiKey:'fixture'}
+ })).rejects.toMatchObject({code:'ACP_DEADLINE'})
+ expect(childProcess.spawn).not.toHaveBeenCalled()
+})
