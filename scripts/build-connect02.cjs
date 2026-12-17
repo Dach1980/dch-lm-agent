@@ -1,0 +1,12 @@
+const fs=require('node:fs')
+const path=require('node:path')
+const {execFileSync}=require('node:child_process')
+const esbuild=require('esbuild')
+const {version}=require('../package.json')
+const sha=(process.env.GITHUB_SHA??execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'})).trim().toLowerCase()
+if(!/^[a-f0-9]{40}$/.test(sha))throw Error('Full commit SHA required')
+const dir=path.resolve(process.argv[2]||'dist/dch-mcp')
+fs.mkdirSync(dir,{recursive:true})
+esbuild.buildSync({entryPoints:['connector/dch-connect02-entry.ts'],bundle:true,platform:'node',target:'node22',
+ format:'cjs',define:{__DCH_CONNECT_BUILD__:JSON.stringify({version,sha})},outfile:path.join(dir,'dch-mcp.cjs'),legalComments:'eof'})
+fs.writeFileSync(path.join(dir,'dch-mcp.bundle.json'),JSON.stringify({version,sha})+'\n')

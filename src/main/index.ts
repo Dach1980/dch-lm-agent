@@ -21,7 +21,33 @@ ipcMain.handle('github:open-report', async (_e, url:unknown)=>{
   await shell.openExternal(url)
 })
 
+import {serveLocal,type Build} from '../shared/dch-connect02-ipc'
+import {demoBlob,demoPath,demoRepo,localController} from './dch-connect02'
+declare const __DCH_MAIN_BUILD__: Build
 let win: BrowserWindow | null = null
+let connector: Awaited<ReturnType<typeof serveLocal>>|undefined
+let connectorClosing=false
+async function startConnect02(){
+ const pair=process.env.PORTABLE_EXECUTABLE_DIR
+ if(!app.isPackaged||process.platform!=='win32'||!pair||!path.isAbsolute(pair)||connectorClosing)return
+ try{
+  const marker=path.join(pair,'dch-mcp.bundle.json')
+  const st=fs.lstatSync(marker)
+  if(!st.isFile()||st.isSymbolicLink()||st.size>512)return
+  const bundle=JSON.parse(fs.readFileSync(marker,'utf8'))
+  if(bundle?.sha!==__DCH_MAIN_BUILD__.sha||bundle?.version!==app.getVersion()||__DCH_MAIN_BUILD__.version!==app.getVersion())return
+  const invoke=localController(__DCH_MAIN_BUILD__,active,async p=>{
+   const result=await runSwitchQueue(win!.webContents,p,'run',hash(demoPath+'\n'+demoBlob),true)
+   if(typeof result!=='string')throw Error('Missing local Switch result')
+   return result
+  },()=>!!win&&!win.isDestroyed()&&!connectorClosing)
+  const running=await serveLocal(pair,__DCH_MAIN_BUILD__,invoke)
+  if(connectorClosing)running.close()
+  else connector=running
+ }catch(e){if(smokeDir)fs.appendFileSync(path.join(smokeDir,'startup.log'),'DCH_CONNECT02_START_FAILED '+String(e)+'\n')}
+}
+app.on('before-quit',()=>{connectorClosing=true;connector?.close()})
+
 // Only the packaged CI copy uses a fresh profile and exits after the renderer is ready.
 const smokeId = process.env.DCH_SMOKE_ID
 const smokeDir = app.isPackaged && smokeId && /^[a-f0-9-]{36}$/.test(smokeId)
@@ -125,6 +151,13 @@ if (smokeDir) {
         const copy = new ExcelJS.Workbook()
         await copy.xlsx.load(await book.xlsx.writeBuffer())
         if(copy.worksheets[0].getCell('B1').value !== 42) throw Error('Workbook read failed')
+        if(process.env.DCH_CONNECT_SMOKE==='1'){
+          for(let n=0;n<160&&!fs.existsSync(path.join(smokeDir,'connector.ok'));n++)
+            await new Promise(r=>setTimeout(r,150))
+          if(!fs.existsSync(path.join(smokeDir,'connector.ok')))throw Error('Live Portable connector check missing')
+          connectorClosing=true
+          connector?.close()
+        }
         fs.writeFileSync(path.join(smokeDir,'startup.ok'),smokeId!,{flag:'wx'})
         app.exit(0)
       } catch(e) { fs.appendFileSync(path.join(smokeDir,'startup.log'),String(e)); app.exit(1) }
@@ -199,7 +232,7 @@ else {
     const p = launchArgs(argv)
     if (p.length) win.webContents.send('attach:paths', p)
   })
-  app.whenReady().then(() => { if (app.isPackaged && !smokeDir) app.setAsDefaultProtocolClient('lmagent'); createWindow(); detectShells().then(i => (shellInfo = i)) })
+  app.whenReady().then(() => { if (app.isPackaged && !smokeDir) app.setAsDefaultProtocolClient('lmagent'); createWindow(); void startConnect02(); detectShells().then(i => (shellInfo = i)) })
   app.on('window-all-closed', () => app.quit())
 }
 
@@ -484,12 +517,15 @@ ipcMain.handle('queue:grant',async(_,folder:string)=>{
  return true
 })
 
-import {ledger,prepare,reserveSwitchAttempt,scan,switchRead} from './switch'
+import {hash,ledger,prepare,reserveSwitchAttempt,scan,switchRead} from './switch'
 import {connectLimits,connectSources,connectPrompt,connectResult,deliverSwitchResult,readConnectJob} from './switch-connect'
 import {switchGooseLocal} from './switch-local'
-ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string)=>{
+ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string)=>runSwitchQueue(event.sender,profile,action,id))
+async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:string,id:string,external=false){
  const s=loadSettings()
- if(event.sender!==win?.webContents||active()!==profile||!s.toolsEnabled||!s.githubEnabled)throw Error('Проверьте профиль, инструменты и GitHub')
+ if(sender!==win?.webContents||active()!==profile||!s.toolsEnabled||!s.githubEnabled)throw Error('Проверьте профиль, инструменты и GitHub')
+ if(external&&(action!=='run'||s.githubRepo.toLowerCase()!==demoRepo.toLowerCase()||externalBusy||aborts.size))
+   throw Error('Не настроен профиль DCH-CONNECT-01')
  const token=githubToken()
  const store=ledger(profileDir(),s)
  const guard=()=>{
@@ -498,18 +534,24 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
   if(['run','publish'].includes(action)&&(now.readOnly||!now.githubPublish))throw Error('Нужно разрешить публикацию GitHub и отключить режим только чтения')
  }
  const scope=s.githubRepo+' @ '+s.githubBranch
+ if(external){
+   const consent=await dialog.showMessageBox(win!,{type:'warning',message:'Прочитать закреплённое задание DCH-CONNECT-01 для локального MCP?',detail:demoRepo+' @ '+s.githubBranch+'\n'+demoPath+'\nGit blob: '+demoBlob+'\nЭто разрешение только на чтение. Резерв и отправка потребуют отдельного подтверждения.',buttons:['Прочитать','Отмена'],defaultId:1,cancelId:1})
+   if(consent.response)throw Error('Отменено')
+   guard()
+ }
  const rows=await switchRead('dch_queue',()=>scan(s,token,AbortSignal.timeout(20000)))
  guard()
  if(action==='list')return {scope,usage:store.usage(),rows:rows.map(r=>({...r,local:store.state(r.id)}))}
  const row=rows.find(x=>x.id===id)
  if(!row)throw Error('Обновите список. Версия изменилась.')
+ if(external&&(row.path!==demoPath||row.sha!==demoBlob))throw Error('Закреплённое задание не найдено')
  if(action==='answer')return store.read(id)
  if(action==='view')return (await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.timeout(20000)))).body
  if(externalBusy||aborts.size||!['run','publish'].includes(action))throw Error('Дождитесь завершения активного запроса')
  const ctrl=new AbortController(),rid='switch-'+id
  externalBusy=true
  aborts.set(rid,ctrl)
- const notify=(label:string)=>{if(!event.sender.isDestroyed())event.sender.send('engine:step',rid,label)}
+ const notify=(label:string)=>{if(!sender.isDestroyed())sender.send('engine:step',rid,label)}
  try{
   const confirm=async(message:string,detail:string)=>{
    const choice=await dialog.showMessageBox(win!,{type:'warning',message,detail:scope+'\n'+detail,buttons:['Подтвердить','Отмена'],defaultId:1,cancelId:1})
@@ -526,6 +568,7 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
   if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir,{throwIfNoEntry:false})?.isDirectory())throw Error('Проверьте рабочую папку: Настройки → Файлы и команды')
   const loaded=await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.any([ctrl.signal,AbortSignal.timeout(20000)])))
   const task=readConnectJob(loaded.body)
+  if(external&&task?.id!=='DCH-CONNECT-01')throw Error('Некорректное закреплённое задание')
   const gooseLocal=switchGooseLocal(s)
   const inputs=task?task.sources.map(x=>x.path+' : '+x.start+'–'+x.end).join('\n'):''
   const sources=task?await switchRead('dch_source',()=>connectSources(s,token,task,async()=>{
@@ -558,4 +601,4 @@ ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string
   store.save(id,reportText(answer,token))
   return answer
  }finally{externalBusy=false;aborts.delete(rid)}
-})
+}

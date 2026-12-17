@@ -13,6 +13,6 @@ if (dir && /^[a-f0-9-]{36}$/.test(process.env.DCH_SMOKE_ID || '')) {
     wc.on('did-fail-load',(_,code,msg)=>log(code+' '+msg))
     wc.on('preload-error',(_,file,e)=>log(e.stack))
   })
-  setTimeout(()=>{log('timeout');app.exit(1)},45000).unref()
+  setTimeout(()=>{log('timeout');app.exit(1)},process.env.DCH_CONNECT_SMOKE==='1'?105000:45000).unref()
   try { require('../out/main/index.js') } catch(e) { log(e.stack); app.exit(1) }
 } else require('../out/main/index.js')

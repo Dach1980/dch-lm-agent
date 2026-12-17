@@ -1,0 +1,158 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import net from 'node:net'
+import {execFileSync} from 'node:child_process'
+import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
+
+export const operations=['dch_health','dch_selftest','dch_run_demo','dch_status','dch_result'] as const
+export type Operation=typeof operations[number]
+export type Reply=Record<string,unknown>
+export type Build={version:string;sha:string}
+type Lease={instanceId:string;token:string}
+const fullSha=/^[a-f0-9]{40}$/
+const keyPattern=/^[a-f0-9]{64}$/
+const idPattern=/^[a-f0-9]{32}$/
+const maxBytes=4096
+const mac=(token:string,body:string)=>createHmac('sha256',Buffer.from(token,'hex')).update(body).digest('hex')
+const validMac=(a:unknown,b:string)=>typeof a==='string'&&keyPattern.test(a)&&timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))
+export const instance=()=>randomBytes(16).toString('hex')
+const windows=()=>process.platform==='win32'
+function location(pair:string,build:Build){
+ if(!fullSha.test(build.sha))throw Error('Invalid build identity')
+ const base=fs.realpathSync(pair)
+ const id=createHash('sha256').update((windows()?base.toLowerCase():base)+'\0'+build.sha).digest('hex').slice(0,20)
+ const parent=windows()?process.env.LOCALAPPDATA:path.join(os.homedir(),'.local','share')
+ if(!parent||!path.isAbsolute(parent))throw Error('Missing user data directory')
+ return path.join(parent,'dch-mcp-'+id)
+}
+export function socketPath(dir:string){
+ // One listener per canonical pair AND user data directory, even if Electron's lock fails.
+ return windows()?'\\\\.\\pipe\\dch-connect02-'+createHash('sha256').update(dir.toLowerCase()).digest('hex').slice(0,40):path.join(dir,'live.sock')
+}
+function ensurePrivate(dir:string,write:boolean){
+ if(write)fs.mkdirSync(dir,{recursive:true,mode:0o700})
+ const st=fs.lstatSync(dir)
+ if(!st.isDirectory()||st.isSymbolicLink())throw Error('Invalid IPC directory')
+ if(!windows()){
+  if(st.uid!==process.getuid?.()||(st.mode&0o077)!==0)throw Error('Unsafe IPC directory')
+  return
+ }
+ const root=process.env.SystemRoot
+ if(!root||!path.isAbsolute(root))throw Error('Missing SystemRoot')
+ // A dedicated directory is owner-only before any lease is written. No secrets in arguments.
+ const snippet=`
+ $ErrorActionPreference='Stop'
+ $d=$env:DCH_CONNECT_ACL_DIR
+ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+ if((Get-Item -LiteralPath $d -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'reparse'}
+ $existing=Get-Acl -LiteralPath $d
+ if($existing.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value){throw 'owner'}
+ ${write?`$acl=New-Object Security.AccessControl.DirectorySecurity
+ $acl.SetOwner($sid)
+ $acl.SetAccessRuleProtection($true,$false)
+ $rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+ $acl.AddAccessRule($rule)
+ Set-Acl -LiteralPath $d -AclObject $acl`:''}
+ $acl=Get-Acl -LiteralPath $d
+ if(-not $acl.AreAccessRulesProtected){throw 'inheritance'}
+ foreach($r in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){if($r.IdentityReference.Value -ne $sid.Value){throw 'access'}}
+ `
+ execFileSync(path.join(root,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+  ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(snippet,'utf16le').toString('base64')],
+  {env:{...process.env,DCH_CONNECT_ACL_DIR:dir},windowsHide:true,stdio:'ignore',timeout:8000})
+}
+function serverLease(dir:string):Lease|null{
+ try{
+  ensurePrivate(dir,false)
+  const file=path.join(dir,'endpoint.json'), st=fs.lstatSync(file)
+  if(st.isSymbolicLink()||!st.isFile()||st.size>512)return null
+  const v=JSON.parse(fs.readFileSync(file,'utf8'))
+  return idPattern.test(v?.instanceId)&&keyPattern.test(v?.token)?v:null
+ }catch{return null}
+}
+function frame(sock:net.Socket,callback:(data:string)=>void){
+ let data='',done=false
+ sock.setEncoding('utf8').setTimeout(6000)
+ sock.on('timeout',()=>sock.destroy())
+ sock.on('data',chunk=>{
+  if(done)return sock.destroy()
+  data+=chunk
+  if(Buffer.byteLength(data)>maxBytes)return sock.destroy()
+  const i=data.indexOf('\n')
+  if(i>=0){done=true;if(i!==data.length-1)return sock.destroy();callback(data.slice(0,i))}
+ })
+}
+export async function serveLocal(pair:string,build:Build,dispatch:(op:Operation,runId?:string)=>Promise<Reply>|Reply){
+ const dir=location(pair,build)
+ ensurePrivate(dir,true)
+ const lease={instanceId:instance(),token:randomBytes(32).toString('hex')}
+ const endpoint=socketPath(dir)
+ const nonces=new Set<string>(), connections=new Set<net.Socket>()
+ let closed=false
+ const server=net.createServer(sock=>{
+  if(closed||connections.size>=12)return sock.destroy()
+  connections.add(sock)
+  sock.on('error',()=>{})
+  sock.once('close',()=>connections.delete(sock))
+  frame(sock,txt=>{
+   let m
+   try{m=JSON.parse(txt)}catch{return sock.destroy()}
+   if(!m||typeof m.body!=='string'||!validMac(m.auth,mac(lease.token,m.body)))return sock.destroy()
+   let r
+   try{r=JSON.parse(m.body)}catch{return sock.destroy()}
+   if(!r||!idPattern.test(r.nonce)||r.sha!==build.sha||r.instanceId!==lease.instanceId||
+     !operations.includes(r.op)||nonces.has(r.nonce)||nonces.size>=16384||
+     (['dch_status','dch_result'].includes(r.op)?!idPattern.test(r.runId):r.runId!==undefined)||
+     Object.keys(r).some(k=>!['nonce','sha','instanceId','op','runId'].includes(k)))return sock.destroy()
+   nonces.add(r.nonce)
+   void Promise.resolve().then(()=>dispatch(r.op,r.runId)).catch(()=>({status:'FAILED',reason:'LOCAL_CHECK_FAILED'})).then(result=>{
+    const body=JSON.stringify({nonce:r.nonce,instanceId:lease.instanceId,result})
+    if(Buffer.byteLength(body)>2700)return sock.destroy()
+    if(!closed)sock.end(JSON.stringify({body,auth:mac(lease.token,body)})+'\n')
+   })
+  })
+ })
+ await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(endpoint,resolve)})
+ server.on('error',()=>{})
+ const leaseFile=path.join(dir,'endpoint.json'), temp=path.join(dir,lease.instanceId+'.tmp')
+ const close=()=>{
+  if(closed)return
+  closed=true
+  try{if(JSON.parse(fs.readFileSync(leaseFile,'utf8')).instanceId===lease.instanceId)fs.unlinkSync(leaseFile)}catch{}
+  for(const sock of connections)sock.destroy()
+  server.close()
+ }
+ try{fs.writeFileSync(temp,JSON.stringify(lease),{flag:'wx',mode:0o600});fs.renameSync(temp,leaseFile)}
+ catch(e){close();try{fs.unlinkSync(temp)}catch{};throw e}
+ return {instanceId:lease.instanceId,close}
+}
+export async function callLocal(pair:string,build:Build,op:Operation,runId?:string,signal?:AbortSignal):Promise<Reply>{
+ const disconnected={status:'DISCONNECTED',reason:'NO_MATCHING_LIVE_APP'}
+ if(signal?.aborted)return {status:'CANCELLED'}
+ let dir:string
+ try{dir=location(pair,build)}catch{return disconnected}
+ const lease=serverLease(dir)
+ if(!lease)return disconnected
+ const nonce=instance(),body=JSON.stringify({nonce,sha:build.sha,instanceId:lease.instanceId,op,runId})
+ return new Promise(resolve=>{
+  let settled=false
+  const sock=net.createConnection(socketPath(dir))
+  const finish=(r:Reply)=>{if(settled)return;settled=true;signal?.removeEventListener('abort',cancel);sock.destroy();resolve(r)}
+  const cancel=()=>finish({status:'CANCELLED'})
+  signal?.addEventListener('abort',cancel,{once:true})
+  if(signal?.aborted)return cancel()
+  sock.on('error',()=>finish(disconnected))
+  sock.on('close',()=>finish(disconnected))
+  sock.once('connect',()=>sock.write(JSON.stringify({body,auth:mac(lease.token,body)})+'\n'))
+  frame(sock,txt=>{
+   try{
+    const m=JSON.parse(txt)
+    if(typeof m?.body!=='string'||!validMac(m.auth,mac(lease.token,m.body)))return finish(disconnected)
+    const r=JSON.parse(m.body)
+    if(r?.nonce!==nonce||r.instanceId!==lease.instanceId||!r.result||typeof r.result!=='object')return finish(disconnected)
+    return finish(r.result)
+   }catch{return finish(disconnected)}
+  })
+ })
+}

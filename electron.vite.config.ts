@@ -8,7 +8,7 @@ if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('DCH build requires a full Git 
 const build = {version,sha,builtAt:new Date().toISOString()}
 
 export default defineConfig({
-  main: { plugins: [externalizeDepsPlugin()] },
+  main: { plugins: [externalizeDepsPlugin()], define: { __DCH_MAIN_BUILD__: JSON.stringify(build) } },
   preload: { plugins: [externalizeDepsPlugin()] },
   renderer: { define: { __DCH_BUILD__: JSON.stringify(build) } }
 })
