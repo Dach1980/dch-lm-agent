@@ -1,3 +1,4 @@
+import {SwitchFailure,desktopFailure} from './switch-failure'
 import {createHash} from 'node:crypto'
 import {connectPrompt,connectResult,connectSources,readConnectJob} from './switch-connect'
 import {instance,operations,type Build,type JobSelection,type Operation,type Reply} from '../shared/dch-connect02-ipc'
@@ -49,7 +50,7 @@ export function localController(build:Build,profile:()=>string,
  const instanceId=instance(),jobs=new Map<string,Run>()
  const demoAttempts=new Set<string>()
  let selection:Selection|undefined
- const allowedStages=['QUEUE','APPROVAL','SOURCES','ACP','RESERVATION','MODEL','SAVING','LOCAL_RESULT']
+ const allowedStages=['QUEUE','APPROVAL','SOURCES','ACP','QUEUE_RESCAN','RESERVATION','MODEL','SAVING','LOCAL_RESULT']
  const exposed=(j:Run,runId?:string):Reply=>({status:j.status,stage:j.phase,revision:j.revision,model:j.model,
    kind:'live-model',sha:build.sha,tokens:'unknown',durationMs:Date.now()-j.started,runId})
  return async(op:Operation,id?:string,selected?:JobSelection):Promise<Reply>=>{
@@ -83,19 +84,15 @@ export function localController(build:Build,profile:()=>string,
    jobs.set(runId,item)
    setImmediate(()=>{
     void Promise.resolve().then(()=>{
-     if(profile()!==p||queue?.binding()!==binding)throw Error('Профиль изменился')
+     if(profile()!==p||queue?.binding()!==binding)throw new SwitchFailure('PROFILE_CHANGED','Профиль изменился')
      return run(p,selected,stage=>{if(allowedStages.includes(stage))item.phase=stage})
     }).then(result=>{
      item.status='DONE'
      item.phase='LOCAL_RESULT'
      item.result={...exposed(item,runId),...result}
     }).catch(error=>{
-     const message=String(error)
-     const cancelled=/Отменено|Остановлено|AbortError|aborted/i.test(message)
-     item.status=cancelled?'CANCELLED':'BLOCKED'
-     const reason=cancelled?'OPERATOR_CANCELLED':/Профиль|Изменились настройки/i.test(message)?'PROFILE_CHANGED':
-      /Версия изменилась|ревизия изменилась/i.test(message)?'REVISION_CHANGED':
-      /Повторный запуск|уже взято/i.test(message)?'ATTEMPT_ALREADY_REGISTERED':'LOCAL_SWITCH_PRECONDITION_OR_FAILURE'
+     const {status,reason}=desktopFailure(error)
+     item.status=status
      item.result={...exposed(item,runId),reason}
     })
    })

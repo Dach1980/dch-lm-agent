@@ -1,3 +1,6 @@
+import {SwitchFailure} from './switch-failure'
+import {agentTurn} from './agent-turn'
+import {ledger,queue,recheckQueueBeforeReserve,reserveSwitchAttempt} from './switch'
 import {it,expect} from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -22,8 +25,8 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
  const revA='c'.repeat(40),revB='d'.repeat(40),jobA='1'.repeat(64),jobB='2'.repeat(64)
  const finished=new Set<string>()
  const ctl=()=>localController(build,()=>profile,async(_,job,stage)=>{
-  if(!job){modelCalls++;throw Error('Отменено')}
-  if(job.jobId===jobA&&!rejectedFirst){rejectedFirst=true;stage('APPROVAL');throw Error('Отменено')}
+  if(!job){modelCalls++;throw new SwitchFailure('OPERATOR_CANCELLED','Отменено')}
+  if(job.jobId===jobA&&!rejectedFirst){rejectedFirst=true;stage('APPROVAL');throw new SwitchFailure('OPERATOR_CANCELLED','Отменено')}
   modelCalls++;stage('MODEL');finished.add(job.jobId)
   return {status:'QUOTES_VERIFIED',revision:job.revision,summary:[],tokens:{inputTokens:17,outputTokens:4}}
  },()=>true,{binding:()=>profile,model:()=>'local-qwen',list:async()=>({status:'OK',jobs:[
@@ -104,6 +107,65 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
   fs.rmSync(root,{recursive:true,force:true})
  }
 },45000)
+
+it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('real STDIO + IPC + child ACP preserve safe pre-prompt failures without reservation or prompt',async()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'dch-diag-'))
+ const old=[process.env.HOME,process.env.LOCALAPPDATA]
+ process.env.HOME=root;process.env.LOCALAPPDATA=root
+ const dir=path.join(root,'pair'),work=path.join(root,'work')
+ fs.mkdirSync(dir);fs.mkdirSync(work)
+ const trace=path.join(work,'trace'),scenario=path.join(work,'scenario')
+ fs.writeFileSync(path.join(work,'acp'),[
+  "const fs=require('node:fs');const scenario=fs.readFileSync('scenario','utf8');",
+  "require('node:readline').createInterface({input:process.stdin}).on('line',line=>{",
+  "const {id,method}=JSON.parse(line);fs.appendFileSync('trace',method+'\\n');",
+  "const out=(result)=>console.log(JSON.stringify({jsonrpc:'2.0',id,result}));",
+  "const deny=()=>console.log(JSON.stringify({jsonrpc:'2.0',id,error:{code:-32603,message:'private-token sample path C:/secret'}}));",
+  "if(method==='initialize'){if(scenario==='close')process.exit(19);if(scenario==='invalid'){console.log('not json');return}if(scenario==='initialize')deny();else out({protocolVersion:scenario==='version'?2:1})}",
+  "if(method==='session/new'){if(scenario==='session')deny();else out({sessionId:'fixture',modes:{currentModeId:scenario==='mode'?'auto':'chat'}})}",
+  "});"
+ ].join('\n'))
+ const build={version:'4.0.0-alpha.3.2',sha:'e'.repeat(40)}, rev='d'.repeat(40)
+ const target={githubRepo:'Dach1980/dch-lm-agent',githubBranch:'work'}
+ const row=queue([{path:'docs/audit/tasks/TEST.md',type:'blob',sha:'c'.repeat(40)}])[0]
+ const store=ledger(work,target)
+ let scenarioName='',writes=0
+ const c=new Client({name:'connect03-diag',version:'1'})
+ let svc:Awaited<ReturnType<typeof serveLocal>>|undefined
+ try{
+  execFileSync(process.execPath,['scripts/build-connect02.cjs',dir],{env:{...process.env,GITHUB_SHA:build.sha}})
+  await c.connect(new StdioClientTransport({command:process.execPath,args:[path.join(dir,'dch-mcp.cjs')],stderr:'pipe'}))
+  svc=await serveLocal(dir,build,localController(build,()=>'default',async()=>{
+   await agentTurn('goose',scenarioName==='spawn'?path.join(work,'absent.exe'):process.execPath,work,'must not be delivered',false,AbortSignal.timeout(6000),{
+    localTextOnly:{host:'http://127.0.0.1:1234',model:'fixture',apiKey:'fixture'},
+    beforePrompt:async signal=>{
+     await recheckQueueBeforeReserve(target,'',row.id,signal,()=>{},async()=>scenarioName==='scan'?new Response('',{status:503}):Response.json({tree:[{type:'blob',path:row.path,sha:row.sha}]}))
+     await reserveSwitchAttempt(target,'',row,store,1,signal,()=>{},()=>{},async()=>{
+      writes++;return new Response('',{status:503})
+     })
+    }
+   })
+   throw Error('Unexpected successful run')
+  },()=>true,{binding:()=>'default',model:()=>'fixture',list:async()=>({status:'OK',jobs:[{jobId:row.id,revision:rev,status:'READY'}]})}))
+  const call=async(name:string,args:Record<string,string>={})=>(await c.callTool({name,arguments:args})).structuredContent as Record<string,unknown>
+  for(const [name,reason] of [['spawn','ACP_SPAWN_FAILED'],['close','ACP_PROCESS_CLOSED'],['invalid','ACP_PROTOCOL_INVALID'],['initialize','ACP_INITIALIZE_FAILED'],['version','ACP_VERSION_UNSUPPORTED'],['session','ACP_SESSION_NEW_FAILED'],['mode','ACP_CHAT_NOT_CONFIRMED'],['scan','QUEUE_RESCAN_FAILED'],['reserve','RESERVATION_WRITE_UNCONFIRMED']]){
+   scenarioName=name;fs.writeFileSync(scenario,name);fs.writeFileSync(trace,'')
+   await call('dch_list_jobs')
+   const run=await call('dch_run_job',{jobId:row.id,revision:rev})
+   expect(run.status).toBe('STARTED')
+   const read=()=>call('dch_result',{runId:String(run.runId)})
+   await expect.poll(read,{timeout:6500}).toMatchObject({status:'BLOCKED',reason})
+   expect(JSON.stringify(await read())).not.toMatch(/private-token|C:\/secret/)
+   expect(fs.readFileSync(trace,'utf8')).not.toContain('session/prompt')
+   expect(store.usage().count).toBe(0)
+   expect(writes).toBe(name==='reserve'?1:0)
+  }
+ }finally{
+  svc?.close();await c.close().catch(()=>{})
+  for(const [i,k] of ['HOME','LOCALAPPDATA'].entries())if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i]
+  fs.rmSync(root,{recursive:true,force:true})
+ }
+},90000)
 
 it('real child STDIO works without an app; nothing claims to be connected',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'dch8stdio-'))

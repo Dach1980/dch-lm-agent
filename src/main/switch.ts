@@ -1,3 +1,4 @@
+import {SwitchFailure} from './switch-failure'
 import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,6 +19,20 @@ export async function scan(s:GitTarget,token:string,signal:AbortSignal,fetcher=f
  if(tree.truncated||!Array.isArray(tree.tree))throw Error('Неполный каталог GitHub')
  return queue(tree.tree)
 }
+export async function recheckQueueBeforeReserve(s:GitTarget,token:string,id:string,signal:AbortSignal,guard:()=>void,fetcher=fetch){
+ guard()
+ let current:Awaited<ReturnType<typeof scan>>
+ try{current=await scan(s,token,AbortSignal.any([signal,AbortSignal.timeout(12000)]),fetcher)}
+ catch{
+  if(signal.aborted)throw new SwitchFailure('OPERATOR_CANCELLED','Остановлено')
+  throw new SwitchFailure('QUEUE_RESCAN_FAILED','Не удалось повторно прочитать очередь GitHub')
+ }
+ guard()
+ const confirmed=current.find(x=>x.id===id)
+ if(!confirmed)throw new SwitchFailure('REVISION_CHANGED','Версия изменилась')
+ if(confirmed.state!=='Новое')throw new SwitchFailure('ATTEMPT_ALREADY_REGISTERED','Повторный запуск заблокирован')
+}
+
 export function ledger(root:string,s:GitTarget){
  const dir=path.join(root,'switch02',hash(JSON.stringify([s.githubRepo.toLowerCase(),s.githubBranch])))
  fs.mkdirSync(dir,{recursive:true})
@@ -68,13 +83,16 @@ export async function reserve(s:GitTarget,token:string,row:ReturnType<typeof que
 export async function reserveSwitchAttempt(s:GitTarget,token:string,row:ReturnType<typeof queue>[number],store:ReturnType<typeof ledger>,chars:number,signal:AbortSignal,guard:()=>void,onReserve=()=>{},fetcher=fetch){
  signal.throwIfAborted()
  guard()
- if(row.state!=='Новое'||store.state(row.id))throw Error('Повторный запуск заблокирован')
- store.check(chars)
+ if(row.state!=='Новое'||store.state(row.id))throw new SwitchFailure('ATTEMPT_ALREADY_REGISTERED','Повторный запуск заблокирован')
+ try{store.check(chars)}catch{throw new SwitchFailure('RESERVATION_PRECHECK_FAILED','Не пройдена проверка лимита Switch')}
  onReserve()
  signal.throwIfAborted()
  // The GitHub Contents create is exclusive; no local attempt until it is confirmed.
- await reserve(s,token,row,signal,fetcher)
- store.start(row.id,chars)
+ try{await reserve(s,token,row,signal,fetcher)}catch(e){
+  const http=e instanceof Error&&/^GitHub HTTP [0-9]{3}$/.test(e.message)?' · '+e.message:''
+  throw new SwitchFailure('RESERVATION_WRITE_UNCONFIRMED','Запись резерва не подтверждена'+http)
+ }
+ try{store.start(row.id,chars)}catch{throw new SwitchFailure('RESERVATION_LOCAL_RECORD_FAILED','Не удалось записать локальную отметку; проверьте резерв в GitHub')}
  signal.throwIfAborted()
  guard()
 }

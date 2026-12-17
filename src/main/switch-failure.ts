@@ -1,0 +1,16 @@
+export type SwitchReason =
+ | 'OPERATOR_CANCELLED' | 'PROFILE_CHANGED' | 'REVISION_CHANGED' | 'ATTEMPT_ALREADY_REGISTERED'
+ | 'ACP_SPAWN_FAILED' | 'ACP_PROCESS_CLOSED' | 'ACP_CHANNEL_READ_FAILED' | 'ACP_CHANNEL_WRITE_FAILED'
+ | 'ACP_PROTOCOL_INVALID' | 'ACP_INITIALIZE_FAILED' | 'ACP_VERSION_UNSUPPORTED'
+ | 'ACP_SESSION_NEW_FAILED' | 'ACP_CHAT_NOT_CONFIRMED' | 'ACP_CHAT_VIOLATION'
+ | 'ACP_DEADLINE' | 'ACP_TURN_FAILED' | 'ACP_EMPTY_RESULT'
+ | 'QUEUE_RESCAN_FAILED' | 'RESERVATION_PRECHECK_FAILED' | 'RESERVATION_WRITE_UNCONFIRMED' | 'RESERVATION_LOCAL_RECORD_FAILED'
+
+export class SwitchFailure extends Error {
+ constructor(readonly code:SwitchReason,message:string){super(message);this.name='SwitchFailure'}
+}
+
+export function desktopFailure(error:unknown):{status:'BLOCKED'|'CANCELLED';reason:SwitchReason|'LOCAL_SWITCH_PRECONDITION_OR_FAILURE'}{
+ const reason=error instanceof SwitchFailure?error.code:'LOCAL_SWITCH_PRECONDITION_OR_FAILURE'
+ return {status:reason==='OPERATOR_CANCELLED'?'CANCELLED':'BLOCKED',reason}
+}

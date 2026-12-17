@@ -1,3 +1,4 @@
+import {SwitchFailure} from './switch-failure'
 import { resources } from './resources'
 import {workbookEngine} from './workbook'
 import { probeEngine } from './agent-engine'
@@ -526,7 +527,7 @@ ipcMain.handle('queue:grant',async(_,folder:string)=>{
  return true
 })
 
-import {hash,ledger,prepare,reserveSwitchAttempt,scan,switchRead} from './switch'
+import {hash,ledger,prepare,recheckQueueBeforeReserve,reserveSwitchAttempt,scan,switchRead} from './switch'
 import {connectLimits,connectSources,connectPrompt,connectResult,deliverSwitchResult,readConnectJob} from './switch-connect'
 import {switchGooseLocal} from './switch-local'
 ipcMain.handle('switch:queue',async(event,profile:string,action:string,id:string)=>runSwitchQueue(event.sender,profile,action,id))
@@ -560,7 +561,7 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
  const store=ledger(profileDir(),s)
  const guard=()=>{
   const now=loadSettings()
-  if(epoch!==profileEpoch||profile!==active()||!now.githubEnabled||!now.toolsEnabled||now.githubRepo!==s.githubRepo||now.githubBranch!==s.githubBranch||now.workDir!==s.workDir||now.model!==s.model||now.baseUrl!==s.baseUrl||now.apiKey!==s.apiKey||token!==githubToken())throw Error('Изменились настройки')
+  if(epoch!==profileEpoch||profile!==active()||!now.githubEnabled||!now.toolsEnabled||now.githubRepo!==s.githubRepo||now.githubBranch!==s.githubBranch||now.workDir!==s.workDir||now.model!==s.model||now.baseUrl!==s.baseUrl||now.apiKey!==s.apiKey||token!==githubToken())throw new SwitchFailure('PROFILE_CHANGED','Изменились настройки')
   if(['run','publish'].includes(action)&&(now.readOnly||!now.githubPublish))throw Error('Нужно разрешить публикацию GitHub и отключить режим только чтения')
  }
  const scope=s.githubRepo+' @ '+s.githubBranch
@@ -568,14 +569,14 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
    external.stage('APPROVAL')
    const identity=external.demo?demoPath+'\nGit blob: '+demoBlob:'ID очереди: '+id+'\nРевизия исходников: '+external.selected.revision
    const consent=await dialog.showMessageBox(win!,{type:'warning',message:'Прочитать закреплённое задание для локального MCP?',detail:scope+'\n'+identity+'\nЭто разрешение только на чтение. Резерв и отправка потребуют отдельного подтверждения.',buttons:['Прочитать','Отмена'],defaultId:1,cancelId:1})
-   if(consent.response)throw Error('Отменено')
+   if(consent.response)throw new SwitchFailure('OPERATOR_CANCELLED','Отменено')
    guard()
  }
  const rows=await switchRead('dch_queue',()=>scan(s,token,AbortSignal.timeout(20000)))
  guard()
  if(action==='list')return {scope,usage:store.usage(),rows:rows.map(r=>({...r,local:store.state(r.id)}))}
  const row=rows.find(x=>x.id===id)
- if(!row)throw Error('Обновите список. Версия изменилась.')
+ if(!row)throw new SwitchFailure('REVISION_CHANGED','Обновите список. Версия изменилась.')
  if(external&&(!allowedTask(row.path)||(external.demo&&(row.path!==demoPath||row.sha!==demoBlob))))throw Error('Закреплённое задание не найдено')
  if(action==='answer')return store.read(id)
  if(action==='view')return (await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.timeout(20000)))).body
@@ -587,7 +588,7 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
  try{
   const confirm=async(message:string,detail:string)=>{
    const choice=await dialog.showMessageBox(win!,{type:'warning',message,detail:scope+'\n'+detail,buttons:['Подтвердить','Отмена'],defaultId:1,cancelId:1})
-   if(choice.response)throw Error('Отменено')
+   if(choice.response)throw new SwitchFailure('OPERATOR_CANCELLED','Отменено')
    guard()
    ctrl.signal.throwIfAborted()
   }
@@ -596,11 +597,11 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
    await confirm('Опубликовать ответ Goose?',row.result+'\nПроверьте полный ответ перед публикацией. Аудитория GitHub может быть публичной.\n'+body.slice(0,600))
    return await deliverSwitchResult(s,token,row.result,body,ctrl.signal)
   }
-  if(row.state!=='Новое'||store.state(id))throw Error('Повторный запуск заблокирован')
+  if(row.state!=='Новое'||store.state(id))throw new SwitchFailure('ATTEMPT_ALREADY_REGISTERED','Повторный запуск заблокирован')
   if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir,{throwIfNoEntry:false})?.isDirectory())throw Error('Проверьте рабочую папку: Настройки → Файлы и команды')
   const loaded=await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.any([ctrl.signal,AbortSignal.timeout(20000)])))
   const task=external?sourceReview(loaded.body):readConnectJob(loaded.body)
-  if(external&&(!task||(external.demo?task.id!=='DCH-CONNECT-01':task.revision!==external.selected.revision)))throw Error('Ревизия изменилась или тип задания недопустим')
+  if(external&&(!task||(external.demo?task.id!=='DCH-CONNECT-01':task.revision!==external.selected.revision)))throw new SwitchFailure('REVISION_CHANGED','Ревизия изменилась или тип задания недопустим')
   external?.stage('SOURCES')
   const gooseLocal=switchGooseLocal(s)
   const inputs=task?task.sources.map(x=>x.path+' : '+x.start+'–'+x.end).join('\n'):''
@@ -610,13 +611,16 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
   },ctrl.signal)):[]
   const prompt=task?connectPrompt(task,sources):loaded.prompt
   reportText(prompt,token)
-  if(external){reportText(prompt,s.apiKey);store.check(prompt.length)}
+  if(external){
+   try{reportText(prompt,s.apiKey);store.check(prompt.length)}
+   catch{throw new SwitchFailure('RESERVATION_PRECHECK_FAILED','Не пройдена локальная проверка запроса или лимита Switch')}
+  }
   const key=profile+'/goose'
   let exe=trustedExe.get(key)||path.join(app.getPath('home'),'.local','bin','goose.exe')
   if(!fs.existsSync(exe)){
    notify('Выберите goose.exe в открывшемся окне')
    const pick=await dialog.showOpenDialog(win!,{title:'Выберите goose.exe',properties:['openFile'],filters:[{name:'Goose',extensions:['exe']}]})
-   if(pick.canceled||!pick.filePaths.length)throw Error('Отменено')
+   if(pick.canceled||!pick.filePaths.length)throw new SwitchFailure('OPERATOR_CANCELLED','Отменено')
    exe=pick.filePaths[0]
   }
   notify('Ожидаю подтверждения передачи Goose')
@@ -634,11 +638,8 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
    onUsage:external?value=>{usage=readUsage(value)}:undefined,
    beforePrompt:async sendSignal=>{
     if(external){
-     guard()
-     const current=await scan(s,token,AbortSignal.any([sendSignal,AbortSignal.timeout(12000)]))
-     const confirmed=current.find(x=>x.id===row.id)
-     if(!confirmed)throw Error('Версия изменилась')
-     if(confirmed.state!=='Новое')throw Error('Повторный запуск заблокирован')
+     external.stage('QUEUE_RESCAN')
+     await recheckQueueBeforeReserve(s,token,row.id,sendSignal,guard)
     }
     return reserveSwitchAttempt(s,token,row,store,prompt.length,sendSignal,guard,()=>{
      external?.stage('RESERVATION');notify('Резервирование в GitHub')

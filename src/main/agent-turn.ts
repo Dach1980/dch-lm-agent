@@ -1,3 +1,4 @@
+import {SwitchFailure,type SwitchReason} from './switch-failure'
 import {reviewPermissions,type Approve} from './review-permission'
 import {gooseTextEnvironment,requireChatMode,type LocalTextOnly} from './switch-local'
 import {spawn} from 'node:child_process'
@@ -23,10 +24,14 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
   endSession()
   notify('Запуск · '+engine)
   return new Promise((resolve,reject)=>{
-    if(signal.aborted)return reject(Error('Остановлено'))
+    if(signal.aborted)return reject(new SwitchFailure('OPERATOR_CANCELLED','Остановлено'))
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>
       ['PATH','SYSTEMROOT','WINDIR','TEMP','TMP','HOME','USERPROFILE','APPDATA','LOCALAPPDATA','LANG','COMSPEC','PATHEXT','PROGRAMDATA'].includes(k.toUpperCase())))
-    const child=spawn(spec.executable,spec.args,{cwd,env:options.localTextOnly?{...env,...gooseTextEnvironment(options.localTextOnly)}:env,windowsHide:true,shell:false})
+    let child:ReturnType<typeof spawn>
+    try{child=spawn(spec.executable,spec.args,{cwd,env:options.localTextOnly?{...env,...gooseTextEnvironment(options.localTextOnly)}:env,windowsHide:true,shell:false,stdio:'pipe'})}
+    catch{return reject(new SwitchFailure('ACP_SPAWN_FAILED','Не удалось запустить '+engine))}
+    if(!child.stdin||!child.stdout||!child.stderr){child.kill();return reject(new SwitchFailure('ACP_CHANNEL_READ_FAILED','Нет каналов ACP'))}
+    const stdin=child.stdin,stdout=child.stdout,stderr=child.stderr
     let done=false, pending=1, session='', buffer='', answer='', delta='', total=0
     let waiting=true
     const handoff=new AbortController()
@@ -39,10 +44,10 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       clearTimeout(idle)
       clearTimeout(timer)
       signal.removeEventListener('abort',cancel)
-      child.stdin.destroy();child.stdout.destroy();child.stderr.destroy();child.kill()
+      stdin.destroy();stdout.destroy();stderr.destroy();child.kill()
     }
     const titles=new Map<string,string>()
-    const finish=(reason?:string)=>{
+    const finish=(reason?:string,code:SwitchReason='ACP_TURN_FAILED',typed?:SwitchFailure)=>{
       if(done)return
       const result=(answer||delta).trim()
       clearTimeout(timer)
@@ -56,7 +61,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         if(!result)return reject(Error('Goose исчерпал лимит токенов до получения текста. Сократите объём проверки.'))
         return resolve('**НЕ ЗАВЕРШЕНО · max_tokens. Частичный текст, итоговый вердикт недействителен.**\n\n'+result+'\n\n**Конец фрагмента · проверка не завершена.**')
       }
-      if(reason||!result){close();reject(Error(reason||'Движок не вернул текст'));return}
+      if(reason||!result){close();reject(typed??new SwitchFailure(reason?code:'ACP_EMPTY_RESULT',reason||'Движок не вернул текст'));return}
       if(key){
         idle=setTimeout(close,15*60*1000)
         live={key,close,ask:(next,nextSignal,listener)=>new Promise<string>((ok,fail)=>{
@@ -72,16 +77,18 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       }else close()
       resolve(result)
     }
-    const cancel=()=>finish('Остановлено')
-    const deadline=()=>setTimeout(()=>finish('Превышено время ожидания движка (12 мин)'),720000)
+    const cancel=()=>finish('Остановлено','OPERATOR_CANCELLED')
+    const deadline=()=>setTimeout(()=>finish('Превышено время ожидания движка (12 мин)','ACP_DEADLINE'),720000)
     let timer=deadline()
     signal.addEventListener('abort',cancel,{once:true})
-    child.once('error',()=>finish('Не удалось запустить '+engine))
-    child.once('close',code=>finish('Движок закрыл канал, код '+code))
-    child.stdin.on('error',()=>finish('Ошибка записи в канал'))
-    child.stdout.on('error',()=>finish('Ошибка чтения канала'))
-    child.stderr.resume()
-    const send=(msg:object)=>child.stdin.write(JSON.stringify(goose?{jsonrpc:'2.0',...msg}:msg)+'\n')
+    let spawned=false
+    child.once('spawn',()=>{spawned=true})
+    child.once('error',()=>finish(spawned?'Ошибка процесса ACP':'Не удалось запустить '+engine,spawned?'ACP_PROCESS_CLOSED':'ACP_SPAWN_FAILED'))
+    child.once('close',code=>finish('Движок закрыл канал, код '+code,'ACP_PROCESS_CLOSED'))
+    stdin.on('error',()=>finish('Ошибка записи в канал','ACP_CHANNEL_WRITE_FAILED'))
+    stdout.on('error',()=>finish('Ошибка чтения канала','ACP_CHANNEL_READ_FAILED'))
+    stderr.resume()
+    const send=(msg:object)=>stdin.write(JSON.stringify(goose?{jsonrpc:'2.0',...msg}:msg)+'\n')
     const permissions=reviewPermissions(
       ()=>goose&&review&&options.url&&waiting&&!done&&!signal.aborted&&pending>=3?session:'',
       options.approve,msg=>notify(msg))
@@ -90,7 +97,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       if(method && id!=null){
         if(options.localTextOnly&&method==='session/request_permission'){
           send({id,result:{outcome:{outcome:'cancelled'}}})
-          return finish('Goose запросил инструмент; выполнение остановлено')
+          return finish('Goose запросил инструмент; выполнение остановлено','ACP_CHAT_VIOLATION')
         }
         if(method==='session/request_permission')permissions.request(p,outcome=>{if(!done)send({id,result:{outcome}})})
         else send({id,error:{code:-32601,message:'Client action disabled'}})
@@ -102,7 +109,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
           if(method!=='session/update'||p.sessionId!==session)return
           const u=p.update
           if(options.localTextOnly&&(['tool_call','tool_call_update'].includes(u.sessionUpdate)||(u.sessionUpdate==='current_mode_update'&&u.currentModeId!=='chat')))
-            return finish('Goose вышел за пределы Chat Only; выполнение остановлено')
+            return finish('Goose вышел за пределы Chat Only; выполнение остановлено','ACP_CHAT_VIOLATION')
           if(pending<3)return
           if(review&&u.sessionUpdate==='tool_call')permissions.remember(u.toolCallId,u.title)
           if(u.sessionUpdate==='agent_message_chunk'&&u.content.type==='text'){
@@ -123,9 +130,11 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       }
       if(id!==pending)return
       if(goose&&id>=3&&options.localTextOnly&&r&&typeof r==='object')options.onUsage?.(r.usage)
-      if(error)return finish(engine+': '+String(error.message||error.code).slice(0,600))
+      if(error)return finish(options.localTextOnly?'Goose отклонил запрос ACP':engine+': '+String(error.message||error.code).slice(0,600),
+        pending===1?'ACP_INITIALIZE_FAILED':pending===2?'ACP_SESSION_NEW_FAILED':'ACP_TURN_FAILED')
+      if(!r||typeof r!=='object')return finish('ACP не вернул объект результата',pending===1?'ACP_INITIALIZE_FAILED':pending===2?'ACP_SESSION_NEW_FAILED':'ACP_PROTOCOL_INVALID')
       if(id===1){
-        if(goose&&r.protocolVersion!==1)return finish('Нужен ACP 1')
+        if(goose&&r.protocolVersion!==1)return finish('Нужен ACP 1','ACP_VERSION_UNSUPPORTED')
         if(review&&!r.agentCapabilities?.mcpCapabilities?.http)return finish('Goose не объявил поддержку MCP HTTP. Отключите DCH MCP или обновите Goose.')
         notify('Создание сессии')
         pending=2
@@ -134,12 +143,12 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
           {id:2,method:'thread/start',params:{cwd,ephemeral:true,approvalPolicy:'never',sandbox:'read-only'}})
       }else if(id===2){
         session=goose?r.sessionId:r.thread.id
-        if(!session||typeof session!=='string')return finish('Нет ID сессии')
-        if(options.localTextOnly)try{requireChatMode(r)}catch(error){return finish((error as Error).message)}
+        if(!session||typeof session!=='string')return finish('Нет ID сессии','ACP_SESSION_NEW_FAILED')
+        if(options.localTextOnly)try{requireChatMode(r)}catch(error){return finish((error as Error).message,'ACP_CHAT_NOT_CONFIRMED')}
         const prompt=()=>{
           if(done)return
-          if(signal.aborted||handoff.signal.aborted)return finish('Остановлено до отправки')
-          if(!child.stdin.writable)return finish('ACP закрыл канал до отправки')
+          if(signal.aborted||handoff.signal.aborted)return finish('Остановлено до отправки','OPERATOR_CANCELLED')
+          if(!stdin.writable)return finish('ACP закрыл канал до отправки','ACP_CHANNEL_WRITE_FAILED')
           notify('Отправка запроса')
           pending=3
           send(goose?{id:3,method:'session/prompt',params:{sessionId:session,prompt:[{type:'text',text}]}}:
@@ -148,25 +157,30 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         if(!options.beforePrompt){prompt();return}
         // Prepare and send within this one ACP session. Ignore duplicate handshake responses.
         pending=0
-        if(signal.aborted||!child.stdin.writable)return finish('ACP не готов к отправке')
+        if(signal.aborted)return finish('Остановлено до отправки','OPERATOR_CANCELLED')
+        if(!stdin.writable)return finish('ACP не готов к отправке','ACP_CHANNEL_WRITE_FAILED')
         const before=options.beforePrompt
         const sendSignal=AbortSignal.any([signal,handoff.signal])
         void Promise.resolve().then(()=>{sendSignal.throwIfAborted();return before(sendSignal)}).then(prompt)
-          .catch(error=>finish(error instanceof Error?error.message:String(error)))
+          .catch(error=>{
+            if(error instanceof SwitchFailure)return finish(error.message,error.code,error)
+            if(sendSignal.aborted)return finish('Остановлено до отправки','OPERATOR_CANCELLED')
+            return finish('Не удалось подготовить резерв','RESERVATION_PRECHECK_FAILED')
+          })
       }else if(id>=3){
         if(goose)finish(r.stopReason==='end_turn'?undefined:'Goose: '+r.stopReason)
         else pending=4
       }
     }
-    child.stdout.setEncoding('utf8')
-    child.stdout.on('data',(s:string)=>{
+    stdout.setEncoding('utf8')
+    stdout.on('data',(s:string)=>{
       total+=s.length
       if(total>8000000)return finish('Слишком большой ответ движка')
       const lines=(buffer+s).split('\n')
       buffer=lines.pop()!
       for(const line of lines){
         if(done)return
-        if(line.trim())try{receive(line)}catch{return finish('Некорректный ответ '+engine)}
+        if(line.trim())try{receive(line)}catch{return finish('Некорректный ответ '+engine,'ACP_PROTOCOL_INVALID')}
       }
     })
     send(initializeRequest(engine))
