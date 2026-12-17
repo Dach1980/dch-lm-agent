@@ -1,9 +1,15 @@
+import {chatProbe} from './dch-chat-probe'
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js'
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'
 import {z} from 'zod'
 import {operations,callLocal,maxToolOutput,type Build} from '../src/shared/dch-connect02-ipc'
 
 declare const __DCH_CONNECT_BUILD__:Build
+if(process.argv[2]==='--probe-chat'){
+ void chatProbe(process.argv.slice(3)).then(result=>console.log(JSON.stringify(result))).catch(()=>{
+  console.log(JSON.stringify({status:'BLOCKED',reason:'ACP_PROBE_SETUP_FAILED',promptSent:false}))
+ })
+}else if(process.argv.length===2){
 const build=__DCH_CONNECT_BUILD__
 const server=new McpServer({name:'dch-agent',version:build.version})
 const id=z.string().regex(/^[a-f0-9]{32}$/)
@@ -31,3 +37,4 @@ for(const op of operations){
  })
 }
 void server.connect(new StdioServerTransport()).catch(()=>{console.error('DCH MCP startup failed');process.exitCode=1})
+}

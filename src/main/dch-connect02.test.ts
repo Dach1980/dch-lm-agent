@@ -108,7 +108,7 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
  }
 },45000)
 
-it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('real STDIO + IPC + child ACP preserve safe pre-prompt failures without reservation or prompt',async()=>{
+it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('real STDIO + IPC + child ACP preserve failures and negotiate confirmed Chat Only',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'dch-diag-'))
  const old=[process.env.HOME,process.env.LOCALAPPDATA]
  process.env.HOME=root;process.env.LOCALAPPDATA=root
@@ -122,43 +122,74 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('real STDIO + IPC + child ACP pr
   "const out=(result)=>console.log(JSON.stringify({jsonrpc:'2.0',id,result}));",
   "const deny=()=>console.log(JSON.stringify({jsonrpc:'2.0',id,error:{code:-32603,message:'private-token sample path C:/secret'}}));",
   "if(method==='initialize'){if(scenario==='close')process.exit(19);if(scenario==='invalid'){console.log('not json');return}if(scenario==='initialize')deny();else out({protocolVersion:scenario==='version'?2:1})}",
-  "if(method==='session/new'){if(scenario==='session')deny();else out({sessionId:'fixture',modes:{currentModeId:scenario==='mode'?'auto':'chat'}})}",
+  "const notify=(update)=>console.log(JSON.stringify({jsonrpc:'2.0',method:'session/update',params:{sessionId:'fixture',update}}));",
+  "const cfg=(currentValue)=>[{id:'mode',category:'mode',type:'select',currentValue,options:[{value:'approve'},{value:'chat'}]}];",
+  "if(method==='session/new'){",
+  " if(scenario==='session'){deny();return}",
+  " if(scenario==='missing'){out({sessionId:'fixture'});return}",
+  " if(scenario==='config'){out({sessionId:'fixture',configOptions:cfg('approve')});return}",
+  " if(scenario==='conflict'){out({sessionId:'fixture',modes:{currentModeId:'chat'},configOptions:cfg('approve')});return}",
+  " if(['switch','reject','timeout'].includes(scenario)){out({sessionId:'fixture',modes:{currentModeId:'approve',availableModes:[{id:'approve'},{id:'chat'}]}});return}",
+  " out({sessionId:'fixture',modes:{currentModeId:scenario==='mode'?'auto':'chat'}})",
+  "}",
+  "if(method==='session/set_mode'){if(scenario==='reject')deny();else if(scenario!=='timeout')out({})}",
+  "if(method==='session/set_config_option')out({configOptions:cfg('chat')});",
+  "if(method==='session/prompt'){",
+  " if(scenario==='during'){notify({sessionUpdate:'config_option_update',configOptions:cfg('approve')});return}",
+  " notify({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'fixture result'}});out({stopReason:'end_turn'})",
+  "}",
   "});"
  ].join('\n'))
  const build={version:'4.0.0-alpha.3.2',sha:'e'.repeat(40)}, rev='d'.repeat(40)
  const target={githubRepo:'Dach1980/dch-lm-agent',githubBranch:'work'}
  const row=queue([{path:'docs/audit/tasks/TEST.md',type:'blob',sha:'c'.repeat(40)}])[0]
  const store=ledger(work,target)
- let scenarioName='',writes=0
+ let scenarioName='',writes=0,prepares=0
  const c=new Client({name:'connect03-diag',version:'1'})
  let svc:Awaited<ReturnType<typeof serveLocal>>|undefined
  try{
   execFileSync(process.execPath,['scripts/build-connect02.cjs',dir],{env:{...process.env,GITHUB_SHA:build.sha}})
   await c.connect(new StdioClientTransport({command:process.execPath,args:[path.join(dir,'dch-mcp.cjs')],stderr:'pipe'}))
   svc=await serveLocal(dir,build,localController(build,()=>'default',async()=>{
-   await agentTurn('goose',scenarioName==='spawn'?path.join(work,'absent.exe'):process.execPath,work,'must not be delivered',false,AbortSignal.timeout(6000),{
+   const reply=await agentTurn('goose',scenarioName==='spawn'?path.join(work,'absent.exe'):process.execPath,work,'synthetic fixture only',false,AbortSignal.timeout(16000),{
     localTextOnly:{host:'http://127.0.0.1:1234',model:'fixture',apiKey:'fixture'},
     beforePrompt:async signal=>{
+     prepares++
+     if(['active','switch','config','during'].includes(scenarioName)){writes++;return}
      await recheckQueueBeforeReserve(target,'',row.id,signal,()=>{},async()=>scenarioName==='scan'?new Response('',{status:503}):Response.json({tree:[{type:'blob',path:row.path,sha:row.sha}]}))
      await reserveSwitchAttempt(target,'',row,store,1,signal,()=>{},()=>{},async()=>{
       writes++;return new Response('',{status:503})
      })
     }
    })
-   throw Error('Unexpected successful run')
+   return {status:reply==='fixture result'?'CHAT_FIXTURE_PASS':'FAILED'}
   },()=>true,{binding:()=>'default',model:()=>'fixture',list:async()=>({status:'OK',jobs:[{jobId:row.id,revision:rev,status:'READY'}]})}))
   const call=async(name:string,args:Record<string,string>={})=>(await c.callTool({name,arguments:args})).structuredContent as Record<string,unknown>
-  for(const [name,reason] of [['spawn','ACP_SPAWN_FAILED'],['close','ACP_PROCESS_CLOSED'],['invalid','ACP_PROTOCOL_INVALID'],['initialize','ACP_INITIALIZE_FAILED'],['version','ACP_VERSION_UNSUPPORTED'],['session','ACP_SESSION_NEW_FAILED'],['mode','ACP_CHAT_NOT_CONFIRMED'],['scan','QUEUE_RESCAN_FAILED'],['reserve','RESERVATION_WRITE_UNCONFIRMED']]){
+  for(const [name,reason] of [['spawn','ACP_SPAWN_FAILED'],['close','ACP_PROCESS_CLOSED'],['invalid','ACP_PROTOCOL_INVALID'],['initialize','ACP_INITIALIZE_FAILED'],['version','ACP_VERSION_UNSUPPORTED'],['session','ACP_SESSION_NEW_FAILED'],['mode','ACP_CHAT_UNSUPPORTED'],['missing','ACP_CHAT_UNSUPPORTED'],['reject','ACP_CHAT_REJECTED'],['conflict','ACP_CHAT_CONFLICT'],['timeout','ACP_CHAT_TIMEOUT'],['scan','QUEUE_RESCAN_FAILED'],['reserve','RESERVATION_WRITE_UNCONFIRMED']]){
    scenarioName=name;fs.writeFileSync(scenario,name);fs.writeFileSync(trace,'')
    await call('dch_list_jobs')
    const run=await call('dch_run_job',{jobId:row.id,revision:rev})
    expect(run.status).toBe('STARTED')
    const read=()=>call('dch_result',{runId:String(run.runId)})
-   await expect.poll(read,{timeout:6500}).toMatchObject({status:'BLOCKED',reason})
+   await expect.poll(read,{timeout:14000}).toMatchObject({status:'BLOCKED',reason})
    expect(JSON.stringify(await read())).not.toMatch(/private-token|C:\/secret/)
    expect(fs.readFileSync(trace,'utf8')).not.toContain('session/prompt')
    expect(store.usage().count).toBe(0)
    expect(writes).toBe(name==='reserve'?1:0)
+   expect(prepares).toBe(name==='scan'?1:name==='reserve'?2:0)
+  }
+  for(const name of ['active','switch','config','during']){
+   scenarioName=name;fs.writeFileSync(scenario,name);fs.writeFileSync(trace,'')
+   const previousWrites=writes
+   await call('dch_list_jobs')
+   const run=await call('dch_run_job',{jobId:row.id,revision:rev})
+   await expect.poll(()=>call('dch_result',{runId:String(run.runId)}),{timeout:8000}).toMatchObject(
+    name==='during'?{status:'BLOCKED',reason:'ACP_CHAT_VIOLATION'}:{status:'CHAT_FIXTURE_PASS'})
+   const traffic=fs.readFileSync(trace,'utf8').trim().split(/\r?\n/)
+   expect(writes-previousWrites).toBe(1)
+   expect(traffic.filter(x=>x==='session/prompt')).toHaveLength(1)
+   if(name==='switch')expect(traffic).toEqual(['initialize','session/new','session/set_mode','session/prompt'])
+   if(name==='config')expect(traffic).toEqual(['initialize','session/new','session/set_config_option','session/prompt'])
   }
  }finally{
   svc?.close();await c.close().catch(()=>{})

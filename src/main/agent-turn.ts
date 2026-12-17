@@ -1,13 +1,14 @@
+import {chooseChatMode,acceptsChatChange,inspectChatMode,type ModeMethod,type ChatEvidence} from './switch-chat-mode'
 import {SwitchFailure,type SwitchReason} from './switch-failure'
 import {reviewPermissions,type Approve} from './review-permission'
-import {gooseTextEnvironment,requireChatMode,type LocalTextOnly} from './switch-local'
+import {gooseTextEnvironment,type LocalTextOnly} from './switch-local'
 import {spawn} from 'node:child_process'
 import {engineLaunch, initializeRequest, type Engine} from './agent-engine'
 
 export const reviewUrl='http://127.0.0.1:3786/mcp'
 
 type Notify=(message:string)=>void
-type Options={onUsage?:(usage:unknown)=>void,onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string, localTextOnly?:LocalTextOnly, beforePrompt?:(signal:AbortSignal)=>Promise<void>}
+type Options={probeHome?:string;onChatEvidence?:(value:ChatEvidence)=>void;onAgentVersion?:(value:string)=>void;onUsage?:(usage:unknown)=>void,onLimit?:(fragment:string)=>void,approve?:Approve, key?:string, notify?:Notify, url?:string, localTextOnly?:LocalTextOnly, beforePrompt?:(signal:AbortSignal)=>Promise<void>}
 type Live={key:string,close:()=>void,ask:(text:string,signal:AbortSignal,notify:Notify)=>Promise<string>}
 let live:Live|undefined
 export function endSession(){live?.close();live=undefined}
@@ -23,6 +24,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
   const goose=engine==='goose'
   if(review&&!goose)throw Error('DCH MCP доступен для Goose')
   if(options.localTextOnly&&(!goose||review))throw Error('Режим без инструментов поддерживается только в обычном Goose ACP')
+  if(options.probeHome&&(!options.localTextOnly||options.beforePrompt))throw Error('Недопустимый режим диагностики ACP')
   if(options.beforePrompt&&!options.localTextOnly)throw Error('Граница отправки разрешена только для Switch Chat Only')
   const key=goose&&!review&&!options.localTextOnly?options.key:undefined
   let notify=options.notify||(()=>{})
@@ -33,6 +35,10 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
     if(signal.aborted)return reject(acpAbort(signal))
     const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>
       ['PATH','SYSTEMROOT','WINDIR','TEMP','TMP','HOME','USERPROFILE','APPDATA','LOCALAPPDATA','LANG','COMSPEC','PATHEXT','PROGRAMDATA'].includes(k.toUpperCase())))
+    if(options.probeHome)Object.assign(env,{HOME:options.probeHome,USERPROFILE:options.probeHome,
+      APPDATA:options.probeHome,LOCALAPPDATA:options.probeHome,XDG_CONFIG_HOME:options.probeHome,
+      XDG_DATA_HOME:options.probeHome,XDG_STATE_HOME:options.probeHome,XDG_CACHE_HOME:options.probeHome,
+      GOOSE_PATH_ROOT:options.probeHome})
     let child:ReturnType<typeof spawn>
     try{child=spawn(spec.executable,spec.args,{cwd,env:options.localTextOnly?{...env,...gooseTextEnvironment(options.localTextOnly)}:env,windowsHide:true,shell:false,stdio:'pipe'})}
     catch{return reject(new SwitchFailure('ACP_SPAWN_FAILED','Не удалось запустить '+engine))}
@@ -40,6 +46,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
     const stdin=child.stdin,stdout=child.stdout,stderr=child.stderr
     let done=false, pending=1, session='', buffer='', answer='', delta='', total=0
     let waiting=true
+    let modeRequest:ModeMethod|undefined,modeTimer:ReturnType<typeof setTimeout>|undefined
     const handoff=new AbortController()
     let idle:ReturnType<typeof setTimeout>|undefined
     const close=()=>{
@@ -48,6 +55,7 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       handoff.abort()
       if(live?.close===close)live=undefined
       clearTimeout(idle)
+      clearTimeout(modeTimer)
       clearTimeout(timer)
       signal.removeEventListener('abort',cancel)
       stdin.destroy();stdout.destroy();stderr.destroy();child.kill()
@@ -98,6 +106,31 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
     const permissions=reviewPermissions(
       ()=>goose&&review&&options.url&&waiting&&!done&&!signal.aborted&&pending>=3?session:'',
       options.approve,msg=>notify(msg))
+    function ready(){
+      if(options.probeHome){queueMicrotask(()=>{if(!done){close();resolve('CHAT_CONFIRMED')}});return}
+        const prompt=()=>{
+          if(done)return
+          if(signal.aborted||handoff.signal.aborted)return cancel()
+          if(!stdin.writable)return finish('ACP закрыл канал до отправки','ACP_CHANNEL_WRITE_FAILED')
+          notify('Отправка запроса')
+          pending=3
+          send(goose?{id:3,method:'session/prompt',params:{sessionId:session,prompt:[{type:'text',text}]}}:
+            {id:3,method:'turn/start',params:{threadId:session,input:[{type:'text',text,text_elements:[]}]}})
+        }
+        if(!options.beforePrompt){queueMicrotask(prompt);return}
+        // Prepare and send within this one ACP session. Ignore duplicate handshake responses.
+        pending=0
+        if(signal.aborted)return cancel()
+        if(!stdin.writable)return finish('ACP не готов к отправке','ACP_CHANNEL_WRITE_FAILED')
+        const before=options.beforePrompt
+        const sendSignal=AbortSignal.any([signal,handoff.signal])
+        void Promise.resolve().then(()=>{sendSignal.throwIfAborted();return before(sendSignal)}).then(prompt)
+          .catch(error=>{
+            if(error instanceof SwitchFailure)return finish(error.message,error.code,error)
+            if(sendSignal.aborted)return cancel()
+            return finish('Не удалось подготовить резерв','RESERVATION_PRECHECK_FAILED')
+          })
+    }
     function receive(line:string){
       const {id,method,params:p,result:r,error}=JSON.parse(line)
       if(method && id!=null){
@@ -116,7 +149,12 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
           const u=p.update
           if(options.localTextOnly&&(['tool_call','tool_call_update'].includes(u.sessionUpdate)||(u.sessionUpdate==='current_mode_update'&&u.currentModeId!=='chat')))
             return finish('Goose вышел за пределы Chat Only; выполнение остановлено','ACP_CHAT_VIOLATION')
-          if(pending<3)return
+          if(options.localTextOnly&&u.sessionUpdate==='config_option_update'){
+            const mode=inspectChatMode(u)
+            if(mode.conflict||mode.current!==undefined&&mode.current!=='chat')
+              return finish('Goose сообщил смену режима; выполнение остановлено','ACP_CHAT_VIOLATION')
+          }
+          if(pending<3||pending===90)return
           if(review&&u.sessionUpdate==='tool_call')permissions.remember(u.toolCallId,u.title)
           if(u.sessionUpdate==='agent_message_chunk'&&u.content.type==='text'){
             if(!answer)notify('Формирование ответа')
@@ -135,11 +173,13 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
         return
       }
       if(id!==pending)return
-      if(goose&&id>=3&&options.localTextOnly&&r&&typeof r==='object')options.onUsage?.(r.usage)
+      if(goose&&id===3&&options.localTextOnly&&r&&typeof r==='object')options.onUsage?.(r.usage)
       if(error)return finish(options.localTextOnly?'Goose отклонил запрос ACP':engine+': '+String(error.message||error.code).slice(0,600),
-        pending===1?'ACP_INITIALIZE_FAILED':pending===2?'ACP_SESSION_NEW_FAILED':'ACP_TURN_FAILED')
-      if(!r||typeof r!=='object')return finish('ACP не вернул объект результата',pending===1?'ACP_INITIALIZE_FAILED':pending===2?'ACP_SESSION_NEW_FAILED':'ACP_PROTOCOL_INVALID')
+        pending===1?'ACP_INITIALIZE_FAILED':pending===2?'ACP_SESSION_NEW_FAILED':pending===90?'ACP_CHAT_REJECTED':'ACP_TURN_FAILED')
+      if(!r||typeof r!=='object')return finish('ACP не вернул объект результата',pending===1?'ACP_INITIALIZE_FAILED':pending===2?'ACP_SESSION_NEW_FAILED':pending===90?'ACP_CHAT_NOT_CONFIRMED':'ACP_PROTOCOL_INVALID')
       if(id===1){
+        const agentVersion=r.agentInfo?.version
+        if(options.onAgentVersion&&typeof agentVersion==='string'&&/^v?\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)[.\d]{0,10})?$/.test(agentVersion))options.onAgentVersion(agentVersion)
         if(goose&&r.protocolVersion!==1)return finish('Нужен ACP 1','ACP_VERSION_UNSUPPORTED')
         if(review&&!r.agentCapabilities?.mcpCapabilities?.http)return finish('Goose не объявил поддержку MCP HTTP. Отключите DCH MCP или обновите Goose.')
         notify('Создание сессии')
@@ -150,29 +190,26 @@ export function agentTurn(engine:Engine,exe:string,cwd:string,text:string,review
       }else if(id===2){
         session=goose?r.sessionId:r.thread.id
         if(!session||typeof session!=='string')return finish('Нет ID сессии','ACP_SESSION_NEW_FAILED')
-        if(options.localTextOnly)try{requireChatMode(r)}catch(error){return finish((error as Error).message,'ACP_CHAT_NOT_CONFIRMED')}
-        const prompt=()=>{
-          if(done)return
-          if(signal.aborted||handoff.signal.aborted)return cancel()
-          if(!stdin.writable)return finish('ACP закрыл канал до отправки','ACP_CHANNEL_WRITE_FAILED')
-          notify('Отправка запроса')
-          pending=3
-          send(goose?{id:3,method:'session/prompt',params:{sessionId:session,prompt:[{type:'text',text}]}}:
-            {id:3,method:'turn/start',params:{threadId:session,input:[{type:'text',text,text_elements:[]}]}})
-        }
-        if(!options.beforePrompt){prompt();return}
-        // Prepare and send within this one ACP session. Ignore duplicate handshake responses.
-        pending=0
-        if(signal.aborted)return cancel()
-        if(!stdin.writable)return finish('ACP не готов к отправке','ACP_CHANNEL_WRITE_FAILED')
-        const before=options.beforePrompt
-        const sendSignal=AbortSignal.any([signal,handoff.signal])
-        void Promise.resolve().then(()=>{sendSignal.throwIfAborted();return before(sendSignal)}).then(prompt)
-          .catch(error=>{
-            if(error instanceof SwitchFailure)return finish(error.message,error.code,error)
-            if(sendSignal.aborted)return cancel()
-            return finish('Не удалось подготовить резерв','RESERVATION_PRECHECK_FAILED')
-          })
+        if(!options.localTextOnly){ready();return}
+        options.onChatEvidence?.(inspectChatMode(r).evidence)
+        try{
+          const selected=chooseChatMode(r)
+          if(selected==='active'){ready();return}
+          modeRequest=selected
+          pending=90
+          modeTimer=setTimeout(()=>finish('Goose не подтвердил смену режима вовремя','ACP_CHAT_TIMEOUT'),10000)
+          send({id:90,method:selected,params:selected==='session/set_mode'?{sessionId:session,modeId:'chat'}:
+            {sessionId:session,configId:'mode',value:'chat'}})
+        }catch(e){if(e instanceof SwitchFailure)return finish(e.message,e.code,e);throw e}
+      }else if(id===90&&modeRequest){
+        clearTimeout(modeTimer)
+        try{
+          acceptsChatChange(modeRequest,r)
+          const m=inspectChatMode(r)
+          if(m.evidence.modes||m.evidence.configOptions)options.onChatEvidence?.(m.evidence)
+          modeRequest=undefined
+          ready()
+        }catch(e){if(e instanceof SwitchFailure)return finish(e.message,e.code,e);throw e}
       }else if(id>=3){
         if(goose)finish(r.stopReason==='end_turn'?undefined:'Goose: '+r.stopReason)
         else pending=4
