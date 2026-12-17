@@ -18,16 +18,16 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
  const dir=path.join(root,'пара x'),other=path.join(root,'other')
  fs.mkdirSync(dir);fs.mkdirSync(other)
  const sha='a'.repeat(40),build={sha,version:'4.0.0-alpha.3.2'}
- let modelCalls=0,profile='default'
+ let modelCalls=0,profile='default',rejectedFirst=false
  const revA='c'.repeat(40),revB='d'.repeat(40),jobA='1'.repeat(64),jobB='2'.repeat(64)
  const finished=new Set<string>()
  const ctl=()=>localController(build,()=>profile,async(_,job,stage)=>{
   if(!job){modelCalls++;throw Error('Отменено')}
-  if(job.jobId===jobA){stage('APPROVAL');throw Error('Отменено')}
+  if(job.jobId===jobA&&!rejectedFirst){rejectedFirst=true;stage('APPROVAL');throw Error('Отменено')}
   modelCalls++;stage('MODEL');finished.add(job.jobId)
   return {status:'QUOTES_VERIFIED',revision:job.revision,summary:[],tokens:{inputTokens:17,outputTokens:4}}
  },()=>true,{binding:()=>profile,model:()=>'local-qwen',list:async()=>({status:'OK',jobs:[
-  {jobId:jobA,revision:revA,status:'READY'}, {jobId:jobB,revision:revB,status:finished.has(jobB)?'BLOCKED':'READY'}
+  {jobId:jobA,revision:revA,status:finished.has(jobA)?'BLOCKED':'READY'}, {jobId:jobB,revision:revB,status:finished.has(jobB)?'BLOCKED':'READY'}
  ]})})
  let svc:Awaited<ReturnType<typeof serveLocal>>|undefined
  const clients:Client[]=[]
@@ -77,6 +77,10 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
   expect(rejected.status).toBe('STARTED')
   await expect.poll(()=>call('dch_result',{runId:String(rejected.runId)})).toMatchObject({status:'CANCELLED',stage:'APPROVAL'})
   expect(modelCalls).toBe(1)
+  await call('dch_list_jobs')
+  const first=await call('dch_run_job',{jobId:jobA,revision:revA})
+  expect(first.status).toBe('STARTED')
+  await expect.poll(()=>call('dch_result',{runId:String(first.runId)})).toMatchObject({status:'QUOTES_VERIFIED',revision:revA})
   const concurrent=await Promise.all([call('dch_run_job',{jobId:jobB,revision:revB}),call('dch_run_job',{jobId:jobB,revision:revB})])
   expect(concurrent.map(x=>x.status).sort()).toEqual(['BLOCKED','STARTED'])
   const started=concurrent.find(x=>x.status==='STARTED')!
@@ -85,7 +89,7 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
    await call('dch_status',{runId:String(started.runId)})
    await call('dch_result',{runId:String(started.runId)})
   }
-  expect(modelCalls).toBe(2)
+  expect(modelCalls).toBe(3)
   svc.close()
   expect(await call('dch_health')).toMatchObject({status:'DISCONNECTED'})
   svc=await serveLocal(dir,build,ctl())
