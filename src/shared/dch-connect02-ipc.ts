@@ -31,7 +31,12 @@ export function socketPath(dir:string){
  return windows()?'\\\\.\\pipe\\dch-connect02-'+createHash('sha256').update(dir.toLowerCase()).digest('hex').slice(0,40):path.join(dir,'live.sock')
 }
 function ensurePrivate(dir:string,write:boolean){
- if(write)fs.mkdirSync(dir,{recursive:true,mode:0o700})
+ let created=false
+ if(write){
+  if(!windows())fs.mkdirSync(path.dirname(dir),{recursive:true,mode:0o700})
+  try{fs.mkdirSync(dir,{mode:0o700});created=true}
+  catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e}
+ }
  const st=fs.lstatSync(dir)
  if(!st.isDirectory()||st.isSymbolicLink())throw Error('Invalid IPC directory')
  if(!windows()){
@@ -44,23 +49,44 @@ function ensurePrivate(dir:string,write:boolean){
  const snippet=`
  $ErrorActionPreference='Stop'
  $d=$env:DCH_CONNECT_ACL_DIR
- $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
- if((Get-Item -LiteralPath $d -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'reparse'}
- $existing=Get-Acl -LiteralPath $d
- if($existing.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value){throw 'owner'}
- ${write?`$acl=New-Object Security.AccessControl.DirectorySecurity
- $acl.SetOwner($sid)
- $acl.SetAccessRuleProtection($true,$false)
- $rule=[Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
- $acl.AddAccessRule($rule)
- Set-Acl -LiteralPath $d -AclObject $acl`:''}
- $acl=Get-Acl -LiteralPath $d
- if(-not $acl.AreAccessRulesProtected){throw 'inheritance'}
- foreach($r in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){if($r.IdentityReference.Value -ne $sid.Value){throw 'access'}}
+ $stage='identity'
+ try {
+   $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+   $stage='reparse'
+   if((Get-Item -LiteralPath $d -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'reparse'}
+   $stage='initial_owner'
+   $existing=Get-Acl -LiteralPath $d
+   if($existing.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -and $env:DCH_CONNECT_ACL_NEW -ne '1'){throw 'owner'}
+   ${write?`$stage='write_dacl'
+   $acl=[Security.AccessControl.DirectorySecurity]::new()
+   $acl.SetOwner($sid)
+   $acl.SetAccessRuleProtection($true,$false)
+   $inherit=[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+   $rule=[Security.AccessControl.FileSystemAccessRule]::new(
+      $sid,[Security.AccessControl.FileSystemRights]::FullControl,$inherit,
+      [Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow)
+   $acl.AddAccessRule($rule)
+   [IO.Directory]::SetAccessControl($d,$acl)`:''}
+   $stage='verify_owner'
+   $acl=Get-Acl -LiteralPath $d
+   if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value){throw 'owner'}
+   $stage='verify_dacl'
+   if(-not $acl.AreAccessRulesProtected){throw 'inheritance'}
+   $rules=$acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+   if($rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $sid.Value -or
+      $rules[0].AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
+      ($rules[0].FileSystemRights -band [Security.AccessControl.FileSystemRights]::FullControl) -ne [Security.AccessControl.FileSystemRights]::FullControl){throw 'access'}
+ } catch { [Console]::Error.WriteLine('DCH_ACL_'+$stage+' '+$_.Exception.GetType().Name); exit 5 }
  `
- execFileSync(path.join(root,'System32','WindowsPowerShell','v1.0','powershell.exe'),
-  ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(snippet,'utf16le').toString('base64')],
-  {env:{...process.env,DCH_CONNECT_ACL_DIR:dir},windowsHide:true,stdio:'ignore',timeout:8000})
+ try{
+  execFileSync(path.join(root,'System32','WindowsPowerShell','v1.0','powershell.exe'),
+   ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(snippet,'utf16le').toString('base64')],
+   {env:{...process.env,DCH_CONNECT_ACL_DIR:dir,DCH_CONNECT_ACL_NEW:created?'1':'0'},windowsHide:true,stdio:['ignore','ignore','pipe'],timeout:8000})
+ }catch(e){
+  const msg=String((e as {stderr?:unknown}).stderr??'').match(/DCH_ACL_[a-z_]+ [A-Za-z0-9]+/)
+  throw Error(msg?.[0]??'DCH_ACL_CHECK_FAILED')
+ }
+
 }
 function serverLease(dir:string):Lease|null{
  try{
