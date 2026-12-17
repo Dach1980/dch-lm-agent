@@ -232,7 +232,7 @@ else {
     const p = launchArgs(argv)
     if (p.length) win.webContents.send('attach:paths', p)
   })
-  app.whenReady().then(() => { if (app.isPackaged && !smokeDir) app.setAsDefaultProtocolClient('lmagent'); createWindow(); void startConnect02(); detectShells().then(i => (shellInfo = i)) })
+  app.whenReady().then(() => { if (app.isPackaged && !smokeDir && !(process.env.PORTABLE_EXECUTABLE_DIR && fs.existsSync(path.join(process.env.PORTABLE_EXECUTABLE_DIR,'dch-mcp.bundle.json')))) app.setAsDefaultProtocolClient('lmagent'); createWindow(); void startConnect02(); detectShells().then(i => (shellInfo = i)) })
   app.on('window-all-closed', () => app.quit())
 }
 

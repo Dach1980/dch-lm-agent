@@ -53,9 +53,9 @@ function ensurePrivate(dir:string,write:boolean){
  try {
    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
    $stage='reparse'
-   if((Get-Item -LiteralPath $d -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'reparse'}
+   if([IO.File]::GetAttributes($d) -band [IO.FileAttributes]::ReparsePoint){throw 'reparse'}
    $stage='initial_owner'
-   $existing=Get-Acl -LiteralPath $d
+   $existing=[IO.Directory]::GetAccessControl($d)
    if($existing.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value -and $env:DCH_CONNECT_ACL_NEW -ne '1'){throw 'owner'}
    ${write?`$stage='write_dacl'
    $acl=[Security.AccessControl.DirectorySecurity]::new()
@@ -68,7 +68,7 @@ function ensurePrivate(dir:string,write:boolean){
    $acl.AddAccessRule($rule)
    [IO.Directory]::SetAccessControl($d,$acl)`:''}
    $stage='verify_owner'
-   $acl=Get-Acl -LiteralPath $d
+   $acl=[IO.Directory]::GetAccessControl($d)
    if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $sid.Value){throw 'owner'}
    $stage='verify_dacl'
    if(-not $acl.AreAccessRulesProtected){throw 'inheritance'}
