@@ -69,11 +69,11 @@ const replySchema=z.object({
  claims:z.array(z.object({text:z.string().trim().min(1).max(900),citations:z.array(z.object({path:z.string(),start:z.number().int(),end:z.number().int(),quote:z.string().min(1).max(3000)}).strict()).max(4)}).strict()).max(8),
  limitations:z.array(z.string().trim().min(1).max(900)).max(8)
 }).strict()
-export function connectResult(raw:string,d:ConnectJob,sources:PinnedSource[],m:{repo:string;taskPath:string;taskSha:string;version:string}){
+export function connectResult(raw:string,d:ConnectJob,sources:PinnedSource[],m:{repo:string;taskPath:string;taskSha:string;version:string;engine?:string;model?:string;tokens?:unknown}){
  const matched=raw.trim().match(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i)
  let response:z.infer<typeof replySchema>|undefined
  try{response=replySchema.parse(JSON.parse(matched?.[1]??raw))}catch{/* No raw, unverified model output exported. */}
- const limitation=[...(response?.limitations??['Goose не вернул полный JSON установленного формата.'])]
+ const limitation=[...(response?.limitations??['Исполнитель не вернул полный JSON установленного формата.'])]
  const verified=(response?.claims??[]).flatMap((claim,i)=>{
    if(!claim.citations.length||!claim.citations.every(c=>{
     const s=sources.find(x=>x.path===c.path)
@@ -81,10 +81,10 @@ export function connectResult(raw:string,d:ConnectJob,sources:PinnedSource[],m:{
    })){limitation.push('Вывод '+(i+1)+' не подтверждён: нет точной цитаты из переданного диапазона.');return []}
    return [claim]
  })
- if(!verified.length&&!limitation.length)limitation.push('Goose не вернул проверяемых выводов.')
+ if(!verified.length&&!limitation.length)limitation.push('Исполнитель не вернул проверяемых выводов.')
  const status=verified.length?(limitation.length?'PARTIAL':'QUOTES_VERIFIED'):'UNVERIFIED'
  const links=verified.map(x=>({modelClaim:x.text,references:x.citations.map(c=>({path:c.path,start:c.start,end:c.end,url:'https://github.com/'+m.repo+'/blob/'+d.revision+'/'+c.path+'#L'+c.start+'-L'+c.end}))}))
- const receipt={id:d.id,operation:d.operation,task:{path:m.taskPath,sha:m.taskSha},appVersion:m.version,status,revision:d.revision,sources:sources.map(({path,sha,start,end})=>({path,sha,start,end})),modelClaimsWithMatchedQuotes:links,modelLimitationsAndValidation:limitation,testsExecuted:[]}
+ const receipt={id:d.id,operation:d.operation,task:{path:m.taskPath,sha:m.taskSha},appVersion:m.version,engine:m.engine,model:m.model,tokens:m.tokens,status,revision:d.revision,sources:sources.map(({path,sha,start,end})=>({path,sha,start,end})),modelClaimsWithMatchedQuotes:links,modelLimitationsAndValidation:limitation,testsExecuted:[]}
  return '# DCH Connect · '+d.id+'\n\nСтатус: '+status+'. Проверено дословное совпадение цитат, не истинность вывода. Модель не выполняла тесты.\n\n'+JSON.stringify(receipt,null,2).split('\n').map(line=>'    '+line).join('\n')+'\n'
 }
 export async function deliverSwitchResult(s:GitTarget,token:string,result:string,text:string,signal:AbortSignal,fetcher=fetch){

@@ -37,7 +37,8 @@ export async function selftest():Promise<Reply>{
  return {status:'PASS',kind:'fixture',checks:['pinned_git_blob','exact_lines','false_quote_rejected'],source,lines:checks,durationMs:Date.now()-started}
 }
 
-type Run={profile:string;started:number;status:string;phase:string;revision?:string;model:string;result?:Reply}
+export type ReviewEngine='DCH_NATIVE'|'GOOSE_ACP'
+type Run={engine?:ReviewEngine;profile:string;started:number;status:string;phase:string;revision?:string;model:string;result?:Reply}
 type Selection={binding:string;checked:number;jobs:Map<string,string>}
 type QueueAccess={
  binding:()=>string;
@@ -45,14 +46,14 @@ type QueueAccess={
  list:(profile:string)=>Promise<Reply>;
 }
 export function localController(build:Build,profile:()=>string,
- run:(profile:string,selection:JobSelection|undefined,stage:(value:string)=>void)=>Promise<Reply>,
+ run:(profile:string,selection:JobSelection|undefined,stage:(value:string)=>void,chooseEngine:(value:ReviewEngine)=>void)=>Promise<Reply>,
  available:()=>boolean,queue?:QueueAccess){
  const instanceId=instance(),jobs=new Map<string,Run>()
  const demoAttempts=new Set<string>()
  let selection:Selection|undefined
- const allowedStages=['QUEUE','APPROVAL','SOURCES','ACP','QUEUE_RESCAN','RESERVATION','MODEL','SAVING','LOCAL_RESULT']
+ const allowedStages=['QUEUE','APPROVAL','SOURCES','NATIVE_PREFLIGHT','ACP','QUEUE_RESCAN','RESERVATION','MODEL','SAVING','LOCAL_RESULT']
  const exposed=(j:Run,runId?:string):Reply=>({status:j.status,stage:j.phase,revision:j.revision,model:j.model,
-   kind:'live-model',sha:build.sha,tokens:'unknown',durationMs:Date.now()-j.started,runId})
+   kind:'live-model',engine:j.engine,sha:build.sha,tokens:'unknown',durationMs:Date.now()-j.started,runId})
  return async(op:Operation,id?:string,selected?:JobSelection):Promise<Reply>=>{
   if(!available())return {status:'DISCONNECTED',reason:'NO_OPEN_WINDOW'}
   if(op==='dch_health')return {status:'CONNECTED',version:build.version,sha:build.sha,instanceId,capabilities:[...operations]}
@@ -85,7 +86,7 @@ export function localController(build:Build,profile:()=>string,
    setImmediate(()=>{
     void Promise.resolve().then(()=>{
      if(profile()!==p||queue?.binding()!==binding)throw new SwitchFailure('PROFILE_CHANGED','Профиль изменился')
-     return run(p,selected,stage=>{if(allowedStages.includes(stage))item.phase=stage})
+     return run(p,selected,stage=>{if(allowedStages.includes(stage))item.phase=stage},engine=>{item.engine=engine})
     }).then(result=>{
      item.status='DONE'
      item.phase='LOCAL_RESULT'

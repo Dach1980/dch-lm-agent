@@ -8,7 +8,7 @@ import path from 'node:path'
 import type { Chat, Message, Settings, ShellInfo, StreamResult } from '../shared/types'
 import { installMenu, isMenuInstalled, readAttachment, removeMenu } from './explorer'
 import { parseLaunchArgs } from './launch'
-import { probeWindow, detect, listModels, streamChat } from './llm'
+import { probeWindow, detect, listModels, streamChat,executeNativeReview,nativeReviewBase } from './llm'
 import { loadSettings, saveSettings } from './settings'
 import { deleteChat, getChat, listChats, saveChat } from './store'
 import { detectShells } from './shells'
@@ -23,7 +23,7 @@ ipcMain.handle('github:open-report', async (_e, url:unknown)=>{
 })
 
 import {serveLocal,type Build,type JobSelection} from '../shared/dch-connect02-ipc'
-import {demoBlob,demoPath,demoRepo,localController} from './dch-connect02'
+import {demoBlob,demoPath,demoRepo,localController,type ReviewEngine} from './dch-connect02'
 import {allowedTask,compactResult,desktopQueue,readUsage,sourceReview,type Usage} from './dch-connect03'
 declare const __DCH_MAIN_BUILD__: Build
 let win: BrowserWindow | null = null
@@ -38,10 +38,10 @@ async function startConnect02(){
   if(!st.isFile()||st.isSymbolicLink()||st.size>512)return
   const bundle=JSON.parse(fs.readFileSync(marker,'utf8'))
   if(bundle?.sha!==__DCH_MAIN_BUILD__.sha||bundle?.version!==app.getVersion()||__DCH_MAIN_BUILD__.version!==app.getVersion())return
-  const invoke=localController(__DCH_MAIN_BUILD__,active,async(p,job,stage)=>{
+  const invoke=localController(__DCH_MAIN_BUILD__,active,async(p,job,stage,chooseEngine)=>{
    const selected=job??{jobId:hash(demoPath+'\n'+demoBlob),revision:''}
    let compact:ReturnType<typeof compactResult>|undefined
-   const result=await runSwitchQueue(win!.webContents,p,'run',selected.jobId,{selected,demo:!job,stage,publishSummary:x=>{compact=x}})
+   const result=await runSwitchQueue(win!.webContents,p,'run',selected.jobId,{selected,demo:!job,stage,chooseEngine,publishSummary:x=>{compact=x}})
    if(typeof result!=='string'||!compact)throw Error('Missing local Switch result')
    return compact
   },()=>!!win&&!win.isDestroyed()&&!connectorClosing,{
@@ -547,11 +547,10 @@ async function listDesktopJobs(profile:string){
  }
  let blocked:string|undefined
  if(s.readOnly||!s.githubPublish)blocked='RESERVATION_DISABLED'
- else if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir,{throwIfNoEntry:false})?.isDirectory())blocked='WORKDIR_NOT_CONFIGURED'
- else try{switchGooseLocal(s);store.check(0)}catch{blocked='LOCAL_MODEL_OR_LIMITS'}
+ else try{nativeReviewBase(s);store.check(0)}catch{blocked='LOCAL_MODEL_OR_LIMITS'}
  return desktopQueue(s,token,store,guard,blocked)
 }
-type DesktopRun={selected:JobSelection;demo:boolean;stage:(value:string)=>void;publishSummary:(value:ReturnType<typeof compactResult>)=>void}
+type DesktopRun={selected:JobSelection;demo:boolean;chooseEngine:(value:ReviewEngine)=>void;stage:(value:string)=>void;publishSummary:(value:ReturnType<typeof compactResult>)=>void}
 async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:string,id:string,external?:DesktopRun){
  const s=loadSettings(),epoch=profileEpoch
  if(sender!==win?.webContents||active()!==profile||!s.toolsEnabled||!s.githubEnabled)throw Error('Проверьте профиль, инструменты и GitHub')
@@ -594,16 +593,26 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
   }
   if(action==='publish'){
    const body=reportText(store.read(id),token)
-   await confirm('Опубликовать ответ Goose?',row.result+'\nПроверьте полный ответ перед публикацией. Аудитория GitHub может быть публичной.\n'+body.slice(0,600))
+   await confirm('Опубликовать сохранённый ответ?',row.result+'\nПроверьте полный ответ перед публикацией. Аудитория GitHub может быть публичной.\n'+body.slice(0,600))
    return await deliverSwitchResult(s,token,row.result,body,ctrl.signal)
   }
   if(row.state!=='Новое'||store.state(id))throw new SwitchFailure('ATTEMPT_ALREADY_REGISTERED','Повторный запуск заблокирован')
-  if(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir,{throwIfNoEntry:false})?.isDirectory())throw Error('Проверьте рабочую папку: Настройки → Файлы и команды')
   const loaded=await switchRead('dch_source',()=>prepare(s,token,row,AbortSignal.any([ctrl.signal,AbortSignal.timeout(20000)])))
   const task=external?sourceReview(loaded.body):readConnectJob(loaded.body)
   if(external&&(!task||(external.demo?task.id!=='DCH-CONNECT-01':task.revision!==external.selected.revision)))throw new SwitchFailure('REVISION_CHANGED','Ревизия изменилась или тип задания недопустим')
+  let engine:ReviewEngine='GOOSE_ACP'
+  if(external&&!external.demo){
+   const choice=await dialog.showMessageBox(win!,{type:'question',message:'Как выполнить это задание?',detail:'DCH Native: один локальный запрос без инструментов. Goose ACP: требуется Chat Only. Переключения при ошибке не будет.',buttons:['DCH Native','Goose ACP','Отмена'],defaultId:2,cancelId:2})
+   if(choice.response!==0&&choice.response!==1)throw new SwitchFailure('OPERATOR_CANCELLED','Отменено')
+   guard()
+   ctrl.signal.throwIfAborted()
+   engine=choice.response===0?'DCH_NATIVE':'GOOSE_ACP'
+  }
+  external?.chooseEngine(engine)
   external?.stage('SOURCES')
-  const gooseLocal=switchGooseLocal(s)
+  const nativeBase=engine==='DCH_NATIVE'?nativeReviewBase(s):undefined
+  const gooseLocal=engine==='GOOSE_ACP'?switchGooseLocal(s):undefined
+  if(gooseLocal&&(!path.isAbsolute(s.workDir)||!fs.statSync(s.workDir,{throwIfNoEntry:false})?.isDirectory()))throw Error('Проверьте рабочую папку: Настройки → Файлы и команды')
   const inputs=task?task.sources.map(x=>x.path+' : '+x.start+'–'+x.end).join('\n'):''
   const sources=task?await switchRead('dch_source',()=>connectSources(s,token,task,async()=>{
    await confirm('Прочитать указанные источники из GitHub?',task.id+' · '+task.revision+'\n'+inputs+'\nДо '+connectLimits.text+' байт фрагментов; до '+connectLimits.file+' байт на файл. Отказ остановит запуск.')
@@ -615,41 +624,52 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
    try{reportText(prompt,s.apiKey);store.check(prompt.length)}
    catch{throw new SwitchFailure('RESERVATION_PRECHECK_FAILED','Не пройдена локальная проверка запроса или лимита Switch')}
   }
-  const key=profile+'/goose'
-  let exe=trustedExe.get(key)||path.join(app.getPath('home'),'.local','bin','goose.exe')
-  if(!fs.existsSync(exe)){
-   notify('Выберите goose.exe в открывшемся окне')
-   const pick=await dialog.showOpenDialog(win!,{title:'Выберите goose.exe',properties:['openFile'],filters:[{name:'Goose',extensions:['exe']}]})
-   if(pick.canceled||!pick.filePaths.length)throw new SwitchFailure('OPERATOR_CANCELLED','Отменено')
-   exe=pick.filePaths[0]
-  }
-  notify('Ожидаю подтверждения передачи Goose')
-  await confirm('Зарезервировать в GitHub и отправить в Goose?',[
-   row.path,row.sha,'Новый файл с путём и SHA задания',row.claim,
-   'Одна попытка. После остановки резерв останется. Предыдущая активная ACP-сессия завершится.',
-   exe,s.workDir,'Goose: Chat Only, локальная LM Studio '+gooseLocal.host+'. Не песочница ОС. Не подтверждайте передачу секретов.',
-   task?task.id+' · '+task.revision+'\n'+sources.map(s=>s.path+':'+s.start+'–'+s.end+' · '+s.sha+' · '+Buffer.byteLength(s.lines.join('\n'))+' байт').join('\n'):'',
-   Buffer.byteLength(prompt)+' байт; '+prompt.length+' знаков запроса',prompt.slice(0,300)].join('\n'))
-  trustedExe.set(key,exe)
-  external?.stage('ACP')
-  let usage:Usage|undefined
-  const raw=await agentTurn('goose',exe,s.workDir,prompt,false,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),{
-   notify:label=>{notify(label);if(label==='Отправка запроса')external?.stage('MODEL')},localTextOnly:gooseLocal,
-   onUsage:external?value=>{usage=readUsage(value)}:undefined,
-   beforePrompt:async sendSignal=>{
-    if(external){
-     external.stage('QUEUE_RESCAN')
-     await recheckQueueBeforeReserve(s,token,row.id,sendSignal,guard)
-    }
-    return reserveSwitchAttempt(s,token,row,store,prompt.length,sendSignal,guard,()=>{
-     external?.stage('RESERVATION');notify('Резервирование в GitHub')
-    })
+  const boundary=async(sendSignal:AbortSignal)=>{
+   if(external){
+    external.stage('QUEUE_RESCAN')
+    await recheckQueueBeforeReserve(s,token,row.id,sendSignal,guard)
    }
-  })
-  const answer=task?connectResult(raw,task,sources,{repo:s.githubRepo,taskPath:row.path,taskSha:row.sha,version:app.getVersion()}):raw
+   await reserveSwitchAttempt(s,token,row,store,prompt.length,sendSignal,guard,()=>{
+    external?.stage('RESERVATION');notify('Резервирование в GitHub')
+   })
+  }
+  const transfer=[row.path,row.sha,'Новый файл с путём и SHA задания',row.claim,
+   'Одна попытка. После остановки резерв останется. Публикация результата отдельно.',
+   task?task.id+' · '+task.revision+'\n'+sources.map(s=>s.path+':'+s.start+'–'+s.end+' · '+s.sha+' · '+Buffer.byteLength(s.lines.join('\n'))+' байт').join('\n'):'',
+   Buffer.byteLength(prompt)+' байт; '+prompt.length+' знаков запроса',prompt.slice(0,300)]
+  let raw:string, usage:Usage|undefined
+  let usedModel=s.model
+  if(nativeBase){
+   await confirm('Зарезервировать и отправить в DCH Native?',
+    [nativeBase,'Локальная модель: '+s.model,'Один запрос без истории и инструментов.',...transfer].join('\n'))
+   external?.stage('NATIVE_PREFLIGHT')
+   const result=await executeNativeReview(s,profile,prompt,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),
+    boundary,()=>{external?.stage('MODEL');notify('DCH Native · отправка локальной модели')})
+   raw=result.text;usage=result.usage;usedModel=result.model
+  }else if(gooseLocal){
+   const key=profile+'/goose'
+   let exe=trustedExe.get(key)||path.join(app.getPath('home'),'.local','bin','goose.exe')
+   if(!fs.existsSync(exe)){
+    notify('Выберите goose.exe в открывшемся окне')
+    const pick=await dialog.showOpenDialog(win!,{title:'Выберите goose.exe',properties:['openFile'],filters:[{name:'Goose',extensions:['exe']}]})
+    if(pick.canceled||!pick.filePaths.length)throw new SwitchFailure('OPERATOR_CANCELLED','Отменено')
+    exe=pick.filePaths[0]
+   }
+   await confirm('Зарезервировать в GitHub и отправить в Goose ACP?',[
+    exe,s.workDir,'Goose: Chat Only, локальная LM Studio '+gooseLocal.host+'. Не песочница ОС. Не подтверждайте передачу секретов.',
+    'Предыдущая активная ACP-сессия завершится.',...transfer].join('\n'))
+   trustedExe.set(key,exe)
+   external?.stage('ACP')
+   usedModel=gooseLocal.model
+   raw=await agentTurn('goose',exe,s.workDir,prompt,false,AbortSignal.any([ctrl.signal,AbortSignal.timeout(480000)]),{
+    notify:label=>{notify(label);if(label==='Отправка запроса')external?.stage('MODEL')},localTextOnly:gooseLocal,
+    onUsage:external?value=>{usage=readUsage(value)}:undefined,beforePrompt:boundary
+   })
+  }else throw Error('Не выбран исполнитель')
+  const answer=task?connectResult(raw,task,sources,{repo:s.githubRepo,taskPath:row.path,taskSha:row.sha,version:app.getVersion(),engine,model:usedModel,tokens:usage??'unknown'}):raw
   external?.stage('SAVING')
   store.save(id,reportText(answer,token))
-  if(external&&task)external.publishSummary(compactResult(answer,sources,{repo:s.githubRepo,revision:task.revision,model:gooseLocal.model,token,apiKey:s.apiKey,usage}))
+  if(external&&task)external.publishSummary(compactResult(answer,sources,{repo:s.githubRepo,revision:task.revision,model:usedModel,token,apiKey:s.apiKey,usage}))
   return answer
  }finally{externalBusy=false;aborts.delete(rid)}
 }
