@@ -159,8 +159,8 @@ const isProject11=()=>!!project11Selected||!!chat.sourceProject
 let allowLegacyFor=''
 let projectRequest=false
 const project11API=(action:string,data:Record<string,unknown>={})=>api.project11(inp('profile').value,action,{...data,projectId:project11Selected})
-const locationLabel=(x:SourceLocator)=>(x.sourceTitle?x.sourceTitle+' / ':'')+x.path+' · '+(x.kind==='lines'?'строки '+x.start+'–'+(x.end??x.start)+(x.section?' · '+x.section:''):
- x.kind==='page'?'страница '+x.start:x.kind==='paragraphs'?'абзац '+x.start:'лист «'+x.sheet+'», '+x.cell)+' · '+x.revision
+const locationLabel=(x:SourceLocator,revision=false)=>(x.sourceTitle?x.sourceTitle+' / ':'')+x.path+' · '+(x.kind==='lines'?'строки '+x.start+'–'+(x.end??x.start)+(x.section?' · '+x.section:''):
+ x.kind==='page'?'страница '+x.start:x.kind==='paragraphs'?'абзац '+x.start:'лист «'+x.sheet+'», '+x.cell)+(revision?' · '+x.revision:'')
 function projectInput(label:string,value='',max=600):Promise<string|null>{
  return new Promise(resolve=>{
   const box=document.createElement('dialog'),form=document.createElement('form'),line=document.createElement('label'),input=document.createElement('input')
@@ -275,7 +275,7 @@ function drawLocalEvidence(e:LocalEvidence,job?:LocalJobView){
     button.onclick=()=>void open().then(f=>{
      const x=f as {text:string;locator:SourceLocator};if(!x)return
      const panel=document.createElement('dialog'),title=document.createElement('h3'),pre=document.createElement('pre'),close=document.createElement('button')
-     title.textContent=locationLabel(x.locator);pre.textContent=x.text;pre.style.whiteSpace='pre-wrap';close.textContent='Закрыть'
+     title.textContent=locationLabel(x.locator,true);pre.textContent=x.text;pre.style.whiteSpace='pre-wrap';close.textContent='Закрыть'
      close.onclick=()=>panel.close();panel.onclose=()=>panel.remove();panel.append(title,pre,close)
      if(x.locator.url){const gh=document.createElement('button');gh.textContent='Открыть в GitHub';gh.onclick=()=>void open(true).catch(e=>alert(String(e)));panel.append(gh)}
      document.body.append(panel);panel.showModal()

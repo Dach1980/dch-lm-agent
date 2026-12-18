@@ -99,7 +99,8 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   const pic=(await contents.capturePage()).resize({width:1040}).toJPEG(76)
   if(pic.length<1500||pic.length>180000)throw Error('UNIFIED_UI_CAPTURE')
   const b64=pic.toString('base64')
-  for(let i=0;i<b64.length;i+=3200)console.log('DCH_UNIFIED_AFTER_JPEG '+Math.floor(i/3200)+' '+b64.slice(i,i+3200))
+  for(let i=0;i<b64.length;i+=3200)
+   fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_AFTER_JPEG '+Math.floor(i/3200)+' '+b64.slice(i,i+3200)+'\n')
   if(!await evaluate(`
    send('А что из этого нужно уточнить?')
    if(!await wait(()=>el('chat').querySelectorAll('[data-project-state="DONE"]').length===2))return false
@@ -129,6 +130,6 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    return el('activeSource').hidden
   `))throw Error('UNIFIED_UI_UNAVAILABLE_OR_REVOKE')
   if(Number(posts)!==3||approvals||revocations!==1||JSON.stringify(files())!==originals||!checks())throw Error('UNIFIED_UI_INVARIANTS')
-  console.log('DCH_UNIFIED_UI_PASS first_post=1 followup_post=1 second_project_post=1 unavailable_post=0 intermediate_confirmations=0 canceled_save=1 revoke=1 source_files_unchanged=1 migration_fixture=1 native_picker_and_model_fixture=1')
+  fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_UI_PASS first_post=1 followup_post=1 second_project_post=1 unavailable_post=0 intermediate_confirmations=0 canceled_save=1 revoke=1 source_files_unchanged=1 migration_fixture=1 native_picker_and_model_fixture=1\n')
  }finally{server.closeAllConnections();server.close()}
 }
