@@ -61,9 +61,14 @@ export function missionStore(root:string,project:string,existingScope?:string){
 }
 // Derive stable keys for both new and v1 checkpoints without changing their format.
 export const missionStepId=(runId:string,index:number)=>`${runId}:${index+1}`
+function assertLocalMissionTracingOff(){
+ if([process.env.LANGCHAIN_TRACING_V2,process.env.LANGSMITH_TRACING,process.env.LANGCHAIN_TRACING,process.env.LANGSMITH_OTEL_ENABLED]
+    .some(v=>v&&v!=='false'&&v!=='0'))throw Error('LOCAL_TRACING_MUST_BE_DISABLED')
+}
 const checkpointState=Annotation.Root({next:Annotation<number>()})
 /** The node records its result before returning the next index. Caller owns the durable checkpoint. */
 export async function checkpointedMissionSteps(next:number,total:number,run:(index:number)=>Promise<boolean>,paused:()=>boolean){
+ assertLocalMissionTracingOff()
  const route=({next}:typeof checkpointState.State)=>next<total&&!paused()?'work':END
  return new StateGraph(checkpointState)
   .addNode('work',async({next})=>await run(next)?{next:next+1}:{next:total})
@@ -105,8 +110,7 @@ export function parsePlan(raw:string){
 }
 export async function executeMission(store:ReturnType<typeof missionStore>,goal:string,resume:string,
  docs:Material[],ask:Ask,signal:AbortSignal,notify:(s:string)=>void,onStart?:(id:string)=>void){
- if([process.env.LANGCHAIN_TRACING_V2,process.env.LANGSMITH_TRACING,process.env.LANGCHAIN_TRACING].some(v=>v&&v!=='false'&&v!=='0'))
-  throw Error('Для локального плана отключите внешнюю трассировку LangSmith.')
+ assertLocalMissionTracingOff()
  const materials=[...docs].sort((a,b)=>a.name.localeCompare(b.name)||a.sha.localeCompare(b.sha))
  const files=materials.map(({name,sha,check})=>({name,sha,check}))
  const run=resume?store.read(resume):schema.parse({version:1,id:randomUUID(),scope:store.scope,

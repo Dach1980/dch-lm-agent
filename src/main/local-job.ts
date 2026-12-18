@@ -174,7 +174,7 @@ export function localJobs(current:()=>Active,approve:(j:LocalApproval)=>Promise<
     const why=desktopFailure(error).reason
     const code=error instanceof Error?error.message:''
     j.state=j.pending?'INTERRUPTED':run.pause?'PAUSED':ctrl.signal.aborted?'CANCELLED':'FAILED'
-    j.reason=j.pending?'DISPATCH_NOT_REPLAYED':['PROFILE_CHANGED','BUDGET_EXHAUSTED','INPUT_LIMIT'].includes(code)?code:
+    j.reason=j.pending?'DISPATCH_NOT_REPLAYED':['PROFILE_CHANGED','BUDGET_EXHAUSTED','INPUT_LIMIT','LOCAL_TRACING_MUST_BE_DISABLED'].includes(code)?code:
       run.pause?'PAUSED_BEFORE_DISPATCH':why==='LOCAL_SWITCH_PRECONDITION_OR_FAILURE'?'INVALID_OR_UNAVAILABLE_LOCAL_RESULT':why
    }finally{
     try{j.durationMs+=Date.now()-started;put(a,j)}finally{live.delete(id);notify()}

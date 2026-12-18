@@ -125,3 +125,16 @@ it('single step survives; an ambiguous dispatch stays locked after restart; requ
  expect(b.start(d.runId,d.revision,true)).toMatchObject({reason:'BUDGET_OR_COMPLETION_LIMIT'})
  expect(bad.posts).toHaveLength(1)
 })
+
+it('rejects optional external LangSmith tracing before any checkpointed work or model request',async()=>{
+ const {ask,posts}=fixture(()=>done('do not send'))
+ const a=localJobs(context,async()=>true,()=>{},ask)
+ const d=value(a.create({goal:'Подготовь записку',mode:'single'}))
+ vi.stubEnv('LANGSMITH_TRACING','true')
+ try{
+  a.start(d.runId,d.revision)
+  await status(a,d.runId,'FAILED')
+  expect(a.view(d.runId,true)).toMatchObject({reason:'LOCAL_TRACING_MUST_BE_DISABLED',requests:0})
+  expect(posts).toHaveLength(0)
+ }finally{vi.unstubAllEnvs()}
+})
