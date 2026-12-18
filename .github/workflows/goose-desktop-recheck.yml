@@ -61,7 +61,9 @@ jobs:
       - name: Verify identical locked runtime from the source build
         shell: pwsh
         run: |
-          if ((Get-FileHash integrations/goose-desktop/runtime-overlay.patch).Hash.ToLowerInvariant() -ne '3439b0e46cc73057c622489bf2b935143b0707ae13b1233c53374978cd4d350c') { throw 'Runtime source patch changed' }
+          $patch = [IO.File]::ReadAllText((Join-Path $PWD 'integrations/goose-desktop/runtime-overlay.patch')).Replace(("`r"+"`n"),"`n")
+          $digestPatch = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($patch))).ToLowerInvariant()
+          if ($digestPatch -ne '3439b0e46cc73057c622489bf2b935143b0707ae13b1233c53374978cd4d350c') { throw 'Runtime source patch changed' }
           $exe = Get-ChildItem locked-runtime -Filter goose.exe -Recurse
           $manifest = Get-ChildItem locked-runtime -Filter runtime-exe.sha256 -Recurse
           if (@($exe).Count -ne 1 -or @($manifest).Count -ne 1) { throw 'Missing runtime checksums' }
