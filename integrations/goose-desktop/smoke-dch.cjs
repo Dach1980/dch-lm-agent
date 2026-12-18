@@ -62,7 +62,7 @@ async function main(){
     assert.ok(!input.includes('dch-git-fixture-secret'));
    }
    const answer=(audit?report:input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
-   const base={id:'chatcmpl-fixture',created:Math.floor(Date.now()/1000),model:'dch-fixture'};
+   const base={id:'chatcmpl-fixture-'+requests.length,created:Math.floor(Date.now()/1000),model:'dch-fixture'};
    if(body.stream){
     res.writeHead(200,{'content-type':'text/event-stream'});
     for(const step of [{i:{role:'assistant',content:answer},end:null},{i:{},end:'stop'}])

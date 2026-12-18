@@ -10,7 +10,7 @@ index 73e3392..0d5b676 100644
 +// DCH distribution: always locked, independent of user environment or interface mode.
 +pub(crate) const DCH_LOCKED_RUNTIME: bool = true;
 diff --git a/crates/goose/src/agents/services.rs b/crates/goose/src/agents/services.rs
-index 8bd553f..a6cd208 100644
+index 8bd553f..a559302 100644
 --- a/crates/goose/src/agents/services.rs
 +++ b/crates/goose/src/agents/services.rs
 @@ -412,6 +412,9 @@ impl StateMachineServices {
@@ -34,6 +34,23 @@ index 8bd553f..a6cd208 100644
          // A pinned provider may not be in the registry at all, so it answers
          // for itself when there is one.
          let provider_runs_tool_loop = match self.providers.pinned(session).await {
+@@ -599,9 +606,13 @@ impl StateMachineServices {
+             goose_platform: config.goose_platform,
+             disable_session_naming: config.disable_session_naming,
+             runtime: SessionRuntime::new(config.max_sessions),
+-            hook_manager: config.hooks.unwrap_or_else(|| {
+-                crate::hooks::HookManager::load(std::env::current_dir().ok().as_deref())
+-            }),
++            hook_manager: if super::DCH_LOCKED_RUNTIME {
++                crate::hooks::HookManager::default()
++            } else {
++                config.hooks.unwrap_or_else(|| {
++                    crate::hooks::HookManager::load(std::env::current_dir().ok().as_deref())
++                })
++            },
+             turn_settings: config.turn_settings,
+             disabled_extension_keys,
+         });
 diff --git a/crates/goose/src/agents/state_machine_builder.rs b/crates/goose/src/agents/state_machine_builder.rs
 index eed18ee..16b83c5 100644
 --- a/crates/goose/src/agents/state_machine_builder.rs
@@ -67,3 +84,60 @@ index eed18ee..16b83c5 100644
      let manages_own_context = provider.manages_own_context();
      let deferral = Arc::new(ToolDeferral::new(defer_tools, always_load_tools));
  
+diff --git a/crates/oi-kit-providers/src/api_client.rs b/crates/oi-kit-providers/src/api_client.rs
+index 1b90ce8..a93f7b1 100644
+--- a/crates/oi-kit-providers/src/api_client.rs
++++ b/crates/oi-kit-providers/src/api_client.rs
+@@ -313,6 +313,8 @@ impl ApiClient {
+ 
+     fn client_builder(timeout: Duration) -> reqwest::ClientBuilder {
+         Client::builder()
++            .no_proxy()
++            .redirect(Policy::none())
+             .connect_timeout(Duration::from_secs(DEFAULT_CONNECT_TIMEOUT_SECS))
+             .read_timeout(timeout)
+     }
+@@ -355,28 +357,7 @@ impl ApiClient {
+         match transport_policy {
+             TransportPolicy::Default => client_builder,
+             TransportPolicy::HttpsOnly => client_builder.https_only(true),
+-            TransportPolicy::LoopbackHttp => {
+-                client_builder
+-                    .no_proxy()
+-                    .redirect(Policy::custom(|attempt| {
+-                        if attempt.previous().len() > 10 {
+-                            return attempt.error("too many redirects");
+-                        }
+-                        let url = attempt.url();
+-                        let is_loopback_http = url.scheme() == "http"
+-                            && match url.host() {
+-                                Some(Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+-                                Some(Host::Ipv4(address)) => address.is_loopback(),
+-                                Some(Host::Ipv6(address)) => address.is_loopback(),
+-                                None => false,
+-                            };
+-                        if url.scheme() == "https" || is_loopback_http {
+-                            attempt.follow()
+-                        } else {
+-                            attempt.error("redirect violates the loopback transport policy")
+-                        }
+-                    }))
+-            }
++            TransportPolicy::LoopbackHttp => client_builder.no_proxy().redirect(Policy::none()),
+             TransportPolicy::SameOrigin(origin) => {
+                 let origin = origin.clone();
+                 client_builder.redirect(Policy::custom(move |attempt| {
+@@ -526,6 +507,13 @@ impl ApiClient {
+             .join(path)
+             .map_err(|e| anyhow::anyhow!("Failed to construct URL: {}", e))?;
+ 
++        let local = matches!(url.host(), Some(Host::Ipv4(ip)) if ip.is_loopback())
++            || matches!(url.host(), Some(Host::Ipv6(ip)) if ip.is_loopback());
++        anyhow::ensure!(
++            local && url.scheme() == "http" && url.username().is_empty() && url.password().is_none(),
++            "DCH provider transport requires a numeric loopback HTTP address"
++        );
++
+         for (key, value) in &self.default_query {
+             url.query_pairs_mut().append_pair(key, value);
+         }
