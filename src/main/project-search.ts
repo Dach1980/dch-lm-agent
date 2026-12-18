@@ -7,7 +7,7 @@ import {request,target} from './github'
 import {projectFormats,projectSegments,type Segment} from './project-formats'
 import type {ProjectContext,ProjectInfo,ProjectExcerpt,ProjectRetrieval,SourceLocator} from '../shared/project-context'
 
-type Grant={kind:'folder';root:string}|{kind:'file';root:string;name:string}|{kind:'github';repo:string;branch:string}|{kind:'combined';ids:string[]}
+type Grant={kind:'folder';root:string}|{kind:'file';root:string;name:string}|{kind:'github';repo:string;branch:string;access?:'approved-public'|'approved-credential'}|{kind:'combined';ids:string[]}
 type Note={id:string;text:string}
 type Project={id:string;title:string;grant:Grant;notes:Note[]}
 type RecordRow={path:string;fingerprint:string;digest:string;segments:Segment[];warnings:string[]}
@@ -112,9 +112,10 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
   put(p);return info(p)
  }
  const stamp=(p:Project)=>sha256(JSON.stringify([p.id,p.grant,p.notes]))
+ const ghToken=(g:Extract<Grant,{kind:'github'}>)=>g.access==='approved-public'?'':token()
  const ghHead=async(g:Extract<Grant,{kind:'github'}>,signal:AbortSignal)=>{
   const base=githubTarget(g)
-  const r=await request(base+'/commits/'+encodeURIComponent(g.branch),token(),signal,undefined,fetcher)
+  const r=await request(base+'/commits/'+encodeURIComponent(g.branch),ghToken(g),signal,undefined,fetcher)
   if(!/^[a-f0-9]{40}$/.test(r.sha)||!/^[a-f0-9]{40}$/.test(r.commit?.tree?.sha))throw Error('GITHUB_HEAD_UNVERIFIED')
   return {rev:r.sha as string,tree:r.commit.tree.sha as string,base}
  }
@@ -170,14 +171,14 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
   }else if(p.grant.kind==='github'){
    const grant=p.grant
    const head=await ghHead(grant,signal);revision=head.rev
-   const result=await request(head.base+'/git/trees/'+head.tree+'?recursive=1',token(),signal,undefined,fetcher)
+   const result=await request(head.base+'/git/trees/'+head.tree+'?recursive=1',ghToken(grant),signal,undefined,fetcher)
    if(result.sha!==head.tree||result.truncated||!Array.isArray(result.tree))throw Error('GITHUB_TREE_INCOMPLETE')
    for(const e of result.tree){
     if(e.type!=='blob'||typeof e.path!=='string'||!['100644','100755'].includes(e.mode)||!supported(e.path)||!/^[a-f0-9]{40}$/.test(e.sha)||!Number.isSafeInteger(e.size))continue
     if(cached.get(e.path)?.fingerprint!==e.sha&&remoteReads>=MAX_NEW_GIT){budget=true;continue}
     await accept(e.path,e.sha,e.size,async()=>{
      remoteReads++
-     const b=await request(head.base+'/git/blobs/'+e.sha,token(),signal,undefined,fetcher)
+     const b=await request(head.base+'/git/blobs/'+e.sha,ghToken(grant),signal,undefined,fetcher)
      if(b.sha!==e.sha||b.encoding!=='base64'||typeof b.content!=='string'||b.content.length>Math.ceil(MAX_BYTES*1.5))throw Error('GITHUB_BLOB_INVALID')
      const bytes=Buffer.from(b.content,'base64')
      if(bytes.length!==e.size||leafHash(bytes)!==e.sha)throw Error('GITHUB_BLOB_MISMATCH')

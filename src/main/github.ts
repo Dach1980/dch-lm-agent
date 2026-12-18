@@ -19,9 +19,63 @@ export function reportText(v: unknown, token: string,limit=48000): string {
   return v
 }
 export async function request(url: string, token: string, signal: AbortSignal, body?: object, fetcher = fetch) {
-  const r = await fetcher(url,{method:body?'PUT':'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json','User-Agent':'DCH-LM-Agent'},...(body?{body:JSON.stringify(body)}:{})})
+  const r = await fetcher(url,{method:body?'PUT':'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(20000)]),headers:{Accept:'application/vnd.github+json',...(token?{Authorization:'Bearer '+token}:{}),'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json','User-Agent':'DCH-LM-Agent'},...(body?{body:JSON.stringify(body)}:{})})
   if (r.status !== (body?201:200)) throw new Error('GitHub HTTP '+r.status)
   return await r.json()
+}
+export function projectLink(input:string){
+  // Validate the literal URL before URL normalisation can collapse dot segments.
+  const parts=/^https:\/\/github\.com\/([a-z0-9_-]+)\/([a-z0-9_.-]+)(?:\/tree\/([^?#\s\\]+?))?\/?$/i.exec(input)
+  if(!parts)throw Error('Вставьте HTTPS-ссылку на репозиторий GitHub или на его ветку.')
+  const repo=parts[1]+'/'+parts[2].replace(/\.git$/i,'')
+  let branch:string|undefined
+  try{
+   branch=parts[3]===undefined?undefined:decodeURIComponent(parts[3])
+   if(repo.length>140||(branch?.length??0)>180)throw Error()
+   target({githubRepo:repo,githubBranch:branch??'main'})
+  }catch{throw Error('Некорректная ссылка на репозиторий или ветку GitHub.')}
+  return {repo,branch}
+}
+export function projectGitHubError(e:unknown):never{
+  const message=e instanceof Error?e.message:''
+  if(/GitHub HTTP (?:401|403|404|451)$/.test(message))
+   throw Error('Нет доступа к репозиторию или ветке GitHub. Проверьте ссылку и права. Либо GitHub ограничил чтение.')
+  if(message==='GitHub HTTP 429')throw Error('GitHub ограничил частоту запросов. Попробуйте позже.')
+  if(message==='GITHUB_HEAD_UNVERIFIED'||message==='GITHUB_TREE_INCOMPLETE'||message==='GITHUB_REPO_UNVERIFIED')
+   throw Error('GitHub не подтвердил репозиторий, ветку или полный список файлов.')
+  if(/^GitHub HTTP /.test(message)||e instanceof TypeError||(e instanceof Error&&e.name==='TimeoutError'))
+   throw Error('Не удалось прочитать GitHub. Проверьте подключение и повторите позже.')
+  throw e
+}
+export async function resolveProjectLink(link:ReturnType<typeof projectLink>,existingToken:()=>string,signal:AbortSignal,
+  assertScope:()=>void,fetcher:typeof fetch=fetch){
+  const base=target({githubRepo:link.repo,githubBranch:link.branch??'main'})
+  let auth=''
+  const get=async(url:string)=>{
+   assertScope();signal.throwIfAborted()
+   const result=await request(url,auth,signal,undefined,fetcher)
+   assertScope()
+   return result
+  }
+  try{
+   const info=await get(base).catch(e=>{
+    // Public repositories never use a credential. A private repository may use
+    // the already enabled, saved GitHub credential, only after this link's consent.
+    if(!/^GitHub HTTP (401|404)$/.test(String(e?.message)))throw e
+    assertScope();auth=existingToken()
+    if(!auth)throw e
+    return get(base)
+   })
+   if(typeof info?.full_name!=='string'||info.full_name.toLowerCase()!==link.repo.toLowerCase()||
+      typeof info.name!=='string'||info.name!==info.full_name.split('/')[1]||info.name.length>100||
+      (!auth&&info.private!==false))throw Error('GITHUB_REPO_UNVERIFIED')
+   const branch=link.branch??info.default_branch
+   if(typeof branch!=='string'||branch.length>180)throw Error('GITHUB_HEAD_UNVERIFIED')
+   target({githubRepo:info.full_name,githubBranch:branch})
+   const head=await get(base+'/commits/'+encodeURIComponent(branch))
+   if(!/^[a-f0-9]{40}$/.test(head?.sha??'')||!/^[a-f0-9]{40}$/.test(head?.commit?.tree?.sha??''))throw Error('GITHUB_HEAD_UNVERIFIED')
+   return {title:info.name as string,repo:info.full_name as string,branch,access:auth?'approved-credential' as const:'approved-public' as const}
+  }catch(e){return projectGitHubError(e)}
 }
 export async function readTask(s:GitTarget, token:string, p:unknown, signal:AbortSignal, fetcher=fetch):Promise<string> {
   const path=taskPath(p)

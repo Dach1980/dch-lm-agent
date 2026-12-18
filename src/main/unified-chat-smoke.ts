@@ -1,4 +1,5 @@
 import {createServer} from 'node:http'
+import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type {WebContents} from 'electron'
@@ -8,7 +9,8 @@ import {exhibitA as plainExhibitA,exhibitB,naturalQuestion,followupQuestion,unre
 
 type Hooks={
  pick:(kind:'file'|'folder')=>Promise<{canceled:boolean;filePaths:string[]}>
- confirm:(kind:'save'|'revoke'|'model')=>Promise<number>;
+ confirm:(kind:'save'|'revoke'|'model'|'github')=>Promise<number>;
+ githubFetch?:typeof fetch
  exportFile?:(format:'md'|'docx')=>Promise<{canceled:boolean;filePath?:string}>
 }
 export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(url:string,hooks:Hooks)=>void,checks:()=>boolean){
@@ -26,8 +28,29 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
  const ephemeralQuestion='Составь краткую справку о времени открытия без сохранения.'
  let loads=0,unavailable=false,posts=0,models=0,windows=0,bad=false,followup=false,sawA=false,sawB=false,sawLarge=false,sawUnknown=false
  let saves=0,approvals=0,revocations=0
+ const repo='Dach1980/bionic-personal-expert-ai',githubUrl='https://github.com/'+repo
+ const bionicText='Bionic. Проверочный интервал резервного копирования: 45 минут.'
+ const commit='a'.repeat(40),tree='c'.repeat(40),branch='not-main',otherBranch='review/local'
+ const bionicBytes=Buffer.from(bionicText)
+ const blob=createHash('sha1').update('blob '+bionicBytes.length+'\0').update(bionicBytes).digest('hex')
+ const ghRequests:string[]=[]
+ let ghPrompts=0,ghDenied=true,ghInvalid=false,sawGitHub=false
  const server=createServer(async(req,res)=>{
   res.setHeader('content-type','application/json')
+  if(req.url?.startsWith('/github-fixture/')){
+   const route=req.url.slice('/github-fixture'.length),base='/repos/'+repo
+   ghRequests.push(route)
+   if(req.method!=='GET'||req.headers.authorization){ghInvalid=true;res.writeHead(400).end();return}
+   if(route===base){res.end(JSON.stringify({name:repo.split('/')[1],full_name:repo,default_branch:branch,private:false}));return}
+   if(route===base+'/commits/'+branch||route===base+'/commits/'+encodeURIComponent(otherBranch)){
+    res.end(JSON.stringify({sha:commit,commit:{tree:{sha:tree}}}));return
+   }
+   if(route===base+'/git/trees/'+tree+'?recursive=1'){
+    res.end(JSON.stringify({sha:tree,truncated:false,tree:[{type:'blob',mode:'100644',path:'README.md',sha:blob,size:bionicBytes.length}]}));return
+   }
+   if(route===base+'/git/blobs/'+blob){res.end(JSON.stringify({sha:blob,encoding:'base64',content:bionicBytes.toString('base64')}));return}
+   res.writeHead(404).end('{}');return
+  }
   if(req.url==='/api/v1/models'&&req.method==='GET'){
    windows++
    res.end(JSON.stringify({models:[{key:'qwen-fixture',loaded_instances:[{id:'qwen-fixture',config:{context_length:8192}}]}]}));return
@@ -42,11 +65,11 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    let raw='';for await(const chunk of req)raw+=chunk
    const body=JSON.parse(raw),prompt=JSON.parse(body.messages[1].content)
    if(body.tools||!body.response_format||body.model!=='qwen-fixture'||!Array.isArray(prompt.fragments))throw Error('wrong route')
-   const fragments=prompt.fragments as {id:string;text:string;locator:{path:string}}[]
+   const fragments=prompt.fragments as {id:string;text:string;locator:{path:string;revision?:string;url?:string}}[]
    const realFixture=(files:Record<string,string>)=>Object.entries(files).every(([name,text])=>
     fragments.some(f=>f.locator.path===name&&f.text===text))
    const only=(files:Record<string,string>)=>fragments.every(f=>Object.hasOwn(files,f.locator.path))&&realFixture(files)
-   const phase=prompt.goal===largeQuestion?'L':fragments.some(f=>f.text.includes('17:00'))?'B':'A'
+   const phase=prompt.goal==='Какой проверочный интервал резервного копирования?'?'G':prompt.goal===largeQuestion?'L':fragments.some(f=>f.text.includes('17:00'))?'B':'A'
    if(phase==='A'){
     if(!only(exhibitA)||prompt.retrieval?.mode!=='ALL_READABLE')throw Error('missing exact A fragments')
     if(![naturalQuestion,followupQuestion,unrelatedQuestion,reportQuestion,ephemeralQuestion].includes(prompt.goal))throw Error('unexpected A question')
@@ -54,6 +77,10 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    }else if(phase==='B'){
     if(!only(exhibitB)||prompt.retrieval?.mode!=='ALL_READABLE')throw Error('scope leak')
     sawB=true
+   }else if(phase==='G'){
+    if(fragments.length!==1||!realFixture({'README.md':bionicText})||fragments[0].locator.revision!==commit||
+       fragments[0].locator.url!=='https://github.com/'+repo+'/blob/'+commit+'/README.md#L1')throw Error('wrong GitHub source')
+    sawGitHub=true
    }else{
     if(prompt.retrieval?.mode!=='RANKED'||fragments.length>8||!fragments.some(f=>f.locator.path==='procedure.txt')||
       !fragments.some(f=>f.locator.path==='registry.txt')||!(prompt.retrieval?.semanticHits>0)||fragments.some(f=>/public opening/.test(f.text)))throw Error('large corpus recall/scope')
@@ -64,8 +91,8 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    if(unknown)sawUnknown=true
    const answer=prompt.goal===reportQuestion?longReport:unknown?'В материалах проекта нет сведений о ближайшем роддоме.':
     phase==='A'?'Координатору выставки M-18\n\nПодтвердите время открытия: в расписании 14:00, в объявлении 15:00. Доступ сотрудников в 13:30 не относится к открытию.\n\n| Источник | Время |\n|---|---|\n| Расписание | 14:00 |\n| Объявление | 15:00 |':
-    phase==='B'?'В обоих файлах указано 17:00.':'Поверка приборов: 18 месяцев.'
-   const reply={state:'DONE',answer,claims:[{kind:unknown?'UNKNOWN':'DIRECT',statement:unknown?'Запрошенные сведения отсутствуют.':phase==='A'?'Время открытия различается в источниках.':phase==='B'?'Источники совпали.':'Указан интервал поверки.',assumptions:'',refs:unknown?[]:fragments.map(x=>x.id).slice(0,4)}],review:[]}
+    phase==='B'?'В обоих файлах указано 17:00.':phase==='G'?'Проверочный интервал: 45 минут.':'Поверка приборов: 18 месяцев.'
+   const reply={state:'DONE',answer,claims:[{kind:unknown?'UNKNOWN':'DIRECT',statement:unknown?'Запрошенные сведения отсутствуют.':phase==='A'?'Время открытия различается в источниках.':phase==='B'?'Источники совпали.':phase==='G'?'Проверочный интервал: 45 минут.':'Указан интервал поверки.',assumptions:'',refs:unknown?[]:fragments.map(x=>x.id).slice(0,4)}],review:[]}
    res.end(JSON.stringify({model:'qwen-fixture',usage:{prompt_tokens:110,completion_tokens:72},choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply)}}]}))
   }catch{bad=true;res.writeHead(500).end()}
  })
@@ -87,7 +114,18 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   `))throw Error('UNIFIED_UI_CLEAN_SETTINGS_SETTLE')
   setup(endpoint,{
    pick:async kind=>({canceled:false,filePaths:[kind==='file'?path.join(a,'notice.md'):dirs[loads++]??large]}),
-   confirm:async kind=>{if(kind==='save'){saves++;return 1}if(kind==='revoke'){revocations++;return 0}approvals++;return 1},
+   confirm:async kind=>{
+    if(kind==='github'){ghPrompts++;if(ghDenied){ghDenied=false;return 1}return 0}
+    if(kind==='save'){saves++;return 1}if(kind==='revoke'){revocations++;return 0}approvals++;return 1
+   },
+   githubFetch:async(url,options)=>{
+    const remote=new URL(String(url))
+    if(remote.origin!=='https://api.github.com'||!remote.pathname.startsWith('/repos/')||
+       options?.method!=='GET'||options.redirect!=='error'||new Headers(options.headers).has('Authorization')){
+     ghInvalid=true;throw Error('Unexpected GitHub network request in smoke')
+    }
+    return fetch('http://127.0.0.1:'+port+'/github-fixture'+remote.pathname+remote.search,options)
+   },
    exportFile:async format=>{saves++;return saves===1?{canceled:true}:{canceled:false,filePath:path.join(exportFolder,'DCH-Synthetic.'+format)}}
   })
   await new Promise<void>(resolve=>{contents.once('did-finish-load',()=>resolve());contents.reload()})
@@ -95,7 +133,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    if(!await wait(()=>el('newChat')?.onclick&&el('chatList').textContent.includes('Сохранённый чат 69d701b')))return "migration-history"
    if(!el('activeSource').hidden||['profile','engine','buildIdentity','autoRoute','openLab'].some(x=>el(x).getClientRects().length))return "hidden-controls"
    if(!document.querySelector('[aria-label="Добавить источник"]'))return "add-control"
-   window.alert=()=>{document.body.dataset.smokeAlert='1'}
+   window.alert=(message)=>{document.body.dataset.smokeAlert='1';document.body.dataset.smokeMessage=String(message)}
    click('newChat');await new Promise(r=>setTimeout(r,150))
    if(!await wait(()=>el('chat').querySelector('.empty')))return "new-chat"
    el('sourceMenu').open=true;click('addSourceFolder')
@@ -213,6 +251,56 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    return el('activeSource').hidden
   `))throw Error('UNIFIED_UI_UNAVAILABLE_OR_REVOKE')
   if(Number(posts)!==7||approvals||revocations!==1||JSON.stringify(files())!==originals||!checks())throw Error('UNIFIED_UI_INVARIANTS')
+  unavailable=false
+  const ghUI='const G='+JSON.stringify({repo,githubUrl,bionicText,commit,branch,otherBranch})+'\n'
+  if(!await evaluate(ghUI+`
+   const profile=el('profile').value,link=G.githubUrl
+   // The former renderer always appended projectId, even for an unscoped connection.
+   try{await window.api.project11(profile,'github',{title:'Bionic',repo:'Dach1980/bionic-personal-expert-ai',branch:'main',projectId:''});return false}
+   catch(e){if(!String(e).includes('некорректные данные проекта'))return false}
+   send(link)
+   if(!await wait(()=>el('send').getAttribute('aria-label')==='Отправить'))return false
+   return el('activeSource').hidden&&el('input').value===link
+  `)||ghPrompts!==1||ghRequests.length!==0)throw Error('GITHUB_LINK_DECLINE_OR_CONTRACT')
+  if(!await evaluate(`
+   document.body.dataset.smokeMessage=''
+   send('https://github.com/Dach1980/dch-fixture-unavailable')
+   return await wait(()=>document.body.dataset.smokeMessage.includes('Нет доступа к репозиторию'))
+    &&el('activeSource').hidden
+  `)||Number(ghPrompts)!==2||Number(ghRequests.length)!==1)throw Error('GITHUB_LINK_UNAVAILABLE')
+  if(!await evaluate(ghUI+`
+   send(G.githubUrl)
+   if(!await wait(()=>el('activeSourceName').title===G.repo+' @ '+G.branch&&el('input').value===''))return false
+   const settings=await window.api.getSettings()
+   if(settings.githubEnabled||!settings.readOnly||document.querySelector('dialog[open]'))return false
+   send('Какой проверочный интервал резервного копирования?')
+   if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"] details button')))return false
+   const answer=el('chat').querySelector('[data-project-state="DONE"]')
+   if(!answer.textContent.includes('45 минут')||answer.textContent.includes('15:00'))return false
+   answer.querySelector('details').open=true
+   answer.querySelector('details button').click()
+   if(!await wait(()=>document.querySelector('dialog[open] h3')))return false
+   const dialog=document.querySelector('dialog[open]')
+   return dialog.textContent.includes(G.bionicText)&&dialog.textContent.includes('Открыть в GitHub')&&dialog.textContent.includes(G.commit)
+  `)||Number(ghPrompts)!==3||Number(posts)!==8||!sawGitHub||ghInvalid)throw Error('GITHUB_LINK_DEFAULT_OR_SOURCE')
+  await capture('DCH_GITHUB_LINK_JPEG')
+  if(!await evaluate(ghUI+`
+   document.querySelector('dialog[open]').close()
+   click('projectMenu')
+   if(!await wait(()=>[...el('project11Pick').options].some(o=>o.textContent==='Музей Б')))return false
+   el('project11Pick').value=[...el('project11Pick').options].find(o=>o.textContent==='Музей Б').value
+   el('project11Pick').dispatchEvent(new Event('change'))
+   if(!await wait(()=>el('activeSourceName').textContent==='Музей Б'&&!document.querySelector('dialog[open]')))return false
+   el('sourceMenu').open=true;click('addSourceRepo')
+   if(document.querySelector('dialog[open]')||document.activeElement!==el('input')||!el('input').placeholder.includes('ссылку'))return false
+   send(G.githubUrl+'/tree/'+G.otherBranch)
+   if(!await wait(()=>el('activeSourceName').title===G.repo+' @ '+G.otherBranch))return false
+   const state=await window.api.project11(el('profile').value,'list',{})
+   try{await window.api.project11(el('profile').value,'jobs',{projectId:[...el('project11Pick').options].find(o=>o.textContent==='Музей Б').value});return false}
+   catch(e){return String(e).includes('Другой проект выбран')&&state.projects.filter(x=>x.kind==='github').length===2}
+  `)||Number(ghPrompts)!==4||Number(posts)!==8||ghInvalid||!ghRequests.includes('/repos/'+repo+'/commits/'+encodeURIComponent(otherBranch))||
+   JSON.stringify(files())!==originals)throw Error('GITHUB_LINK_PLUS_SCOPE')
+  fs.appendFileSync(path.join(dir,'startup.log'),'DCH_GITHUB_LINK_UI_PASS old_contract=1 denied_no_http=1 unavailable=1 no_project=1 other_project=1 bionic_url=1 real_default_not_main=1 explicit_branch=1 exact_pinned_read=1 scoped_ipc=1 public_no_token=1 no_write=1\n')
   fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_UI_PASS natural_post=1 exact_english_fragments=2 followup_post=1 unrelated_unknown_post=1 second_project_post=1 large_ranked_post=1 unavailable_post=0 intermediate_confirmations=0 canceled_save=1 revoke=1 source_files_unchanged=1 migration_fixture=1 native_picker_and_model_fixture=1\n')
   fs.appendFileSync(path.join(dir,'startup.log'),'DCH_REPORT12_UI_PASS short_inline=1 long_compact=1 full_dialog=1 markdown_roundtrip=1 docx_table_cyrillic_link=1 no_save_request=1 denied_save=1 blind_preview=1 github_not_sent=1 model_fixture=1\n')
   fs.appendFileSync(path.join(dir,'startup.log'),'DCH_REPORT12_PATH_UI_PASS ordinary_preview=1 blind_preview=1 original_export_unchanged=1 github_not_sent=1\n')

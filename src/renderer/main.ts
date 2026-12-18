@@ -1,4 +1,5 @@
 import {compactResult,reportIsLong,type DeliveryKind,type DeliveryPreview} from '../shared/project-report'
+import {isGitHubLink,projectPayload,type ProjectAction} from '../shared/project-actions'
 import {reportActions} from './report'
 import {taskSpec} from '../shared/taskSpec'
 import {manualReport} from './bionic'
@@ -159,7 +160,8 @@ let project11Draw=0
 const isProject11=()=>!!project11Selected||!!chat.sourceProject
 let allowLegacyFor=''
 let projectRequest=false
-const project11API=(action:string,data:Record<string,unknown>={})=>api.project11(inp('profile').value,action,{...data,projectId:project11Selected})
+const project11API=(action:ProjectAction,data:Record<string,unknown>={})=>api.project11(inp('profile').value,action,projectPayload(action,data,project11Selected))
+let connectingRepo=false
 const locationLabel=(x:SourceLocator,revision=false)=>(x.sourceTitle?x.sourceTitle+' / ':'')+x.path+' · '+(x.kind==='lines'?'строки '+x.start+'–'+(x.end??x.start)+(x.section?' · '+x.section:''):
  x.kind==='page'?'страница '+x.start:x.kind==='paragraphs'?'абзац '+x.start:'лист «'+x.sheet+'», '+x.cell)+(revision?' · '+x.revision:'')
 function projectInput(label:string,value='',max=600):Promise<string|null>{
@@ -197,24 +199,26 @@ async function renderProject11(refreshChat=true){
   }
   for(const id of ['project11AddNote','project11Revoke','project11UseNotes','project12NoSave'])inp(id).disabled=!row
   $('activeSourceName').textContent=row?.title??''
+  $('activeSourceName').title=row?.location??''
   $('activeSource').hidden=!row
   if(refreshChat)renderChat()
 
  }catch(e){if(ticket===project11Draw)$('project11State').textContent=String(e)}
 }
 function hideSources(){($('sourceMenu') as HTMLDetailsElement).open=false}
+function openProjectChat(){
+ chat=newChat();if(project11Selected){chat.sourceProject=project11Selected;chat.title='Проект: '+$('activeSourceName').textContent}
+ atts=[];drawChips();api.resetEngine?.();inp('engine').value='native';engineView()
+ ;($('project11Panel') as HTMLDialogElement).close()
+ hideSources();renderChat();void refreshList()
+}
 async function project11Action(f:()=>Promise<unknown>,switchThread=false){
  if(busy)return
  const before=project11Selected
  try{
   await f()
   await renderProject11(false)
-  if(switchThread&&before!==project11Selected){
-   chat=newChat();if(project11Selected){chat.sourceProject=project11Selected;chat.title='Проект: '+$('activeSourceName').textContent}
-   atts=[];drawChips();api.resetEngine?.();inp('engine').value='native';engineView()
-   ;($('project11Panel') as HTMLDialogElement).close()
-   hideSources();renderChat();void refreshList()
-  }
+  if(switchThread&&before!==project11Selected)openProjectChat()
  }catch(e){alert(String(e))}
 }
 $('projectMenu').onclick=()=>{if(!busy){($('project11Panel') as HTMLDialogElement).showModal();void renderProject11(false)}}
@@ -224,12 +228,27 @@ const chooseProject=(kind:'file'|'folder')=>void project11Action(()=>project11AP
 $('project11AddFolder').onclick=$('addSourceFolder').onclick=()=>chooseProject('folder')
 $('addSourceFile').onclick=()=>chooseProject('file')
 $('detachSource').onclick=()=>void project11Action(()=>project11API('select',{id:''}),true)
-$('project11AddRepo').onclick=()=>void project11Action(async()=>{
- const repo=await projectInput('Разрешённый репозиторий: владелец/репозиторий','',140);if(!repo?.trim())return
- const branch=await projectInput('Ветка','main',180);if(!branch?.trim())return
- const title=await projectInput('Название проекта',repo,100);if(title?.trim())await project11API('github',{title,repo,branch})
-},true)
-$('addSourceRepo').onclick=()=>{$('project11AddRepo').click()}
+const focusGitHubLink=()=>{
+ if(busy)return
+ ;($('project11Panel') as HTMLDialogElement).close();hideSources()
+ const input=inp('input');input.placeholder='Вставьте ссылку на репозиторий GitHub';input.focus()
+}
+$('project11AddRepo').onclick=$('addSourceRepo').onclick=focusGitHubLink
+async function connectGitHubLink(url:string){
+ if(atts.length)return alert('Уберите вложения и отправьте ссылку отдельным сообщением.')
+ const input=inp('input'),original=input.value,before=project11Selected
+ connectingRepo=true;setBusy(true)
+ try{
+  const project=await project11API('github',{url}) as ProjectInfo|undefined
+  if(!project)return // A decline is not a request to the model.
+  await renderProject11(false)
+  if(project11Selected!==project.id)throw Error('Проект изменился. Отправьте ссылку снова.')
+  if(before!==project11Selected)openProjectChat()
+  if(input.value===original){input.value='';input.dispatchEvent(new Event('input'))}
+  input.placeholder='Чем могу помочь?';input.focus()
+ }catch(e){alert(String(e))}
+ finally{connectingRepo=false;setBusy(false)}
+}
 $('project11Combine').onclick=()=>void project11Action(async()=>{
  const result=await project11API('list') as {projects:ProjectInfo[]}
  const candidates=result.projects.filter(x=>x.kind!=='combined')
@@ -794,9 +813,11 @@ async function sendExternal(engine:string,text:string){
 }
 
 async function send() {
+  if(connectingRepo)return
   if (busy) { if(projectRequest){projectRequest=false;await project11API('cancel-search');setBusy(false);void renderProjectFeed();return} stopped = true; api.abort(curId); api.abort(curTool); return }
   const text = (($('input') as HTMLTextAreaElement).value).trim()
   if (!text && !atts.length) return
+  if(isGitHubLink(text))return connectGitHubLink(text)
   if(isProject11())return sendProjectQuestion(text)
   const engine=inp('engine').value
   if(isLocalJob(engine))return sendLocalJob(text)

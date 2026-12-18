@@ -202,7 +202,7 @@ if (smokeDir) {
 const aborts = new Map<string, AbortController>()
 import {active,selectProfile} from './profile'
 import {githubToken} from './github-secret'
-import {catalog,approvedSource,target} from './github'
+import {catalog,approvedSource,target,projectLink,resolveProjectLink,projectGitHubError} from './github'
 let profileEpoch=0
 ipcMain.handle('profile:current',()=>active())
 ipcMain.handle('profile:switch',(event,id:string)=>{
@@ -762,8 +762,7 @@ import {budget as contextBudget} from './contextBudget'
 import {projectFragments} from './local-job-evidence'
 import type {LocalApproval} from './local-job'
 import {z} from 'zod'
-const projectIdInput=z.string().uuid()
-const projectQuestion=z.object({goal:z.string().trim().min(1).max(2400),includeNotes:z.boolean(),noSave:z.boolean().default(false),thread:z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)}).strict()
+import {projectActions,type ProjectAction} from '../shared/project-actions'
 let selectedProject='',selectedProjectEpoch=-1,projectScope=0
 let searchOperation:AbortController|undefined,deliveryOperation:AbortController|undefined
 type ApprovedPreview=DeliveryPreview&{projectId:string;runId:string;revision:string;scope:number;expires:number}
@@ -773,7 +772,7 @@ const canDeliver=()=>{const s=loadSettings();return s.githubEnabled&&s.githubPub
 const projectService=()=>projectStore(profileDir(),()=>{
  if(!loadSettings().githubEnabled)throw Error('Разрешите чтение GitHub в настройках')
  return githubToken()
-})
+},projectSmokeHooks?.githubFetch)
 const projectSelection=()=>{
  if(!selectedProject||selectedProjectEpoch!==profileEpoch)throw Error('Выберите проект')
  const p=projectService()
@@ -815,8 +814,12 @@ const projectTasks=localJobs(()=>{
   buttons:['Запустить локально','Отмена'],defaultId:1,cancelId:1})
  return r.response===0
 },()=>{if(win&&!win.isDestroyed())win.webContents.send('local-job:update')})
-ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>{
+ipcMain.handle('project11',async(event,profile:string,action:ProjectAction,raw:unknown)=>{
  if(event.sender!==win?.webContents||profile!==active()||!win||win.isDestroyed())throw Error('Профиль изменён')
+ if(!Object.hasOwn(projectActions,action))throw Error('Неизвестное действие с проектом.')
+ const input=projectActions[action].safeParse(raw)
+ if(!input.success)throw Error('Не удалось выполнить действие: некорректные данные проекта.')
+ const value:any=input.data
  const epoch=profileEpoch,p=projectService()
  const assertProfile=()=>{if(epoch!==profileEpoch||profile!==active())throw Error('Профиль изменён')}
  if(action==='list')return {projects:p.list(),selected:selectedProjectEpoch===epoch&&p.exists(selectedProject)?selectedProject:''}
@@ -830,14 +833,30 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
   selectProject(created.id);return created
  }
  if(action==='github'){
-  const g=z.object({title:z.string().trim().min(1).max(100),repo:z.string().trim().min(3).max(140),branch:z.string().trim().min(1).max(180)}).strict().parse(value)
-  if(!loadSettings().githubEnabled||!hasGithubToken())throw Error('Включите чтение GitHub и настройте PAT только для разрешённых репозиториев.')
-  const r=await dialog.showMessageBox(win,{message:'Разрешить чтение указанного репозитория?',detail:g.repo+' @ '+g.branch+'\nИндекс и выдержки сохраняются только на ПК. Записи в GitHub нет.',buttons:['Разрешить','Отмена'],defaultId:1,cancelId:1})
-  assertProfile();if(r.response!==0)return
-  const created=p.add(g.title,{kind:'github',repo:g.repo,branch:g.branch});selectProject(created.id);return created
+  const link=projectLink(value.url),scope=projectScope
+  const assertScope=()=>{
+   assertProfile()
+   if(scope!==projectScope)throw Error('Проект изменился. Отправьте ссылку снова.')
+   if(!loadSettings().toolsEnabled)throw Error('Чтение источников отключено.')
+  }
+  assertScope()
+  const r=projectSmokeHooks?{response:await projectSmokeHooks.confirm('github')}:
+   await dialog.showMessageBox(win,{message:'Разрешить чтение с GitHub?',detail:link.repo+(link.branch?' @ '+link.branch:' (ветка по умолчанию)')+
+    '\nПриложение сможет читать этот репозиторий по вашим вопросам, пока вы не отзовёте доступ. Записи на GitHub нет. Для закрытого репозитория используются только ранее разрешённые учётные данные.',
+    buttons:['Разрешить чтение','Отмена'],defaultId:1,cancelId:1})
+  if(r.response!==0)return
+  assertScope()
+  const {title,...grant}=await resolveProjectLink(link,()=>loadSettings().githubEnabled&&hasGithubToken()?githubToken():'',
+   AbortSignal.timeout(60000),assertScope,projectSmokeHooks?.githubFetch)
+  assertScope()
+  const existing=p.list().find(row=>{
+   const g=p.get(row.id).grant
+   return g.kind==='github'&&g.repo===grant.repo&&g.branch===grant.branch&&g.access===grant.access
+  })
+  const created=existing??p.add(title,{kind:'github',...grant});selectProject(created.id);return created
  }
  if(action==='combine'){
-  const c=z.object({title:z.string().trim().min(1).max(100),ids:z.tuple([projectIdInput,projectIdInput])}).strict().parse(value)
+  const c=value as {title:string;ids:[string,string]}
   const names=c.ids.map(id=>p.info(p.get(id)).title)
   const r=await dialog.showMessageBox(win,{message:'Разрешить совместный поиск по двум проектам?',detail:names.join(' + ')+'\nБудут объединяться только источники. Заметки исходных проектов не передаются. При отзыве исходного доступа объединённая история и кэш удаляются.',
    buttons:['Объединить для поиска','Отмена'],defaultId:1,cancelId:1})
@@ -846,7 +865,7 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
  }
  if(action==='select'){
   if(value?.id===''){selectProject('');return}
-  const id=projectIdInput.parse(value?.id);p.get(id);selectProject(id);return
+  p.get(value.id);selectProject(value.id);return
  }
  const {id}=projectSelection(),scope=projectScope
  if(value?.projectId!==id)throw Error('Другой проект выбран')
@@ -864,13 +883,13 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
  if(action==='note')return p.note(id,value.noteId,value.text)
  if(action==='jobs')return projectTasks.list(true)
  if(action==='history'){
-  const thread=projectQuestion.shape.thread.parse(value.thread)
+  const thread=value.thread as string
   return projectTasks.list(true).filter(r=>r.thread===thread).slice(0,40).reverse().map(r=>projectTasks.view(r.runId,true))
  }
  if(action==='cancel-search'){searchOperation?.abort();projectTasks.cancelAll();return}
 
  if(action==='question'){
-  const q=projectQuestion.parse({goal:value.goal,includeNotes:value.includeNotes,noSave:value.noSave,thread:value.thread})
+  const q=value as z.infer<typeof projectActions.question>
   const settings=loadSettings()
   if(!settings.toolsEnabled)throw Error('Чтение источников отключено в настройках.')
   const previous=projectTasks.list(true).find(x=>x.thread===q.thread&&(q.noSave||!x.noSave)&&['DONE','PARTIAL'].includes(x.status))
@@ -878,8 +897,8 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
   const followup=prior&&'goal' in prior&&prior.goal&&prior.answer?{goal:prior.goal.slice(0,500),answer:prior.answer.slice(0,500)}:undefined
   const pinfo=p.get(id)
   const grants=pinfo.grant.kind==='combined'?pinfo.grant.ids.map(key=>p.get(key).grant):[pinfo.grant]
-  const external=grants.some(g=>g.kind==='github')
-  if(external){
+  const legacyExternal=grants.some(g=>g.kind==='github'&&!g.access)
+  if(legacyExternal){
    if(!settings.githubEnabled)throw Error('Чтение GitHub отключено.')
    const ok=await dialog.showMessageBox(win,{message:'Обновить разрешённые источники на GitHub?',detail:p.info(pinfo).location,
     buttons:['Разрешить чтение','Отмена'],defaultId:1,cancelId:1})
@@ -892,9 +911,10 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
    current();operation.signal.throwIfAborted()
    if(!loadSettings().toolsEnabled||loadSettings().baseUrl!==settings.baseUrl||loadSettings().model!==settings.model)throw Error('Настройки изменились; отправьте вопрос заново.')
    const draft=projectTasks.create({goal:q.goal,mode:'single'},false,{...ctx,thread:q.thread,followup,...(q.noSave?{noSave:true}:{})})
-   if('runId' in draft&&draft.status==='READY')projectTasks.start(draft.runId,draft.revision,false,!external)
+   if('runId' in draft&&draft.status==='READY')projectTasks.start(draft.runId,draft.revision,false,!legacyExternal)
    return draft
-  }finally{if(searchOperation===operation)searchOperation=undefined}
+  }catch(e){if(grants.some(g=>g.kind==='github'))projectGitHubError(e);throw e}
+  finally{if(searchOperation===operation)searchOperation=undefined}
  }
  const job=projectTasks.view(value?.id,true)
  if(!('project' in job)||!job.project||!('revision' in job))throw Error('Поручение не найдено в выбранном проекте')
@@ -903,7 +923,8 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
  if(job.revision!==value.revision)throw Error('Ревизия изменилась')
  if(action==='start')return projectTasks.start(value.id,value.revision)
  if(action==='excerpt'){
-  await p.validate(id,job.project,undefined,true);current()
+  try{await p.validate(id,job.project,undefined,true)}catch(e){projectGitHubError(e)}
+  current()
   const f=projectFragments(value.id,job.revision,job.project).find(x=>x.id===value.source)
   if(!f?.locator)throw Error('Нет подтверждённого источника в этом поручении')
   if(value.external===true&&f.locator.url){await shell.openExternal(f.locator.url);return}
