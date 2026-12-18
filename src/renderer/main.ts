@@ -360,10 +360,12 @@ async function sendLocalJob(input:string){
  const [goal,...rest]=input.split(/\r?\n\r?\n/)
  const original=inp('input').value
  const edit=localEdit
+ const includeNotes=isProject11()&&inp('project11UseNotes').checked
+ if(isProject11())inp('project11UseNotes').checked=false
  setBusy(true)
  try{
   const r=await (edit?jobApi(edit.kind,{id:edit.job.runId,revision:edit.job.revision,...(edit.kind==='append'?{text:input}:{plan:input.split(/\r?\n/).filter(x=>x.trim())})}):
-   isProject11()?project11API('question',{goal:input,includeNotes:inp('project11UseNotes').checked}):jobApi('create',{goal,text:rest.join('\n\n'),mode:inp('engine').value==='native-single-job'?'single':'planned'})) as {runId:string}
+   isProject11()?project11API('question',{goal:input,includeNotes}):jobApi('create',{goal,text:rest.join('\n\n'),mode:inp('engine').value==='native-single-job'?'single':'planned'})) as {runId:string}
   localSelected=r.runId;localEdit=undefined
   if(!edit&&!isProject11()){
    chat.messages.push({role:'user',content:goal},{role:'assistant',content:'Черновик '+r.runId+' создан. План, запуск и отчёт доступны в карточке поручения.'})
