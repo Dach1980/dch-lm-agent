@@ -148,6 +148,80 @@ function addTool(name: string, args: string) {
   }
 }
 
+type LocalJobView={runId:string;revision:string;status:string;goal:string;text:string;plan:string[];mcp:boolean;shared?:boolean;
+ answer?:string;quotes?:{source:string;quote:string}[];requests:number;durationMs:number;model:string;tokens:unknown;reason?:string}
+let localEdit:LocalJobView|undefined
+let localSelected=''
+let localDraw=0
+const jobApi=(action:string,data?:unknown)=>api.localJob(inp('profile').value,action,data)
+async function drawLocalJob(){
+ const gen=++localDraw, box=$('missionState'), engine=inp('engine').value
+ if(engine!=='native-job')return
+ try{
+  const rows=await jobApi('list') as {runId:string;label:string;status:string}[]
+  if(gen!==localDraw||inp('engine').value!==engine)return
+  pick.replaceChildren(new Option('Новое поручение',''))
+  for(const row of rows)pick.add(new Option(row.status+' · '+row.label.slice(0,65),row.runId))
+  if(!rows.some(row=>row.runId===localSelected))localSelected=''
+  pick.value=localSelected
+  box.replaceChildren()
+  if(!localSelected){box.textContent='Напишите цель обычным текстом. Исходные данные можно вставить после пустой строки.';return}
+  const j=await jobApi('view',{id:localSelected}) as LocalJobView
+  if(gen!==localDraw||inp('engine').value!==engine)return
+  const p=document.createElement('div')
+  p.style.whiteSpace='pre-wrap'
+  p.textContent=[j.goal,j.status+' · '+j.runId+' @ '+j.revision,
+   ...j.plan.map((x,i)=>(i+1)+'. '+x),
+   'Разрешение: только локальная LM Studio. Без инструментов, публикации или внешней сети.',
+   'Оценка: 1 запрос · данные '+(j.goal.length+j.text.length)+' зн. · предел вывода 2400 токенов',
+   'Модель: '+j.model+' · запросов: '+j.requests+' · вызовов инструментов: 0 · '+j.durationMs+' мс · токены: '+JSON.stringify(j.tokens),
+   ...(j.reason?[j.reason]:[])].join('\n')
+  box.append(p)
+  const button=(label:string,action:()=>Promise<unknown>)=>{
+   const b=document.createElement('button');b.type='button';b.textContent=label
+   b.onclick=()=>{b.disabled=true;void action().then(r=>{if((r as {status?:string}|undefined)?.status==='BLOCKED')alert(JSON.stringify(r))})
+    .catch(e=>alert(String(e))).finally(()=>{b.disabled=false;void drawLocalJob()})};box.append(b)
+  }
+  const opts={id:j.runId,revision:j.revision}
+  if(j.status==='APPROVAL'||j.status==='MODEL')button('Остановить',()=>jobApi('stop',opts))
+  else if(!j.requests&&['READY','FAILED','DENIED','CANCELLED'].includes(j.status)){
+   button(j.status==='READY'?'Подтвердить и выполнить':'Продолжить',()=>jobApi('start',opts))
+   button('Править план в поле чата',async()=>{
+    localEdit=j
+    inp('input').value=j.plan.join('\n');inp('input').dispatchEvent(new Event('input'));inp('input').focus()
+    $('engineHint').textContent='Отредактируйте шаги по одному на строку и нажмите отправку для сохранения.'
+   })
+  }
+  if(j.answer){
+   const report=document.createElement('details')
+   const title=document.createElement('summary');title.textContent='Открыть локальный ответ'
+   const body=document.createElement('div');body.style.whiteSpace='pre-wrap';body.textContent=j.answer
+   for(const q of j.quotes??[]){const c=document.createElement('blockquote');c.textContent=(q.source==='text'?'Материал: ':'Сообщение: ')+q.quote;body.append(c)}
+   report.append(title,body);box.append(report)
+   if(j.mcp&&!j.shared)button('Разрешить MCP видеть начало ответа',()=>jobApi('share',opts))
+  }
+ }catch(e){if(gen===localDraw)box.textContent=String(e)}
+}
+function turnLocalJobOff(){localEdit=undefined;localDraw++}
+async function sendLocalJob(input:string){
+ if(atts.length)return alert('В этой версии вставьте разрешённый текст в чат после пустой строки.')
+ const [goal,...rest]=input.split(/\r?\n\r?\n/)
+ const original=inp('input').value
+ const edit=localEdit
+ setBusy(true)
+ try{
+  const r=await (edit?jobApi('edit',{id:edit.runId,revision:edit.revision,plan:input.split(/\r?\n/).filter(x=>x.trim())}):
+   jobApi('create',{goal,text:rest.join('\n\n')})) as {runId:string}
+  localSelected=r.runId;localEdit=undefined
+  if(!edit){
+   chat.messages.push({role:'user',content:goal},{role:'assistant',content:'Черновик '+r.runId+' создан. План, запуск и отчёт доступны в карточке поручения.'})
+   renderChat();await persist()
+  }
+  if(inp('input').value===original){inp('input').value='';inp('input').dispatchEvent(new Event('input'))}
+ }catch(e){alert(String(e))}
+ finally{setBusy(false);void drawLocalJob()}
+}
+api.onLocalJob(()=>{void drawLocalJob()})
 function renderChat() {
   const c = $('chat')
   c.innerHTML = ''
@@ -339,6 +413,7 @@ async function refreshMissions(){
  }catch(e){$('missionState').textContent=String(e)}
 }
 pick.onchange=()=>{
+ if(inp('engine').value==='native-job'){localSelected=pick.value;localEdit=undefined;void drawLocalJob();return}
  const r=missions.find(x=>x.id===pick.value)
  inp('input').value=r&&!r.finished?r.goal:''
  inp('input').dispatchEvent(new Event('input'))
@@ -346,7 +421,8 @@ pick.onchange=()=>{
 }
 function engineView(){
   const engine=inp('engine').value
-  $('missionBox').hidden=engine!=='plan'
+  $('missionBox').hidden=engine!=='plan'&&engine!=='native-job'
+  inp('missionFiles').parentElement!.hidden=engine==='native-job'
   pick.disabled=busy
   inp('missionFiles').disabled=busy||!!pick.value
   const native=engine==='native'
@@ -360,7 +436,7 @@ function engineView(){
   inp('resetGoose').disabled=busy
   inp('reviewTask').disabled=busy
   $('engineHint').textContent=native?'Центр заданий и чат используют DCH Native · LM Studio':
-    engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
+    engine==='native-job'?'Локальное поручение: сначала план, затем отдельное подтверждение':engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
     blind?'Встроенный MCP · отдельная сессия без прежнего вердикта':
     engine==='goose'?'Goose помнит текущую сессию до 15 минут бездействия':'Codex · отдельный запрос · чтение'
   inp('engine').disabled=busy
@@ -389,6 +465,7 @@ async function sendExternal(engine:string,text:string){
     const answer:Message=typeof reply==='string'?{role:'assistant',content:reply,metric:[engine==='goose'?'Goose · ACP':'Codex · App Server',...steps].join('\n')}:{role:'assistant',...reply}
     chat.messages.push({role:'user',content:text},answer)
     renderChat()
+  void drawLocalJob()
     await persist()
     if(input.value===original){input.value='';input.style.height='auto'}
   }catch(e){if(!stopped)alert(String(e))}
@@ -400,6 +477,7 @@ async function send() {
   const text = (($('input') as HTMLTextAreaElement).value).trim()
   if (!text && !atts.length) return
   const engine=inp('engine').value
+  if(engine==='native-job')return sendLocalJob(text)
   if(engine!=='native')return sendExternal(engine,text)
   if(/^\/bionic-report\b/i.test(text)){
     if(atts.length)return alert('Уберите вложения. Отправляется только текст отчёта.')
@@ -527,7 +605,7 @@ async function init() {
   role.value=S.role||'Универсальный'
   role.onchange=saveSettings
   project.value=await api.profile()
-  inp('engine').onchange=()=>{api.resetEngine?.();engineView();if(inp('engine').value==='plan')void refreshMissions()}
+  inp('engine').onchange=()=>{turnLocalJobOff();api.resetEngine?.();engineView();if(inp('engine').value==='plan')void refreshMissions();else void drawLocalJob()}
   inp('reviewBridge').onchange=()=>{api.resetEngine?.();engineView()}
   $('resetGoose').onclick=()=>{api.resetEngine();$('engineHint').textContent='Контекст сброшен. История чата сохранена.'}
   engineView()

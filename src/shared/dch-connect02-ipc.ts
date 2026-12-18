@@ -1,3 +1,4 @@
+import {localDraftSchema,type LocalDraft} from './local-job'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -5,7 +6,7 @@ import net from 'node:net'
 import {execFileSync} from 'node:child_process'
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
 
-export const operations=['dch_health','dch_selftest','dch_run_demo','dch_status','dch_result','dch_list_jobs','dch_run_job'] as const
+export const operations=['dch_health','dch_selftest','dch_run_demo','dch_status','dch_result','dch_list_jobs','dch_run_job','dch_create_job'] as const
 export type Operation=typeof operations[number]
 export type Reply=Record<string,unknown>
 export type Build={version:string;sha:string}
@@ -111,7 +112,7 @@ function frame(sock:net.Socket,callback:(data:string)=>void, timeout=6000){
   if(i>=0){done=true;if(i!==data.length-1)return sock.destroy();callback(data.slice(0,i))}
  })
 }
-export async function serveLocal(pair:string,build:Build,dispatch:(op:Operation,runId?:string,selection?:JobSelection)=>Promise<Reply>|Reply){
+export async function serveLocal(pair:string,build:Build,dispatch:(op:Operation,runId?:string,selection?:JobSelection,draft?:LocalDraft)=>Promise<Reply>|Reply){
  const dir=location(pair,build)
  ensurePrivate(dir,true)
  const lease={instanceId:instance(),token:randomBytes(32).toString('hex')}
@@ -133,9 +134,10 @@ export async function serveLocal(pair:string,build:Build,dispatch:(op:Operation,
      !operations.includes(r.op)||nonces.has(r.nonce)||nonces.size>=16384||
      (['dch_status','dch_result'].includes(r.op)?!idPattern.test(r.runId):r.runId!==undefined)||
      (r.op==='dch_run_job'?typeof r.jobId!=='string'||!keyPattern.test(r.jobId)||typeof r.revision!=='string'||!fullSha.test(r.revision):r.jobId!==undefined||r.revision!==undefined)||
-     Object.keys(r).some(k=>!['nonce','sha','instanceId','op','runId','jobId','revision'].includes(k)))return sock.destroy()
+     (r.op==='dch_create_job'?!localDraftSchema.safeParse(r.draft).success:r.draft!==undefined)||
+     Object.keys(r).some(k=>!['draft','nonce','sha','instanceId','op','runId','jobId','revision'].includes(k)))return sock.destroy()
    nonces.add(r.nonce)
-   void Promise.resolve().then(()=>dispatch(r.op,r.runId,r.op==='dch_run_job'?{jobId:r.jobId,revision:r.revision}:undefined)).catch(()=>({status:'FAILED',reason:'LOCAL_CHECK_FAILED'})).then(result=>{
+   void Promise.resolve().then(()=>dispatch(r.op,r.runId,r.op==='dch_run_job'?{jobId:r.jobId,revision:r.revision}:undefined,r.draft)).catch(()=>({status:'FAILED',reason:'LOCAL_CHECK_FAILED'})).then(result=>{
     const body=JSON.stringify({nonce:r.nonce,instanceId:lease.instanceId,result})
     if(JSON.stringify(result).length>maxToolOutput||Buffer.byteLength(body)>12000)return sock.destroy()
     if(!closed)sock.end(JSON.stringify({body,auth:mac(lease.token,body)})+'\n')
@@ -156,14 +158,16 @@ export async function serveLocal(pair:string,build:Build,dispatch:(op:Operation,
  catch(e){close();try{fs.unlinkSync(temp)}catch{};throw e}
  return {instanceId:lease.instanceId,close}
 }
-export async function callLocal(pair:string,build:Build,op:Operation,runId?:string,signal?:AbortSignal,selection?:JobSelection):Promise<Reply>{
+export async function callLocal(pair:string,build:Build,op:Operation,runId?:string,signal?:AbortSignal,selection?:JobSelection,draft?:LocalDraft):Promise<Reply>{
  const disconnected={status:'DISCONNECTED',reason:'NO_MATCHING_LIVE_APP'}
  if(signal?.aborted)return {status:'CANCELLED'}
  let dir:string
  try{dir=location(pair,build)}catch{return disconnected}
  const lease=serverLease(dir)
  if(!lease)return disconnected
- const nonce=instance(),body=JSON.stringify({nonce,sha:build.sha,instanceId:lease.instanceId,op,runId,jobId:selection?.jobId,revision:selection?.revision})
+ const nonce=instance(),body=JSON.stringify({nonce,sha:build.sha,instanceId:lease.instanceId,op,runId,draft,jobId:selection?.jobId,revision:selection?.revision})
+ const wire=JSON.stringify({body,auth:mac(lease.token,body)})+'\n'
+ if(Buffer.byteLength(wire,'utf8')>maxBytes)return {status:'BLOCKED',reason:'INPUT_LIMIT'}
  return new Promise(resolve=>{
   let settled=false
   const sock=net.createConnection(socketPath(dir))
@@ -173,7 +177,7 @@ export async function callLocal(pair:string,build:Build,op:Operation,runId?:stri
   if(signal?.aborted)return cancel()
   sock.on('error',()=>finish(disconnected))
   sock.on('close',()=>finish(disconnected))
-  sock.once('connect',()=>sock.write(JSON.stringify({body,auth:mac(lease.token,body)})+'\n'))
+  sock.once('connect',()=>sock.write(wire))
   frame(sock,txt=>{
    try{
     const m=JSON.parse(txt)

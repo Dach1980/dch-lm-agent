@@ -44,7 +44,7 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('SDK child STDIO and local IPC: 
   }
   const client=await connect(dir), wrong=await connect(other)
   const call=async(name:string,args:Record<string,string>={},c=client)=>(await c.callTool({name,arguments:args})).structuredContent as Record<string,unknown>
-  expect((await client.listTools()).tools.map(x=>x.name).sort()).toEqual(['dch_health','dch_list_jobs','dch_result','dch_run_demo','dch_run_job','dch_selftest','dch_status'])
+  expect((await client.listTools()).tools.map(x=>x.name).sort()).toEqual(['dch_create_job','dch_health','dch_list_jobs','dch_result','dch_run_demo','dch_run_job','dch_selftest','dch_status'])
   expect(await call('dch_health')).toMatchObject({status:'DISCONNECTED'})
   svc=await serveLocal(dir,build,ctl())
   await expect(serveLocal(dir,build,ctl())).rejects.toMatchObject({code:'EADDRINUSE'})
@@ -204,7 +204,7 @@ it('real child STDIO works without an app; nothing claims to be connected',async
  try{
   execFileSync(process.execPath,['scripts/build-connect02.cjs',root],{env:{...process.env,GITHUB_SHA:'b'.repeat(40)}})
   await c.connect(new StdioClientTransport({command:process.execPath,args:[path.join(root,'dch-mcp.cjs')],stderr:'pipe'}))
-  expect((await c.listTools()).tools).toHaveLength(7)
+  expect((await c.listTools()).tools).toHaveLength(8)
   expect((await c.callTool({name:'dch_health',arguments:{}})).structuredContent).toMatchObject({status:'DISCONNECTED'})
   expect((await c.callTool({name:'dch_status',arguments:{runId:'../../etc'}})).isError).toBe(true)
   expect((await c.callTool({name:'dch_run_job',arguments:{jobId:'a'.repeat(64),revision:'a'.repeat(40),text:'anything'}})).isError).toBe(true)

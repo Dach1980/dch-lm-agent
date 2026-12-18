@@ -170,7 +170,7 @@ export async function streamChat(
 }
 
 // Switch Native deliberately does not use the normal chat pipeline or its retry/history/tool settings.
-type NativeSettings=Pick<Settings,'baseUrl'|'model'|'apiKey'>
+export type NativeSettings=Pick<Settings,'baseUrl'|'model'|'apiKey'>
 export function nativeReviewBase(s:NativeSettings):string{
  const m=/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?(?:\/v1)?\/?$/i.exec(s.baseUrl.trim())
  const port=m?.[2]?Number(m[2]):80
@@ -205,7 +205,7 @@ async function nativeJson(url:string,init:RequestInit,signal:AbortSignal,fetcher
 }
 
 export async function executeNativeReview(s:NativeSettings,profile:string,prompt:string,signal:AbortSignal,
- beforePrompt:(signal:AbortSignal)=>Promise<void>,onPost:()=>void,fetcher=fetch){
+ beforePrompt:(signal:AbortSignal)=>Promise<void>,onPost:()=>void,fetcher=fetch,role=nativeRole){
  const base=nativeReviewBase(s)
  if(!prompt.trim()||prompt.length>12000)throw new SwitchFailure('RESERVATION_PRECHECK_FAILED','Недопустимый размер запроса.')
  const requestHeaders={'Content-Type':'application/json',Authorization:'Bearer '+(s.apiKey||'lm-studio')}
@@ -220,7 +220,7 @@ export async function executeNativeReview(s:NativeSettings,profile:string,prompt
   onPost()
   const result=await nativeJson(base+'/chat/completions',{method:'POST',headers:requestHeaders,
    body:JSON.stringify({model:s.model,stream:false,temperature:0,max_tokens:2400,
-    messages:[{role:'system',content:nativeRole},{role:'user',content:prompt}]})},signal,fetcher,'NATIVE_HTTP_FAILED')
+    messages:[{role:'system',content:role},{role:'user',content:prompt}]})},signal,fetcher,'NATIVE_HTTP_FAILED')
   const choice=Array.isArray(result?.choices)&&result.choices.length===1?result.choices[0]:undefined
   const msg=choice?.message
   if(result?.model!==s.model||choice?.finish_reason!=='stop'||msg?.role!=='assistant'||

@@ -3,6 +3,8 @@ import type { PlanCard, ReportRef, Attachment, Chat, ChatMeta, Delta, Message, S
 
 const inv = <T>(ch: string, ...a: unknown[]) => ipcRenderer.invoke(ch, ...a) as Promise<T>
 const api = {
+  localJob:(profile:string,action:string,value?:unknown)=>inv<unknown>('local-job',profile,action,value),
+  onLocalJob:(cb:()=>void)=>ipcRenderer.on('local-job:update',()=>cb()),
   switchQueue:(profile:string,action:string,id="")=>inv<import("../shared/switch").Listing|string>("switch:queue",profile,action,id),
   onAgentStep:(cb:(id:string,label:string)=>void)=>{ipcRenderer.on('engine:step',(_e,id,label)=>cb(id,label))},
   resetEngine:()=>ipcRenderer.send('engine:reset'),

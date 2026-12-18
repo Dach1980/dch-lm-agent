@@ -26,7 +26,7 @@ async function main(){
   client=await connect(dir)
   const call=async(name,args={},c=client)=>(await c.callTool({name,arguments:args},undefined,{timeout:10000})).structuredContent
   const listed=(await client.listTools()).tools.map(x=>x.name).sort()
-  if(listed.join(',')!=='dch_health,dch_list_jobs,dch_result,dch_run_demo,dch_run_job,dch_selftest,dch_status')throw Error('STDIO catalog mismatch')
+  if(listed.join(',')!=='dch_create_job,dch_health,dch_list_jobs,dch_result,dch_run_demo,dch_run_job,dch_selftest,dch_status')throw Error('STDIO catalog mismatch')
   if((await call('dch_health')).status!=='DISCONNECTED')throw Error('Connector accepted closed app')
   const absent=path.join(dir,'wrong pair');fs.mkdirSync(absent)
   fs.copyFileSync(path.join(dir,'dch-mcp.cjs'),path.join(absent,'dch-mcp.cjs'))
@@ -50,6 +50,13 @@ async function main(){
   const rejected=await call('dch_run_job',{jobId:'a'.repeat(64),revision:sha})
   if(rejected?.status!=='BLOCKED'||rejected.reason!=='REFRESH_QUEUE_OR_REVISION_CHANGED')throw Error('Unlisted job must be blocked before consent')
 
+  const draft=await call('dch_create_job',{goal:'Сопоставь выдержки, не отправляя письмо',text:'Источник A: срок 12 дней. Источник B: срок 14 дней.'})
+  if(draft?.status!=='READY'||!draft.plan?.length||draft.estimatedRequests!==1||!draft.permissions?.length)throw Error('Local draft preview failed')
+  if((await call('dch_list_jobs')).jobs?.[0]?.jobId!==draft.jobId)throw Error('Draft not present in local queue')
+  const view=await call('dch_status',{runId:draft.runId})
+  if(view.status!=='READY'||view.requests!==0||view.revision!==draft.revision||view.goal||view.text)throw Error('Draft unexpectedly dispatched or exposed')
+  if((await call('dch_run_job',{jobId:draft.jobId,revision:'0'.repeat(40)})).status!=='BLOCKED')throw Error('Stale draft accepted')
+
   for(let i=0;i<10;i++){
    const h=i%2?await call('dch_status',{runId:'a'.repeat(32)}):await call('dch_health')
    if(i%2?h.status!=='NOT_FOUND':h.instanceId!==live.instanceId)throw Error('Read check failed')
@@ -58,7 +65,7 @@ async function main(){
   for(let n=0;n<110&&exit===undefined;n++)await delay(500)
   if(exit!==0||fs.readFileSync(path.join(dir,'startup.ok'),'utf8')!==id)throw Error('Portable startup failed: '+exit)
   if((await call('dch_health')).status!=='DISCONNECTED')throw Error('Connector claimed closed app was live')
-  console.log('DCH_CONNECT03_WIN_PASS',sha,'seven tools, live IPC, fixture, fresh-profile and unlisted-job refusals, wrong pair, disconnect')
+  console.log('DCH_CONNECT03_WIN_PASS',sha,'eight tools, live IPC, fixture, fresh-profile and unlisted-job refusals, wrong pair, disconnect')
   console.log('DCH_PORTABLE_BOOT_PASS: renderer, preload, ExcelJS workbook')
  }finally{
   if(app?.pid&&app.exitCode===null){
