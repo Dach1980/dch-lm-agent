@@ -5,7 +5,7 @@ $root=(Resolve-Path $DesktopRoot).Path
 $out=Join-Path $PWD 'second-account-proof.json'
 $account='DchPf'+([Guid]::NewGuid().ToString('N').Substring(0,8))
 $place=Join-Path $env:PUBLIC ('DCH-Profile-'+[Guid]::NewGuid().ToString('N'))
-$started=$null; $sid=$null
+$started=$null; $sid=$null; $task=$null
 $summary=[ordered]@{authenticatedWindowsUser=$false;windowsProfileDifferent=$false;applicationProfileInitialized=$false;credentialNotCopied=$false;failure=$null}
 try {
   $password=ConvertTo-SecureString (([Guid]::NewGuid().ToString('N'))+'*aZ9') -AsPlainText -Force
@@ -58,11 +58,20 @@ try {
   $launch=$launch.Replace('##APP##',$quotedApp).Replace('##PROOF##',$quotedProof)
   $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($launch))
   $exe=Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
-  $credential=[pscredential]::new(("$env:COMPUTERNAME\"+$account),$password)
-  $started=Start-Process $exe -Credential $credential -LoadUserProfile -WorkingDirectory $proof -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -PassThru
+  $task='DCH-Profile-Probe-'+([Guid]::NewGuid().ToString('N').Substring(0,8))
+  $action=New-ScheduledTaskAction -Execute $exe -Argument ('-NoProfile -NonInteractive -EncodedCommand '+$encoded) -WorkingDirectory $proof
+  $clearPassword=ConvertFrom-SecureString -SecureString $password -AsPlainText
+  try {
+   Register-ScheduledTask -TaskName $task -Action $action -User ("$env:COMPUTERNAME\"+$account) -Password $clearPassword -RunLevel Limited | Out-Null
+  } finally { Remove-Variable clearPassword -ErrorAction SilentlyContinue }
+  Start-ScheduledTask -TaskName $task
   $result=Join-Path $proof 'receipt.json'
   for($i=0;$i -lt 65 -and -not(Test-Path $result);$i++){Start-Sleep -Milliseconds 500}
-  if(-not(Test-Path $result)){throw 'wrapper-no-receipt'}
+  if(-not(Test-Path $result)){
+    $info=Get-ScheduledTaskInfo -TaskName $task
+    $summary.lastTaskResult=$info.LastTaskResult
+    throw 'wrapper-no-receipt'
+  }
   $receipt=Get-Content $result -Raw|ConvertFrom-Json
   $summary.authenticatedWindowsUser=$receipt.sid -eq $sid
   $summary.windowsProfileDifferent=$receipt.profile -and $receipt.profile -ne $env:USERPROFILE
@@ -75,6 +84,10 @@ try {
     if(Test-Path $stderr){$summary.electronDiagnostics=(Get-Content $stderr -Tail 10|ForEach-Object {$_ -replace [regex]::Escape($place),'[test-copy]' -replace [regex]::Escape($account),'[test-user]'})}
   }
 } catch {$summary.failure=$_.Exception.GetType().Name+':'+$_.Exception.Message} finally {
+  if($task){
+   Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+   Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+  }
   if($started){$started.Refresh();if(-not $started.HasExited){& taskkill.exe /PID $started.Id /T /F 2>$null|Out-Null}}
   if($sid){
    $prof=Get-CimInstance Win32_UserProfile -Filter ("SID='"+$sid+"'") -ErrorAction SilentlyContinue
