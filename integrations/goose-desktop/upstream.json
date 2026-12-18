@@ -1,0 +1,10 @@
+{
+  "remote": "https://github.com/aaif-goose/goose",
+  "tag": "v1.63.0",
+  "sha": "b36eb94b2627949b741a07834646bb6b41717061",
+  "runtimeAsset": "goose-x86_64-pc-windows-msvc.zip",
+  "runtimeSha256": "240be9523efb0ff7464435117fe97d96858ef52731aa6b96e81c50bb61809a3f",
+  "node": "24.22.3",
+  "pnpm": "10.30.3",
+  "license": "Apache-2.0"
+}

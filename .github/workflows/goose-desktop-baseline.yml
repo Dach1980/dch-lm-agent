@@ -1,0 +1,62 @@
+name: Goose Desktop 15 baseline
+on:
+  push:
+    branches: ['integration/goose15-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Fetch and verify pinned upstream
+        shell: pwsh
+        run: |
+          $cfg = Get-Content integrations/goose-desktop/upstream.json -Raw | ConvertFrom-Json
+          git clone --depth 1 --branch $cfg.tag $cfg.remote upstream
+          if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+          if ((git -C upstream rev-parse HEAD).Trim() -ne $cfg.sha) { throw 'Upstream SHA mismatch' }
+          Invoke-WebRequest "$($cfg.remote)/releases/download/$($cfg.tag)/$($cfg.runtimeAsset)" -OutFile runtime.zip
+          if ((Get-FileHash runtime.zip).Hash.ToLowerInvariant() -ne $cfg.runtimeSha256) { throw 'Runtime SHA mismatch' }
+          Expand-Archive runtime.zip runtime
+          $run = Get-ChildItem runtime -Filter goose.exe -Recurse
+          if (@($run).Count -ne 1) { throw 'Expected one goose.exe' }
+          New-Item upstream/ui/desktop/src/bin -ItemType Directory -Force | Out-Null
+          Copy-Item $run.FullName upstream/ui/desktop/src/bin/goose.exe
+          & $run.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'Goose runtime failed' }
+      - name: Build unmodified Goose Desktop
+        shell: bash
+        env:
+          ELECTRON_PLATFORM: win32
+          ELECTRON_ARCH: x64
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.30.3
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:"
+          git config --global --add url."https://github.com/".insteadOf "git+ssh://git@github.com/"
+          cd upstream/ui/desktop
+          pnpm install --frozen-lockfile
+          node scripts/build-main.js
+          node scripts/prepare-platform-binaries.js
+          pnpm run package --platform=win32 --arch=x64
+          test -f out/Goose-win32-x64/Goose.exe
+          test -f out/Goose-win32-x64/resources/bin/goose.exe
+      - name: Launch unmodified Windows app and capture real window
+        shell: pwsh
+        run: node integrations/goose-desktop/smoke-stock.cjs upstream
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: goose-15-baseline-evidence
+          path: goose15-evidence/
+          if-no-files-found: warn
+          retention-days: 7
