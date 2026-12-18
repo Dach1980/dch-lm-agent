@@ -65,9 +65,11 @@ export function installDch(profile:string){
     try{
      const answer=await dialog.showMessageBox(win,{message:'Разрешить чтение репозитория GitHub?',detail:link.repo+(link.branch?' @ '+link.branch:'')+
       '\nТолько чтение публичных материалов по этому запросу. Записи в GitHub нет.',buttons:['Разрешить чтение','Отмена'],defaultId:1,cancelId:1})
-     if(answer.response!==0)throw Error('Чтение отменено. Запрос к модели не отправлен.')
+     if(process.env.DCH_CI_ROOT)console.log('DCH15_NATIVE_CONSENT',answer.response===0?'allowed':'declined')
+     if(answer.response!==0)return {declined:true}
      const resources=path.join(process.resourcesPath,'bin')
      const bundle=await brokerRead(path.join(resources,'dch-node.exe'),path.join(resources,'dch-mcp.cjs'),urls[0],fit(text))
+     if(process.env.DCH_CI_ROOT)console.log('DCH15_PUBLIC_READ',bundle.revision,bundle.read.length,bundle.sources.length)
      if(!bundle.sources.length)throw Error('Нет подтверждённых фрагментов. Отчёт не создаётся.')
      const home=sessionDir(key);fs.mkdirSync(home,{recursive:true})
      if(fs.existsSync(path.join(home,'revoked')))throw noAccess()

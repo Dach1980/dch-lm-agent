@@ -39,10 +39,10 @@ index b1049b8..9e2bbbd 100644
    "version": "1.63.0",
    "description": "Goose App",
 diff --git a/ui/desktop/src/acp/prompt.ts b/ui/desktop/src/acp/prompt.ts
-index a35afb2..863b825 100644
+index a35afb2..2e8cc6d 100644
 --- a/ui/desktop/src/acp/prompt.ts
 +++ b/ui/desktop/src/acp/prompt.ts
-@@ -1,20 +1,31 @@
+@@ -1,20 +1,32 @@
  import { methods, type ContentBlock, type PromptResponse } from '@agentclientprotocol/sdk/unstable';
  import type {
 -  SteerSessionRequest_unstable,
@@ -73,13 +73,14 @@ index a35afb2..863b825 100644
 +  const prompt = messageToAcpPromptContent(message);
 +  const text = prompt.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
 +  const context = await window.electron.dchEvidence({ key: sessionId, text });
++  if (context && typeof context !== 'string') throw new Error('Чтение отменено. Запрос к модели не отправлен.');
 +  await assertLocal();
 +  if (context) prompt.push({ type: 'text', text: context });
 +  return client.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt });
  }
  
  export async function acpCancelPrompt(sessionId: string): Promise<void> {
-@@ -27,12 +38,9 @@ export async function acpSteerSession(
+@@ -27,12 +39,9 @@ export async function acpSteerSession(
    message: Message,
    expectedRunId: string
  ): Promise<SteerSessionResponse_unstable> {
@@ -447,7 +448,7 @@ index 6ee6ff8..6750a57 100644
  
    if (externalBackend) {
 diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
-index efa7a5d..04a2bc9 100644
+index efa7a5d..7b071f1 100644
 --- a/ui/desktop/src/preload.ts
 +++ b/ui/desktop/src/preload.ts
 @@ -100,6 +100,9 @@ export interface CreateChatWindowOptions {
@@ -455,7 +456,7 @@ index efa7a5d..04a2bc9 100644
  // Define the API types in a single place
  type ElectronAPI = {
 +  dchScopeSwitch: (data: { key: string; text: string }) => Promise<boolean>;
-+  dchEvidence: (data: { key: string; text: string }) => Promise<string | null>;
++  dchEvidence: (data: { key: string; text: string }) => Promise<string | { declined: true } | null>;
 +  dchReport: (data: { key: string; message: string; model: string; text: string; action: 'persist'|'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
    platform: string;
    arch: string;

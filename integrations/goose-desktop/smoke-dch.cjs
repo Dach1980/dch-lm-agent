@@ -25,7 +25,12 @@ for($i=0;$i -lt 80;$i++){
     $dialog=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($box)
     for($level=0;$dialog -and $dialog -ne $root -and $level -lt 4;$level++){
       $b=$dialog.FindFirst([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,${JSON.stringify(button)}))
-      if($b){$b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke();exit 0}
+      if($b){
+        $b.SetFocus()
+        Start-Sleep -Milliseconds 150
+        (New-Object -ComObject WScript.Shell).SendKeys(' ')
+        exit 0
+      }
       $dialog=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($dialog)
     }
   }
@@ -113,7 +118,8 @@ async function main(){
   const before=requests.filter(body=>JSON.stringify(body.messages).includes(goal)).length;
   const cancel=clickDialog('Разрешить чтение репозитория GitHub?','Отмена');
   await ask(goal);await cancel;
-  await page.getByText(/Чтение отменено/).first().waitFor({timeout:10000});
+  await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:12000});
+  assert.ok(fs.readFileSync(join(evidence,'desktop-process.log'),'utf8').includes('DCH15_NATIVE_CONSENT declined'),'native dialog did not report cancellation');
   assert.equal(requests.filter(body=>JSON.stringify(body.messages).includes(goal)).length,before,'declined evidence was passed to a model');
   const allow=clickDialog('Разрешить чтение репозитория GitHub?','Разрешить чтение');
   await ask(goal);await allow;
@@ -160,7 +166,7 @@ async function main(){
    const dom=await page.locator('body').innerText({timeout:3000}).catch(()=>null);
    fs.writeFileSync(join(evidence,'failure.json'),JSON.stringify({error:String(error),fixtureError:String(fixtureError),
     trace:trace.slice(0,80),requests:requests.map(b=>({model:b.model,stream:b.stream,tools:b.tools?.length??0})),dom:dom?.slice(-3500)},null,2));
-   console.error(JSON.stringify({fixtureError:String(fixtureError),trace:trace.slice(0,25),dom:dom?.slice(-1200)}));
+   console.error(JSON.stringify({fixtureError:String(fixtureError),trace:trace.slice(0,25),dom:dom?.slice(-1200),dch:fs.readFileSync(join(evidence,'desktop-process.log'),'utf8').split(/\r?\n/).filter(x=>x.startsWith('DCH15_'))}));
    await page.screenshot({path:join(evidence,'failure-window.png'),timeout:3500}).catch(()=>{});
   }
   throw error;
