@@ -2,22 +2,23 @@ import {createServer} from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import type {WebContents} from 'electron'
+import {exhibitA,exhibitB,naturalQuestion,followupQuestion,unrelatedQuestion,largeCorpus,largeQuestion} from './project-retrieval-fixtures'
 
 type Hooks={
  pick:(kind:'file'|'folder')=>Promise<{canceled:boolean;filePaths:string[]}>
  confirm:(kind:'save'|'revoke'|'model')=>Promise<number>
 }
 export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(url:string,hooks:Hooks)=>void,checks:()=>boolean){
- const a=path.join(dir,'Музей А'),b=path.join(dir,'Музей Б')
- fs.mkdirSync(a);fs.mkdirSync(b)
- const put=(root:string,file:string,text:string)=>fs.writeFileSync(path.join(root,file),text)
- put(a,'notice.md','# Выставка M-18\nПубличное открытие: 15:00.\nДоступ сотрудников: 13:30.')
- put(a,'schedule.md','# Выставка M-18\nПубличное открытие: 14:00.')
- put(b,'notice.md','# Выставка M-18\nПубличное открытие: 17:00.')
- put(b,'schedule.md','# Выставка M-18\nПубличное открытие: 17:00.')
- const files=()=>[a,b].map(root=>fs.readdirSync(root).sort().map(f=>[f,fs.readFileSync(path.join(root,f),'utf8')]))
+ const a=path.join(dir,'Музей А'),b=path.join(dir,'Музей Б'),large=path.join(dir,'Большая папка')
+ const fixtures=[exhibitA,exhibitB,largeCorpus]
+ const dirs=[a,b,large]
+ dirs.forEach((root,i)=>{
+  fs.mkdirSync(root)
+  for(const [name,text] of Object.entries(fixtures[i]))fs.writeFileSync(path.join(root,name),text)
+ })
+ const files=()=>dirs.map(root=>fs.readdirSync(root).sort().map(f=>[f,fs.readFileSync(path.join(root,f),'utf8')]))
  const originals=JSON.stringify(files())
- let loads=0,unavailable=false,posts=0,models=0,windows=0,bad=false,followup=false,sawA=false,sawB=false
+ let loads=0,unavailable=false,posts=0,models=0,windows=0,bad=false,followup=false,sawA=false,sawB=false,sawLarge=false,sawUnknown=false
  let saves=0,approvals=0,revocations=0
  const server=createServer(async(req,res)=>{
   res.setHeader('content-type','application/json')
@@ -35,17 +36,30 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    let raw='';for await(const chunk of req)raw+=chunk
    const body=JSON.parse(raw),prompt=JSON.parse(body.messages[1].content)
    if(body.tools||!body.response_format||body.model!=='qwen-fixture'||!Array.isArray(prompt.fragments))throw Error('wrong route')
-   const fragments=prompt.fragments as {id:string;text:string}[]
-   const joined=fragments.map(x=>x.text).join('\n')
-   const phase=joined.includes('17:00')?'B':'A'
-   if(phase==='A'&&(!joined.includes('14:00')||!joined.includes('15:00')||!joined.includes('13:30')))throw Error('missing A')
-   if(phase==='B'&&(joined.includes('14:00')||joined.includes('15:00')||joined.includes('13:30')))throw Error('scope leak')
-   if(phase==='A')sawA=true;else sawB=true
-   if(prompt.followup?.goal.includes('M-18'))followup=true
-   const answer=phase==='A'?
-    'Координатору выставки M-18\n\nПодтвердите время открытия: в расписании 14:00, в объявлении 15:00. Доступ сотрудников в 13:30 не относится к открытию.\n\n| Источник | Время |\n|---|---|\n| Расписание | 14:00 |\n| Объявление | 15:00 |':
-    'В обоих файлах указано 17:00.'
-   const reply={state:'DONE',answer,claims:[{kind:'DIRECT',statement:phase==='A'?'Время открытия различается в источниках.':'Источники совпали.',assumptions:'',refs:fragments.map(x=>x.id).slice(0,4)}],review:[]}
+   const fragments=prompt.fragments as {id:string;text:string;locator:{path:string}}[]
+   const realFixture=(files:Record<string,string>)=>Object.entries(files).every(([name,text])=>
+    fragments.some(f=>f.locator.path===name&&f.text===text))
+   const only=(files:Record<string,string>)=>fragments.every(f=>Object.hasOwn(files,f.locator.path))&&realFixture(files)
+   const phase=prompt.goal===largeQuestion?'L':fragments.some(f=>f.text.includes('17:00'))?'B':'A'
+   if(phase==='A'){
+    if(!only(exhibitA)||prompt.retrieval?.mode!=='ALL_READABLE')throw Error('missing exact A fragments')
+    if(![naturalQuestion,followupQuestion,unrelatedQuestion].includes(prompt.goal))throw Error('unexpected A question')
+    sawA=true
+   }else if(phase==='B'){
+    if(!only(exhibitB)||prompt.retrieval?.mode!=='ALL_READABLE')throw Error('scope leak')
+    sawB=true
+   }else{
+    if(prompt.retrieval?.mode!=='RANKED'||fragments.length>8||!fragments.some(f=>f.locator.path==='procedure.txt')||
+      !fragments.some(f=>f.locator.path==='registry.txt')||!(prompt.retrieval?.semanticHits>0)||fragments.some(f=>/public opening/.test(f.text)))throw Error('large corpus recall/scope')
+    sawLarge=true
+   }
+   if(prompt.goal===followupQuestion&&prompt.followup?.goal===naturalQuestion)followup=true
+   const unknown=prompt.goal===unrelatedQuestion
+   if(unknown)sawUnknown=true
+   const answer=unknown?'В материалах проекта нет сведений о ближайшем роддоме.':
+    phase==='A'?'Координатору выставки M-18\n\nПодтвердите время открытия: в расписании 14:00, в объявлении 15:00. Доступ сотрудников в 13:30 не относится к открытию.\n\n| Источник | Время |\n|---|---|\n| Расписание | 14:00 |\n| Объявление | 15:00 |':
+    phase==='B'?'В обоих файлах указано 17:00.':'Поверка приборов: 18 месяцев.'
+   const reply={state:'DONE',answer,claims:[{kind:unknown?'UNKNOWN':'DIRECT',statement:unknown?'Запрошенные сведения отсутствуют.':phase==='A'?'Время открытия различается в источниках.':phase==='B'?'Источники совпали.':'Указан интервал поверки.',assumptions:'',refs:unknown?[]:fragments.map(x=>x.id).slice(0,4)}],review:[]}
    res.end(JSON.stringify({model:'qwen-fixture',usage:{prompt_tokens:110,completion_tokens:72},choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply)}}]}))
   }catch{bad=true;res.writeHead(500).end()}
  })
@@ -66,7 +80,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    return await wait(()=>!!el('newChat')?.onclick&&!!el('status').textContent&&!el('status').textContent.startsWith('Проверяю список'))
   `))throw Error('UNIFIED_UI_CLEAN_SETTINGS_SETTLE')
   setup(endpoint,{
-   pick:async kind=>({canceled:false,filePaths:[kind==='file'?path.join(a,'notice.md'):loads++===0?a:b]}),
+   pick:async kind=>({canceled:false,filePaths:[kind==='file'?path.join(a,'notice.md'):dirs[loads++]??large]}),
    confirm:async kind=>{if(kind==='save'){saves++;return 1}if(kind==='revoke'){revocations++;return 0}approvals++;return 1}
   })
   await new Promise<void>(resolve=>{contents.once('did-finish-load',()=>resolve());contents.reload()})
@@ -81,7 +95,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    if(!await wait(()=>el('activeSourceName').textContent==='Музей А'&&el('chat').textContent.includes('Задайте вопрос')))return "folder-scope"
    const configured=await window.api.getSettings()
    if(configured.model!=='qwen-fixture'||configured.baseUrl!==${JSON.stringify(endpoint)})return "migration-model-settings"
-   send('По выставке M-18 сравни открытие и доступ. Подготовь письмо с таблицей и источниками.')
+   send(${JSON.stringify(naturalQuestion)})
    if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"] table')))return "first-result"
    const panel=el('chat').querySelector('[data-project-state="DONE"]')
    if(!panel.textContent.includes('14:00')||!panel.textContent.includes('15:00')||!panel.textContent.includes('13:30'))return "requested-values"
@@ -102,34 +116,49 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   for(let i=0;i<b64.length;i+=3200)
    fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_AFTER_JPEG '+Math.floor(i/3200)+' '+b64.slice(i,i+3200)+'\n')
   if(!await evaluate(`
-   send('А что из этого нужно уточнить?')
+   send(${JSON.stringify(followupQuestion)})
    if(!await wait(()=>el('chat').querySelectorAll('[data-project-state="DONE"]').length===2))return false
    const save=[...el('chat').querySelectorAll('button')].find(x=>x.textContent==='Сохранить черновик…');save.click()
    return await wait(()=>!save.disabled)
   `))throw Error('UNIFIED_UI_FOLLOWUP')
   if(Number(posts)!==2||!followup||saves!==1)throw Error('UNIFIED_UI_FOLLOWUP_OR_SAVE')
   if(!await evaluate(`
+   send(${JSON.stringify(unrelatedQuestion)})
+   if(!await wait(()=>el('chat').querySelectorAll('[data-project-state="DONE"]').length===3))return false
+   const body=[...el('chat').querySelectorAll('[data-project-state="DONE"]')].at(-1)
+   return body.textContent.includes('нет сведений')&&!body.querySelector('details button')
+  `))throw Error('UNIFIED_UI_UNRELATED')
+  if(Number(posts)!==3||!sawUnknown)throw Error('UNIFIED_UI_UNRELATED_ROUTE')
+  if(!await evaluate(`
    click('addSourceFolder')
    if(!await wait(()=>el('activeSourceName').textContent==='Музей Б'))return false
-   send('Выставка M-18: сравни открытие по двум файлам.')
+   send('Когда открытие для посетителей?')
    if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"]')))return false
    if(!el('chat').textContent.includes('17:00')||el('chat').textContent.includes('14:00'))return false
    return true
   `))throw Error('UNIFIED_UI_SWITCH')
-  if(Number(posts)!==3||!sawB||bad)throw Error('UNIFIED_UI_SWITCH_ROUTE')
+  if(Number(posts)!==4||!sawB||bad)throw Error('UNIFIED_UI_SWITCH_ROUTE')
+  if(!await evaluate(`
+   click('addSourceFolder')
+   if(!await wait(()=>el('activeSourceName').textContent==='Большая папка'))return false
+   send(${JSON.stringify(largeQuestion)})
+   if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"]')))return false
+   return el('chat').textContent.includes('18 месяцев')
+  `))throw Error('UNIFIED_UI_LARGE')
+  if(Number(posts)!==5||!sawLarge||bad)throw Error('UNIFIED_UI_LARGE_ROUTE')
   unavailable=true
   if(!await evaluate(`
    click('refresh')
    if(!await wait(()=>el('status').textContent.includes('Сохранённая модель не загружена')))return false
    if((await window.api.getSettings()).model!=='qwen-fixture')return false
-   send('Уточни открытие M-18')
+   send(${JSON.stringify(largeQuestion)})
    if(!await wait(()=>el('chat').querySelector('[data-project-state="FAILED"][data-project-reason="NATIVE_MODEL_UNAVAILABLE"]')))return false
    click('projectMenu');click('project11Revoke')
    if(!await wait(()=>el('activeSource').hidden))return false
    click('newChat')
    return el('activeSource').hidden
   `))throw Error('UNIFIED_UI_UNAVAILABLE_OR_REVOKE')
-  if(Number(posts)!==3||approvals||revocations!==1||JSON.stringify(files())!==originals||!checks())throw Error('UNIFIED_UI_INVARIANTS')
-  fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_UI_PASS first_post=1 followup_post=1 second_project_post=1 unavailable_post=0 intermediate_confirmations=0 canceled_save=1 revoke=1 source_files_unchanged=1 migration_fixture=1 native_picker_and_model_fixture=1\n')
+  if(Number(posts)!==5||approvals||revocations!==1||JSON.stringify(files())!==originals||!checks())throw Error('UNIFIED_UI_INVARIANTS')
+  fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_UI_PASS natural_post=1 exact_english_fragments=2 followup_post=1 unrelated_unknown_post=1 second_project_post=1 large_ranked_post=1 unavailable_post=0 intermediate_confirmations=0 canceled_save=1 revoke=1 source_files_unchanged=1 migration_fixture=1 native_picker_and_model_fixture=1\n')
  }finally{server.closeAllConnections();server.close()}
 }

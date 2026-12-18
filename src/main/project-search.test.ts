@@ -6,6 +6,8 @@ import {createHash} from 'node:crypto'
 import {createServer} from 'node:http'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
+import {largeCorpus,largeQuestion,exhibitA,exhibitB,naturalQuestion,followupQuestion,unrelatedQuestion} from './project-retrieval-fixtures'
+import {EXCERPT_BUDGET,excerptCost} from './project-retrieval'
 import {projectStore} from './project-search'
 import {localJobs} from './local-job'
 
@@ -86,7 +88,8 @@ it('notes are scoped, editable and revocable after restart; traversal and symlin
  expect((await reopened.search(a.id,'Перечень',false,signal())).notes).toEqual([])
  expect((await reopened.search(b.id,'справа',true,signal())).notes).toEqual([])
  const noMatch=await reopened.search(a.id,'Изолированный',true,signal())
- expect(noMatch.excerpts).toEqual([])
+ expect(noMatch.retrieval?.mode).toBe('ALL_READABLE')
+ expect(noMatch.excerpts.map(e=>e.text)).toEqual(['Перечень слева'])
  if(fs.existsSync(path.join(left,'link')))expect(noMatch.warnings).toContain('link: LINK_SKIPPED')
  await expect(reopened.validate(a.id,{...noMatch,excerpts:[{text:'spoof',locator:{kind:'lines',path:'../right/same.md',revision:'x',start:1}}]})).rejects.toThrow('SOURCE_DENIED')
  p.note(a.id,n.notes[0].id,null)
@@ -168,8 +171,9 @@ it('source change after search blocks execution before any model request; no-ans
  const ask=vi.fn(async()=>{throw Error('must not dispatch')})
  const t=localJobs(()=>({root:p.folder(a.id),key:a.id,profile:'fixture',settings:{baseUrl:'http://127.0.0.1:1234/v1',model:'fixture',apiKey:''},verify:(ctx,s)=>p.validate(a.id,ctx,s)}),
   async()=>true,()=>{},ask)
- const missing=t.create({goal:'Unrelated',mode:'single'},false,await p.search(a.id,'Unrelated',false,signal()))
- expect(missing).toMatchObject({status:'NEEDS_SOURCE',reason:'PROJECT_NO_MATCH',requests:0,canStart:false})
+ const empty=await p.search(p.add('Empty',{kind:'folder',root:right}).id,'Unrelated',false,signal())
+ const missing=t.create({goal:'Unrelated',mode:'single'},false,empty)
+ expect(missing).toMatchObject({status:'NEEDS_SOURCE',reason:'PROJECT_EMPTY_INDEX',requests:0,canStart:false})
  const d=t.create({goal:'Flow',mode:'single'},false,ctx)
  if(!('runId' in d))throw Error('Missing draft')
  put(left,'source.md','Flow replaced')
@@ -192,4 +196,46 @@ it('file grant never indexes a sibling or reopens the selected file on unchanged
  await expect(p.validate(a.id,denied)).rejects.toThrow('SOURCE_DENIED')
  put(left,'chosen.md','Flow 11 updated')
  await expect(p.validate(a.id,ctx)).rejects.toThrow('SOURCE_CHANGED')
+})
+
+it('the prior Windows ZIP corpus survives an exact Russian question, follow-up, and irrelevant question without lexical cues',async()=>{
+ for(const [name,text] of Object.entries(exhibitA))put(left,name,text)
+ for(const [name,text] of Object.entries(exhibitB))put(right,name,text)
+ const p=store(),a=p.add('Actual ZIP A',{kind:'folder',root:left}),b=p.add('Actual ZIP B',{kind:'folder',root:right})
+ for(const q of [naturalQuestion,followupQuestion,unrelatedQuestion]){
+  const ctx=await p.search(a.id,q,false,signal())
+  expect(ctx.retrieval).toMatchObject({mode:'ALL_READABLE',available:2,readFailures:0})
+  expect(Object.fromEntries(ctx.excerpts.map(e=>[e.locator.path,e.text]))).toEqual(exhibitA)
+  expect(ctx.excerpts.reduce((n,e)=>n+excerptCost(e),0)).toBeLessThanOrEqual(EXCERPT_BUDGET)
+  expect(ctx.excerpts.some(e=>e.text.includes('17:00'))).toBe(false)
+ }
+ expect(Object.fromEntries((await p.search(b.id,naturalQuestion,false,signal())).excerpts.map(e=>[e.locator.path,e.text]))).toEqual(exhibitB)
+ p.revoke(a.id)
+ await expect(p.search(a.id,naturalQuestion,false,signal())).rejects.toThrow('PROJECT_DENIED')
+})
+
+it('large scoped corpus handles Russian inflection and latent co-occurrence, not a document-keyword shortcut',async()=>{
+ for(const [name,text] of Object.entries(largeCorpus))put(left,name,text)
+ put(right,'registry.txt','Манометр — калибровали на складе. Секретный срок: 99 лет.')
+ const p=store(),a=p.add('Большой корпус',{kind:'folder',root:left})
+ const ctx=await p.search(a.id,largeQuestion,false,signal())
+ expect(ctx.retrieval).toMatchObject({mode:'RANKED',available:30,semanticHits:expect.any(Number)})
+ expect(ctx.retrieval?.semanticHits).toBeGreaterThan(0)
+ expect(ctx.excerpts.map(x=>x.locator.path)).toEqual(expect.arrayContaining(['procedure.txt','registry.txt']))
+ expect(ctx.excerpts.some(x=>x.text.includes('18 месяцев'))).toBe(true)
+ expect(ctx.excerpts.some(x=>x.text.includes('99 лет'))).toBe(false)
+ expect(ctx.excerpts.reduce((n,e)=>n+excerptCost(e),0)).toBeLessThanOrEqual(EXCERPT_BUDGET)
+ expect(ctx.excerpts.length).toBeLessThanOrEqual(8)
+ const negative=await p.search(a.id,unrelatedQuestion,false,signal())
+ expect(negative.retrieval).toMatchObject({mode:'NO_MATCH',readFailures:0,available:30})
+ expect(negative.excerpts).toHaveLength(0)
+})
+
+it('distinguishes no readable indexed text from errors reading selected material',async()=>{
+ put(right,'corrupt.docx','not an archive')
+ const p=store(),empty=p.add('Пустой',{kind:'folder',root:left}),error=p.add('Нечитаемый',{kind:'folder',root:right})
+ const a=await p.search(empty.id,'Что в документации?',false,signal()),b=await p.search(error.id,'Что в документации?',false,signal())
+ expect(a.retrieval).toEqual({mode:'EMPTY_INDEX',available:0,readFailures:0})
+ expect(b.retrieval).toEqual({mode:'READ_ERRORS',available:0,readFailures:1})
+ expect(b.warnings).toContain('corrupt.docx: UNREADABLE_OR_UNSUPPORTED')
 })

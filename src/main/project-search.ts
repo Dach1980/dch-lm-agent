@@ -2,15 +2,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import MiniSearch from 'minisearch'
+import {EXCERPT_BUDGET,RETRIEVAL_INDEX_VERSION,excerptCost,projectIndexOptions,rankProject} from './project-retrieval'
 import {request,target} from './github'
 import {projectFormats,projectSegments,type Segment} from './project-formats'
-import type {ProjectContext,ProjectInfo,SourceLocator} from '../shared/project-context'
+import type {ProjectContext,ProjectInfo,ProjectExcerpt,ProjectRetrieval,SourceLocator} from '../shared/project-context'
 
 type Grant={kind:'folder';root:string}|{kind:'file';root:string;name:string}|{kind:'github';repo:string;branch:string}|{kind:'combined';ids:string[]}
 type Note={id:string;text:string}
 type Project={id:string;title:string;grant:Grant;notes:Note[]}
 type RecordRow={path:string;fingerprint:string;digest:string;segments:Segment[];warnings:string[]}
-type Catalog={revision:string;rows:RecordRow[];warnings:string[];index?:string}
+type Catalog={revision:string;rows:RecordRow[];warnings:string[];readFailures?:number;index?:string;indexVersion?:number}
 const MAX_FILES=240,MAX_NEW_GIT=55,MAX_BYTES=3_000_000,MAX_TOTAL=36_000_000
 const validId=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)&&!id.includes('..')
 const sha256=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex')
@@ -18,12 +19,11 @@ const defaultCatalog:Catalog={revision:'',rows:[],warnings:[]}
 const skip=new Set(['.git','node_modules','.venv','venv','dist','build','.dch','__pycache__','.idea','.env'])
 const normalPath=(p:string)=>p.length<=500&&!/[\x00-\x1f:\\]/u.test(p)&&p.split('/').every(x=>x&&x!=='.'&&x!=='..'&&!x.startsWith('.')&&!skip.has(x.toLowerCase()))
 const supported=(p:string)=>normalPath(p)&&projectFormats.test(p)&&!/(?:^|[\/._-])(?:secrets?|credentials?|private[-_]?key)(?:[\/._-]|$)/i.test(p)
-const tokenize=(s:string)=>s.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}_]+/gu)??[]
 type Entry={id:string;name:string;body:string;seg:Segment;digest:string}
 const entriesFor=(r:RecordRow):Entry[]=>r.segments.map((seg,i)=>({id:r.path+'\0'+i,name:r.path,body:seg.text,seg,digest:r.digest}))
-const searchOptions={fields:['name','body'],tokenize}
+const searchOptions=projectIndexOptions
 function miniIndex(prior:Catalog,rows:RecordRow[]){
- if(prior.index){
+ if(prior.index&&prior.indexVersion===RETRIEVAL_INDEX_VERSION){
   try{
    const engine=MiniSearch.loadJSON<Entry>(prior.index,searchOptions)
    const prev=new Map(prior.rows.map(r=>[r.path,r.digest])),now=new Map(rows.map(r=>[r.path,r.digest]))
@@ -121,8 +121,8 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
  async function refresh(p:Project,signal:AbortSignal){
   const cache=path.join(folder(p.id),'catalog.json'),prior=json(cache,defaultCatalog)
   const cached=new Map(prior.rows.map(r=>[r.path,r])),rows:RecordRow[]=[],warnings:string[]=[]
-  let total=0,visited=0,seenFiles=0,remoteReads=0,budget=false
-  const warn=(code:string,name?:string)=>{if(warnings.length<45)warnings.push(name?name+': '+code:code)}
+  let total=0,visited=0,seenFiles=0,remoteReads=0,readFailures=0,budget=false
+  const warn=(code:string,name?:string)=>{if(['SOURCE_SIZE_LIMIT','UNREADABLE_OR_UNSUPPORTED','DIRECTORY_UNREADABLE','SOURCE_UNAVAILABLE'].includes(code))readFailures++;if(warnings.length<45)warnings.push(name?name+': '+code:code)}
   const accept=async(name:string,fingerprint:string,size:number,read:()=>Promise<Buffer>)=>{
    signal.throwIfAborted()
    if(size>MAX_BYTES||size<0){warn('SOURCE_SIZE_LIMIT',name);return}
@@ -161,8 +161,10 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
    }
    if(p.grant.kind==='file'){
     const {name}=p.grant
+    try{
     const st=fs.lstatSync(localPath(root,name),{bigint:true})
     await accept(name,fingerprint(st),Number(st.size),async()=>bytesAt(root,name))
+   }catch(e){if(signal.aborted)throw e;warn('SOURCE_UNAVAILABLE',name)}
    }else await walk('',0)
    revision=sha256(JSON.stringify(rows.map(r=>[r.path,r.digest])))
   }else if(p.grant.kind==='github'){
@@ -189,8 +191,8 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
   signal.throwIfAborted()
   if(stamp(get(p.id))!==stamp(p))throw Error('PROJECT_CHANGED')
   const index=miniIndex(prior,rows)
-  save(cache,{revision,rows,warnings,index:JSON.stringify(index)})
-  return {revision,rows,warnings,index}
+  save(cache,{revision,rows,warnings,readFailures,indexVersion:RETRIEVAL_INDEX_VERSION,index:JSON.stringify(index)})
+  return {revision,rows,warnings,readFailures,index}
  }
  async function search(id:string,q:string,includeNotes:boolean,signal:AbortSignal):Promise<ProjectContext>{
   const p=get(id)
@@ -198,26 +200,59 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
    const contexts=await Promise.all(p.grant.ids.map(id=>search(id,q,false,signal)))
    if(stamp(get(p.id))!==stamp(p))throw Error('PROJECT_CHANGED')
    const members=p.grant.ids.map((id,i)=>({id,stamp:contexts[i].stamp,revision:contexts[i].revision}))
-   const excerpts=contexts.flatMap((c,i)=>c.excerpts.slice(0,3).map(e=>({...e,locator:{...e.locator,sourceProject:members[i].id,sourceTitle:c.title}})))
-   return {members,stamp:stamp(p),title:p.title,revision:sha256(JSON.stringify(members)),excerpts,notes:includeNotes?p.notes.slice(-6).map(n=>n.text.slice(0,350)):[],
+   const combined=contexts.map((c,i)=>c.excerpts.map(e=>({...e,locator:{...e.locator,sourceProject:members[i].id,sourceTitle:c.title}})))
+   const all=combined.flat()
+   const full=contexts.every(c=>c.retrieval?.mode==='ALL_READABLE')&&all.reduce((n,e)=>n+excerptCost(e),0)<=EXCERPT_BUDGET
+   let budget=EXCERPT_BUDGET
+   const excerpts=full?all:[0,1,2].flatMap(i=>combined.flatMap(items=>{
+    const e=items[i];if(!e||excerptCost(e)>budget)return []
+    budget-=excerptCost(e);return [e]
+   }))
+   const available=contexts.reduce((n,c)=>n+(c.retrieval?.available??0),0)
+   const readFailures=contexts.reduce((n,c)=>n+(c.retrieval?.readFailures??0),0)
+   const mode:ProjectRetrieval['mode']=excerpts.length?full?'ALL_READABLE':'RANKED':available?'NO_MATCH':readFailures?'READ_ERRORS':'EMPTY_INDEX'
+   return {members,stamp:stamp(p),title:p.title,revision:sha256(JSON.stringify(members)),excerpts,notes:includeNotes?p.notes.slice(-6).map(n=>n.text.slice(0,350)):[],retrieval:{mode,available,readFailures},
     warnings:contexts.flatMap(c=>c.warnings.map(w=>c.title+' / '+w)).slice(0,45)}
   }
   const c=await refresh(p,signal)
-  const byId=new Map(c.rows.flatMap(entriesFor).map(r=>[r.id,r]))
-  const hits=c.index.search(q.slice(0,2400),{prefix:t=>t.length>=4,boost:{body:2,name:1}})
-  const hitFiles=new Map<string,number>(),excerpts:ProjectContext['excerpts']=[]
-  let budget=4700
-  // Prefer one excerpt per file first, then a second pass for multi-part documents.
-  for(const n of [1,2])for(const hit of hits){
-   if(excerpts.length>=8)break
-   const r=byId.get(String(hit.id))!,count=hitFiles.get(r.name)??0
-   if(count>=n||excerpts.some(e=>e.locator.path===r.name&&e.text===r.body)||r.body.length+160>budget)continue
+  const docs=c.rows.flatMap(entriesFor),byId=new Map(docs.map(r=>[r.id,r]))
+  const rowByPath=new Map(c.rows.map(r=>[r.path,r]))
+  const excerpt=(r:Entry):ProjectExcerpt=>{
    const revision=p.grant.kind==='github'?c.revision:r.digest
-   const locator:SourceLocator={path:r.name,revision,...r.seg.at,...(p.grant.kind!=='github'?{fileStamp:c.rows.find(x=>x.path===r.name)?.fingerprint}:{})}
+   const locator:SourceLocator={path:r.name,revision,...r.seg.at,...(p.grant.kind!=='github'?{fileStamp:rowByPath.get(r.name)?.fingerprint}:{})}
    if(p.grant.kind==='github')locator.url=ghUrl(p.grant.repo,revision,r.name,r.seg.at)
-   excerpts.push({text:r.body,locator});hitFiles.set(r.name,count+1);budget-=r.body.length+160
+   return {text:r.body,locator}
   }
-  return {stamp:stamp(p),title:p.title,revision:c.revision,excerpts,notes:includeNotes?p.notes.slice(-6).map(n=>n.text.slice(0,350)):[],warnings:c.warnings}
+  // For a small explicit scope, do not let an index miss discard any readable fragment.
+  // Stop measuring as soon as the existing serialized context budget has been exceeded.
+  const readable:ProjectExcerpt[]=[]
+  let cost=0,full=docs.length>0&&p.grant.kind!=='github'
+  if(full)for(const d of docs){
+   const e=excerpt(d);cost+=excerptCost(e)
+   if(cost>EXCERPT_BUDGET){full=false;break}
+   readable.push(e)
+  }
+  let excerpts:ProjectExcerpt[]=full?readable:[],semanticHits=0
+  if(!full&&docs.length){
+   const ranked=rankProject(c.index,docs,q)
+   const hitFiles=new Map<string,number>(),seen=new Set<string>(),related=new Set(ranked.semantic)
+   let budget=EXCERPT_BUDGET
+   // First diversify files, then use a second fragment from the same file if there's room.
+   for(const n of [1,2])for(const id of ranked.ids){
+    if(excerpts.length>=8)break
+    const r=byId.get(id);if(!r||seen.has(id))continue
+    const count=hitFiles.get(r.name)??0
+    if(count>=n)continue
+    const e=excerpt(r),cost=excerptCost(e)
+    if(cost>budget)continue
+    excerpts.push(e);seen.add(id);hitFiles.set(r.name,count+1);budget-=cost
+    if(related.has(id))semanticHits++
+   }
+  }
+  signal.throwIfAborted()
+  const mode:ProjectRetrieval['mode']=full?'ALL_READABLE':excerpts.length?'RANKED':docs.length?'NO_MATCH':c.readFailures?'READ_ERRORS':'EMPTY_INDEX'
+  return {stamp:stamp(p),title:p.title,revision:c.revision,excerpts,notes:includeNotes?p.notes.slice(-6).map(n=>n.text.slice(0,350)):[],
+   retrieval:{mode,available:docs.length,readFailures:c.readFailures,...(semanticHits?{semanticHits}:{})},warnings:c.warnings}
  }
  async function validate(id:string,ctx:ProjectContext,signal?:AbortSignal,checkRemote=false){
   const p=get(id)

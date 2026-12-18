@@ -83,7 +83,7 @@ if (smokeDir) {
             const st=loadSettings(),p=projectService()
             return st.model==='qwen-fixture'&&st.temperature===0.31&&st.readOnly&&!st.githubEnabled&&
               p.list().some(x=>x.title==='Прежний проект'&&x.notes[0]?.text==='Прежняя заметка')&&
-              !p.list().some(x=>x.title==='Музей Б')&&getChat('migrated69').messages[0]?.content==='Старая история'
+              !p.list().some(x=>x.title==='Большая папка')&&p.list().some(x=>x.title==='Музей Б')&&getChat('migrated69').messages[0]?.content==='Старая история'
           })
           projectSmokeHooks=undefined
         }
@@ -877,8 +877,7 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
   searchOperation?.abort()
   const operation=new AbortController();searchOperation=operation
   try{
-   const query=followup?q.goal+' '+followup.goal:q.goal
-   const ctx=await p.search(id,query,q.includeNotes,AbortSignal.any([operation.signal,AbortSignal.timeout(180000)]))
+   const ctx=await p.search(id,q.goal,q.includeNotes,AbortSignal.any([operation.signal,AbortSignal.timeout(180000)]))
    current();operation.signal.throwIfAborted()
    if(!loadSettings().toolsEnabled||loadSettings().baseUrl!==settings.baseUrl||loadSettings().model!==settings.model)throw Error('Настройки изменились; отправьте вопрос заново.')
    const draft=projectTasks.create({goal:q.goal,mode:'single'},false,{...ctx,thread:q.thread,followup})
