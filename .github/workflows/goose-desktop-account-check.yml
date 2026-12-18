@@ -1,0 +1,37 @@
+name: DCH Desktop separate Windows account verification
+on:
+  push:
+    branches: ['integration/goose15-account-verification']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-account:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: dch-local-15-windows-x64
+          run-id: 50362395344
+          github-token: ${{ github.token }}
+          path: checked
+      - name: Verify the same candidate under a different Windows account
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem checked -Filter 'DCH-Local-15-efb3b44-Windows-x64.zip'
+          if (@($zip).Count -ne 1) { throw 'Expected exact tested build' }
+          $sha=(Get-Content "$($zip.FullName).sha256" -Raw).Trim()
+          if((Get-FileHash $zip.FullName).Hash.ToLowerInvariant() -ne $sha){throw 'Candidate digest mismatch'}
+          & "C:/Program Files/7-Zip/7z.exe" x $zip.FullName "-o$PWD/exact-candidate"
+          if($LASTEXITCODE -ne 0){throw 'Invalid candidate'}
+          ./integrations/goose-desktop/probe-second-profile.ps1 -DesktopRoot ./exact-candidate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dch-second-account-proof
+          path: second-account-proof.json
+          if-no-files-found: error
+          retention-days: 14
