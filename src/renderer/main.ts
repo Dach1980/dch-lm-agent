@@ -102,10 +102,14 @@ async function refreshModels(search=false) {
   sel.innerHTML=''
   if(!r.ok)return setStatus(false,r.error)
   r.models.forEach(id=>sel.add(new Option(id,id)))
-  if(r.models.includes(S.model))sel.value=S.model
+  const unavailable=!!S.model&&!r.models.includes(S.model)
+  if(unavailable)sel.add(new Option(S.model+' · не загружена',S.model))
+  if(S.model)sel.value=S.model
   else S.model=sel.value
   await bounded(api.setSettings(S),4000)
-  if(current())setStatus(true,r.models.length?'Подключено · моделей '+r.models.length:'Сервер доступен. Чат-модели не найдены.')
+  if(current())setStatus(!unavailable,unavailable?'Сохранённая модель не загружена. DCH не выберет другую автоматически.':
+   r.models.length?'Подключено · моделей '+r.models.length:'Сервер доступен. Чат-модели не найдены.')
+
  }catch(e){if(current())setStatus(false,'Подключение не завершено. '+String(e))}
 }
 /* ---------- сообщения ---------- */

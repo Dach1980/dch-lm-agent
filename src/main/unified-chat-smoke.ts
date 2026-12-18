@@ -27,7 +27,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   }
   if(req.url==='/v1/models'&&req.method==='GET'){
    models++
-   res.end(JSON.stringify({data:unavailable?[]:[{id:'qwen-fixture'}]}));return
+   res.end(JSON.stringify({data:unavailable?[{id:'alternate-fixture'}]:[{id:'qwen-fixture'}]}));return
   }
   if(req.url!=='/v1/chat/completions'||req.method!=='POST'){bad=true;res.writeHead(404).end();return}
   posts++
@@ -118,8 +118,11 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   if(Number(posts)!==3||!sawB||bad)throw Error('UNIFIED_UI_SWITCH_ROUTE')
   unavailable=true
   if(!await evaluate(`
+   click('refresh')
+   if(!await wait(()=>el('status').textContent.includes('Сохранённая модель не загружена')))return false
+   if((await window.api.getSettings()).model!=='qwen-fixture')return false
    send('Уточни открытие M-18')
-   if(!await wait(()=>el('chat').querySelector('[data-project-state="FAILED"]')))return false
+   if(!await wait(()=>el('chat').querySelector('[data-project-state="FAILED"][data-project-reason="NATIVE_MODEL_UNAVAILABLE"]')))return false
    click('projectMenu');click('project11Revoke')
    if(!await wait(()=>el('activeSource').hidden))return false
    click('newChat')
