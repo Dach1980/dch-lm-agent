@@ -123,13 +123,13 @@ jobs:
           Copy-Item goose15-dch-evidence/dch15-windows.png,goose15-dch-evidence/runtime.json "$desktop/"
           Copy-Item goose15-dch-evidence/acp-mode.json,goose15-dch-evidence/runtime-exe.sha256 "$desktop/"
           Copy-Item upstream/crates/goose-mcp/licenses "$desktop/goose-mcp-licenses" -Recurse
-          Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/LICENSE" -OutFile "$desktop/NODE-LICENSE.txt"
+          Copy-Item integrations/goose-desktop/NODE-LICENSE.txt "$desktop/"
           $target="DCH-Local-15-$($env:GITHUB_SHA.Substring(0,7))-Windows-x64.zip"
           Push-Location $desktop
-          & 7z a -tzip "$env:GITHUB_WORKSPACE/$target" '*'
+          & "C:/Program Files/7-Zip/7z.exe" a -tzip "$env:GITHUB_WORKSPACE/$target" '*'
           if ($LASTEXITCODE -ne 0) { throw 'ZIP build failed' }
           Pop-Location
-          & 7z t "$target"
+          & "C:/Program Files/7-Zip/7z.exe" t "$target"
           if ($LASTEXITCODE -ne 0) { throw 'ZIP invalid' }
           (Get-FileHash "$target" -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$target.sha256"
       - uses: actions/upload-artifact@v4
