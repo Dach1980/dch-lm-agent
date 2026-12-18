@@ -76,7 +76,7 @@ async function main(){
     assert.ok(/\/blob\/[a-f0-9]{40}\//.test(current)&&current.includes(follow),'Missing pinned new document');
    }
    assert.ok(!current.includes(absent),'negative case sent to the model');
-   const answer=(follow?report+'\n\nФайл уточнения: '+follow:audit?report:input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
+   const answer=(follow?report+'\n\nФайл уточнения: '+follow:audit?report+'\n\nРезультат первоначального аудита Bionic.':input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
    const base={id:'chatcmpl-fixture-'+requests.length,created:Math.floor(Date.now()/1000),model:'dch-fixture'};
    if(body.stream){
     res.writeHead(200,{'content-type':'text/event-stream'});
@@ -98,7 +98,7 @@ async function main(){
  }
  async function startDesktop(resume){
   child=spawn(join(appdir,'DCH Local.exe'),resume?['goose://resume/'+encodeURIComponent(resume)]:[],{cwd:root,env:{...process.env,ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(debug),
-   DCH_CI_ROOT:root,DCH_CI_LMSTUDIO:'http://127.0.0.1:'+port,GOOSE_LOCALE:'ru'},stdio:['ignore',log,log]});
+   DCH_CI_ROOT:root,DCH_LOCAL_PROTOCOL:'1',DCH_CI_LMSTUDIO:'http://127.0.0.1:'+port,GOOSE_LOCALE:'ru'},stdio:['ignore',log,log]});
   for(let n=0;n<100&&!browser;n++){
    if(child.exitCode!==null)throw Error('Desktop exit '+child.exitCode);
    try{browser=await chromium.connectOverCDP('http://127.0.0.1:'+debug,{timeout:850});}catch{await wait(300);}
@@ -198,7 +198,7 @@ async function main(){
   await closeDesktop();
   await startDesktop(previousSession);
   assert.equal(await sessionId(),previousSession);
-  const reopened=page.locator('.agent-message-bubble').filter({hasText:'Текст не удалён.'}).first().getByText('Открыть отчёт',{exact:true});
+  const reopened=page.locator('.agent-message-bubble').filter({hasText:'Результат первоначального аудита Bionic.'}).first().getByText('Открыть отчёт',{exact:true});
   await reopened.waitFor({timeout:30000});await reopened.click();
   await page.getByRole('button',{name:'Предпросмотр для GitHub'}).last().click();
   const oldPreview=page.locator('details[open] pre').filter({hasText:'[путь скрыт]'}).last();
@@ -215,6 +215,24 @@ async function main(){
   assert.equal(requests.length,negativeCount);
   assert.ok(!saved(previousSession).some(r=>r.goal.includes(absent)));
   assert.equal(fs.readFileSync(join(evidence,'desktop-process.log'),'utf8').match(/DCH15_NATIVE_CONSENT allowed/g)?.length,1);
+  const protocol=JSON.parse(fs.readFileSync(join(root,'acceptance-summary.json'),'utf8'));
+  assert.equal(protocol.build,health.sha);
+  assert.deepEqual(protocol.checks.map(x=>x.stage),['answer','answer','answer','no-data']);
+  for(const x of protocol.checks)assert.deepEqual(Object.keys(x).sort(),['files','fragments','omitted','revision','stage','utc']);
+  const denyExpansion=clickDialog('Разрешить чтение репозитория GitHub?','Отмена');
+  await ask('Прочитай docs/other-scope/example.md');
+  await denyExpansion;
+  await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:12000});
+  assert.equal(requests.length,negativeCount);
+  const revoke=clickDialog('Отозвать чтение источников для этого чата?','Отозвать');
+  await page.getByRole('button',{name:'Отозвать чтение источника'}).last().click();
+  await revoke;
+  await page.getByText('Доступ отозван.',{exact:true}).last().waitFor({timeout:15000});
+  await ask('Уточни по '+fileB);
+  await page.getByText(/Доступ к источнику отозван/).last().waitFor({timeout:25000});
+  assert.equal(requests.length,negativeCount);
+  assert.ok(!fs.existsSync(join(root,'dch-evidence-v2',previousSession,'grant.json')));
+
   const goSecond=clickDialog('Разрешить чтение репозитория GitHub?','Разрешить чтение');
   await ask('Изучи '+second+' и объясни конвертацию Markdown в DOCX; приведи источники.');
   await goSecond;
@@ -224,7 +242,7 @@ async function main(){
   if(fixtureError)throw fixtureError;
   fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scope.grant.revision,branch:scope.grant.branch,
    quotes:chosen.map(s=>s.locator),modelFixtureRequests:requests.length,restart:true,negativeCase:true,immutable:true,legacyHealth:health},null,2));
-  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1');
+  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1 deny_expansion=1 revoke=1 private_protocol=1');
  }catch(error){
   if(page){
    const dom=await page.locator('body').innerText({timeout:3000}).catch(()=>null);

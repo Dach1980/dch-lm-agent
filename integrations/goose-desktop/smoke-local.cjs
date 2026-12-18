@@ -20,9 +20,10 @@ async function main(){
  const root=fs.mkdtempSync(join(os.tmpdir(),'dch-local-formats-'));
  const sent=new Map(),frame={url:'file:///dch-test'},sender={mainFrame:frame},event={sender,senderFrame:frame};
  const folder=join(root,'local-project'),outside=join(root,'outside');fs.mkdirSync(folder);fs.mkdirSync(outside);
+ let destination=join(folder,'must-not-write.md');
  const mock={BrowserWindow:{fromWebContents:()=>({})},ipcMain:{handle:(name,fn)=>sent.set(name,fn)},
   dialog:{showOpenDialog:async()=>({canceled:false,filePaths:[folder]}),showMessageBox:async()=>({response:0}),
-  showSaveDialog:async()=>({canceled:false,filePath:join(folder,'must-not-write.md')})}};
+  showSaveDialog:async()=>({canceled:false,filePath:destination})}};
  const load=Module._load;Module._load=function(x,...args){if(x==='electron')return mock;return load.call(this,x,...args);};
  const save=process.resourcesPath;process.resourcesPath=resolve(process.argv[2],'..','..');
  try{
@@ -43,11 +44,21 @@ async function main(){
   const report=sent.get('dch:report');
   assert.ok((await report(event,{key,message:'msg1',action:'blind'})).includes('LAB-'));
   await assert.rejects(report(event,{key,message:'msg1',action:'md'}),/вне исходного проекта/);
+  destination=join(outside,'original.md');
+  await report(event,{key,message:'msg1',action:'md'});
+  const exportBefore=fs.readFileSync(destination);
+  assert.ok(exportBefore.toString().includes('Какие контрольные маркеры')&&exportBefore.toString().includes('Тезис по материалам'));
+  assert.ok((await ask('turn2','Где есть маркер LAB-DOCX-306?')).includes('LAB-DOCX-306'));
+  await sent.get('dch:complete')(event,{key,attempt:'turn2',message:'msg2',text:'Отдельный второй ответ'});
+  installDch(root);
+  destination=join(outside,'reopened.md');
+  await report(event,{key,message:'msg1',action:'md'});
+  assert.deepEqual(fs.readFileSync(destination),exportBefore);
   assert.deepEqual(fs.readdirSync(folder),Object.keys(before));
   for(const [p,b] of Object.entries(before))assert.deepEqual(fs.readFileSync(join(folder,p)),b);
   assert.deepEqual(await report(event,{key,message:'msg1',action:'revoke'}),'Доступ отозван.');
-  await assert.rejects(ask('turn2','Найди ещё'),/отозван/);
-  console.log('DCH_GOOSE15_LOCAL_PASS actual_mcp=1 pdf=1 docx=1 xlsx=1 markdown=1 folder_isolation=1 export_outside_only=1 mock_picker=1 revoke=1');
+  await assert.rejects(ask('turn3','Найди ещё'),/отозван/);
+  console.log('DCH_GOOSE15_LOCAL_PASS actual_mcp=1 pdf=1 docx=1 xlsx=1 markdown=1 folder_isolation=1 export_outside_only=1 immutable_export=1 mock_picker=1 revoke=1');
  }finally{Module._load=load;process.resourcesPath=save;fs.rmSync(root,{recursive:true,force:true});}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

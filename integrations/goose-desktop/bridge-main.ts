@@ -59,7 +59,7 @@ export function installDch(profile:string){
   const file=path.join(profile,'acceptance-summary.json')
   try{
    const prev=read<{checks:unknown[]}>(file)?.checks??[]
-   replace(file,{schema:1,build:__GOOSE_DCH_BUILD__.sha,model:'qwen/qwen3.5-9b',
+   replace(file,{schema:1,build:__GOOSE_DCH_BUILD__.sha,expectedModel:'qwen/qwen3.5-9b',
     checks:[...prev.slice(-19),{utc:new Date().toISOString(),stage,files:t.read,fragments:t.sources.length,omitted:t.omitted,revision:t.revision}]})
   }catch{console.error('DCH15_PROTOCOL_SAVE_FAILED')}
  }
@@ -104,7 +104,7 @@ export function installDch(profile:string){
   return {grantToSave,data:{title:b.repo,revision:b.revision,kind:'public' as const,read:b.read.length,omitted:b.omitted,
    sources:b.sources.map((x,i)=>({id:'s_'+digest(b.revision+'\0'+x.id).slice(0,20),text:x.text,start:i,
     locator:{kind:'lines' as const,path:x.path,revision:b.revision,start:x.start,end:x.end,url:x.url,section:x.kind}})),
-   warnings:[`Ветка ${b.branch}, SHA ${b.revision}; вне выборки: ${b.omitted}; недоступно: ${b.unavailable.length}.`]}}
+   warnings:[`Ветка ${b.branch}, SHA ${b.revision}; прочитано: ${b.read.length}; вне выборки: ${b.omitted}; недоступно: ${b.unavailable.length}.`]}}
  }
  ipcMain.handle('dch:scope-switch',async(event,raw:unknown)=>{
   trusted(event)
@@ -191,6 +191,13 @@ export function installDch(profile:string){
    warnings:[...t.warnings,'Привязка к фрагментам не подтверждает истинность выводов модели.']},t.title,__GOOSE_DCH_BUILD__)
   protocol('answer',t)
   return true
+ })
+ ipcMain.handle('dch:report-ready',async(event,raw:unknown)=>{
+  trusted(event)
+  const {key,message}=z.object({key:keys,message:keys}).strict().parse(raw)
+  if(fs.existsSync(path.join(sessionDir(key),'revoked')))return false
+  const report=localReports(sessionDir(key),key,()=>true).read('10'+digest(key+'\0'+message).slice(0,30))
+  return !!report?.sources.length
  })
  ipcMain.handle('dch:health',async(event)=>{
   trusted(event)

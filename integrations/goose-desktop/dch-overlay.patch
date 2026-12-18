@@ -79,10 +79,10 @@ index 9d6bbaf..ad0e133 100644
        return;
      }
 diff --git a/ui/desktop/src/acp/prompt.ts b/ui/desktop/src/acp/prompt.ts
-index a35afb2..4a5f6d7 100644
+index a35afb2..35b3cee 100644
 --- a/ui/desktop/src/acp/prompt.ts
 +++ b/ui/desktop/src/acp/prompt.ts
-@@ -1,20 +1,34 @@
+@@ -1,20 +1,39 @@
  import { methods, type ContentBlock, type PromptResponse } from '@agentclientprotocol/sdk/unstable';
  import type {
 -  SteerSessionRequest_unstable,
@@ -96,7 +96,7 @@ index a35afb2..4a5f6d7 100644
    sessionId: string,
 -  message: Message
 +  message: Message,
-+  attempt?: string
++  attempt: string
  ): Promise<PromptResponse> {
    const client = await getAcpClient();
 -  return client.connection.agent.request(methods.agent.session.prompt, {
@@ -114,16 +114,21 @@ index a35afb2..4a5f6d7 100644
 +  await assertLocal();
 +  const prompt = messageToAcpPromptContent(message);
 +  const text = prompt.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-+  if (!attempt) throw new Error('DCH: запрос не привязан к ответу.');
 +  const context = await window.electron.dchEvidence({ key: sessionId, attempt, text });
 +  if (context && typeof context !== 'string') throw new Error('notice' in context ? context.notice : 'noData' in context ? 'В разрешённой области не найдено подтверждающих данных. Запрос к модели не отправлен.' : 'Чтение отменено. Запрос к модели не отправлен.');
 +  await assertLocal();
-+  if (context) prompt.push({ type: 'text', text: context });
++  if (context) {
++    const first = prompt.find((block) => block.type === 'text');
++    if (first?.type === 'text') {
++      first.text = first.text.replace(/^\s*\/(?:folder|папка)(?:\s+|$)/iu, '') || 'Кратко опиши материалы.';
++    }
++    prompt.push({ type: 'text', text: context });
++  }
 +  return client.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt });
  }
  
  export async function acpCancelPrompt(sessionId: string): Promise<void> {
-@@ -27,12 +41,9 @@ export async function acpSteerSession(
+@@ -27,12 +46,9 @@ export async function acpSteerSession(
    message: Message,
    expectedRunId: string
  ): Promise<SteerSessionResponse_unstable> {
@@ -215,22 +220,33 @@ index 5281924..697bf1e 100644
  
    const sessionModel = session?.model_config?.model_name ?? null;
 diff --git a/ui/desktop/src/components/GooseMessage.tsx b/ui/desktop/src/components/GooseMessage.tsx
-index 0de588c..1ac24c2 100644
+index 0de588c..81743b7 100644
 --- a/ui/desktop/src/components/GooseMessage.tsx
 +++ b/ui/desktop/src/components/GooseMessage.tsx
 @@ -1,4 +1,4 @@
 -import { memo, useMemo, useRef } from 'react';
-+import { memo, useMemo, useRef, useState } from 'react';
++import { memo, useEffect, useMemo, useRef, useState } from 'react';
  import { AlertTriangle } from 'lucide-react';
  import ImagePreview from './ImagePreview';
  import { formatMessageTimestamp } from '../utils/timeUtils';
-@@ -73,6 +73,17 @@ function GooseMessage({
+@@ -73,6 +73,28 @@ function GooseMessage({
    const displayText = isOutputTokenLimitFallback ? '' : textContent;
    const imagePaths = isOutputTokenLimitFallback ? [] : allImagePaths;
    const thinkingContent = isOutputTokenLimitFallback ? null : getThinkingContent(message);
 +  const [delivery, setDelivery] = useState('');
 +  const [preview, setPreview] = useState('');
 +  const longReport = !isStreaming && displayText.length > 1150 && Boolean(message.id);
++  const [savedId, setSavedId] = useState('');
++  useEffect(() => {
++    if (isStreaming || !message.id || !window.electron?.dchReportReady) return;
++    const id = message.id;
++    let active = true;
++    void window.electron.dchReportReady({key: sessionId, message: id})
++      .then(ready => { if (active) setSavedId(ready ? id : ''); }).catch(() => undefined);
++    return () => { active = false; };
++  }, [sessionId, message.id, isStreaming]);
++  const hasReport = longReport || (!isStreaming && savedId !== '' && savedId === message.id);
++
 +  const dchAction = async (action: 'md'|'docx'|'report'|'blind'|'revoke') => {
 +    if (!message.id || !displayText.trim()) return;
 +    try {
@@ -242,12 +258,12 @@ index 0de588c..1ac24c2 100644
  
    const timestamp = useMemo(() => formatMessageTimestamp(message.created), [message.created]);
    const toolRequests = getToolRequests(message);
-@@ -140,7 +151,22 @@ function GooseMessage({
+@@ -140,7 +162,22 @@ function GooseMessage({
            <div className="flex flex-col group">
              {displayText.trim() && (
                <div ref={contentRef} className="agent-message-bubble w-full" dir={messageDir}>
 -                <MarkdownContent content={markdownText} />
-+                {longReport ? <>
++                {hasReport ? <>
 +                  <p>{displayText.split(/\n\s*\n/).find(x => x.trim() && !x.startsWith('#'))?.slice(0, 330) ?? 'Подробный ответ готов.'}</p>
 +                  <details>
 +                    <summary>Открыть отчёт</summary>
@@ -490,10 +506,10 @@ index 6ee6ff8..6750a57 100644
  
    if (externalBackend) {
 diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
-index efa7a5d..ff45cd0 100644
+index efa7a5d..6c6f735 100644
 --- a/ui/desktop/src/preload.ts
 +++ b/ui/desktop/src/preload.ts
-@@ -100,6 +100,11 @@ export interface CreateChatWindowOptions {
+@@ -100,6 +100,12 @@ export interface CreateChatWindowOptions {
  
  // Define the API types in a single place
  type ElectronAPI = {
@@ -501,11 +517,12 @@ index efa7a5d..ff45cd0 100644
 +  dchEvidence: (data: { key: string; attempt: string; text: string }) => Promise<string | { declined: true } | { noData: true } | { notice: string } | null>;
 +  dchComplete: (data: { key: string; attempt: string; message?: string; text?: string }) => Promise<boolean>;
 +  dchHealth: () => Promise<{handshake: boolean; health: boolean; sha: string}>;
++  dchReportReady: (data: { key: string; message: string }) => Promise<boolean>;
 +  dchReport: (data: { key: string; message: string; action: 'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
    platform: string;
    arch: string;
    reactReady: () => void;
-@@ -195,6 +200,11 @@ type AppConfigAPI = {
+@@ -195,6 +201,12 @@ type AppConfigAPI = {
  };
  
  const electronAPI: ElectronAPI = {
@@ -513,6 +530,7 @@ index efa7a5d..ff45cd0 100644
 +  dchEvidence: (data) => ipcRenderer.invoke('dch:evidence', data),
 +  dchComplete: (data) => ipcRenderer.invoke('dch:complete', data),
 +  dchHealth: () => ipcRenderer.invoke('dch:health'),
++  dchReportReady: (data) => ipcRenderer.invoke('dch:report-ready', data),
 +  dchReport: (data) => ipcRenderer.invoke('dch:report', data),
    platform: process.platform,
    arch: process.arch,
