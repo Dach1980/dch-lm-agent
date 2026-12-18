@@ -177,3 +177,19 @@ it('source change after search blocks execution before any model request; no-ans
  await vi.waitFor(()=>expect(t.view(d.runId,true)).toMatchObject({status:'FAILED',reason:'SOURCE_CHANGED',running:false,requests:0}))
  expect(ask).not.toHaveBeenCalled()
 })
+
+it('file grant never indexes a sibling or reopens the selected file on unchanged validation',async()=>{
+ put(left,'chosen.md','Flow 10 permitted')
+ put(left,'sibling.md','Flow 900 private')
+ const p=store(),a=p.add('Selected file',{kind:'file',root:left,name:'chosen.md'})
+ const ctx=await p.search(a.id,'Flow',false,signal())
+ expect(ctx.excerpts.map(e=>e.locator.path)).toEqual(['chosen.md'])
+ expect(JSON.stringify(ctx)).not.toContain('900 private')
+ const open=vi.spyOn(fs,'openSync')
+ try{await p.validate(a.id,ctx);expect(open.mock.calls.map(args=>args[0])).not.toContain(path.join(left,'chosen.md'))}
+ finally{open.mockRestore()}
+ const denied={...ctx,excerpts:[{...ctx.excerpts[0],locator:{...ctx.excerpts[0].locator,path:'sibling.md'}}]}
+ await expect(p.validate(a.id,denied)).rejects.toThrow('SOURCE_DENIED')
+ put(left,'chosen.md','Flow 11 updated')
+ await expect(p.validate(a.id,ctx)).rejects.toThrow('SOURCE_CHANGED')
+})

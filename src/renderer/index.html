@@ -64,53 +64,29 @@
 <div id="app">
 <aside>
 <div class="brand"><span class="spark">✻</span> DCH LM Agent</div>
-<div id="buildIdentity" aria-label="Идентификатор сборки" style="font:11px/1.35 ui-monospace,monospace;white-space:pre-line;overflow-wrap:anywhere;padding:0 10px 6px"></div>
-<button id="newChat" class="new">+ Новый чат</button>
-<input id="search" placeholder="Поиск по чатам">
+<button id="newChat" class="new">＋ Новый чат</button>
+<input id="search" placeholder="Поиск по чатам" aria-label="Поиск по чатам">
 <nav id="chatList"></nav>
-<label><input id="autoRoute" type="checkbox"> Автовыбор модели по задаче</label>
-<select id="profile" aria-label="Проект"></select><button id="switchOpen" class="side-btn">DCH Switch · Очередь</button><button id="openCenter" class="side-btn">Центр заданий</button>
-<button id="openLab" class="side-btn">Лаборатория исследований</button>
-<button id="exportChat" class="side-btn">Экспорт чата</button>
+<button id="projectMenu" class="side-btn">Проекты</button>
 <button id="openSettings" class="side-btn">Настройки</button>
 </aside>
 <main>
-<header class="workspace"><strong>Инженерная рабочая среда</strong><span id="workspacePath"></span><span id="modeStatus"></span></header><div id="chat"></div>
+<header class="workspace" hidden><strong>Инженерная рабочая среда</strong><span id="workspacePath"></span><span id="modeStatus"></span></header><div id="chat"></div>
 <div id="composerWrap">
 <div id="composer">
 <div id="chips"></div>
-<section id="missionBox" hidden>
+<details id="missionBox" hidden>
+<summary>План и ход работы</summary>
 <div class="missionTop"><strong>План работы</strong><select id="missionPick" aria-label="Сохранённые планы"><option value="">Новый план</option></select>
 <label><input type="checkbox" id="missionFiles"> Выбрать материалы</label></div>
 <div id="missionState" aria-live="polite"></div>
-</section>
-<section id="project11Panel" hidden aria-label="Источники проекта">
-<div class="missionTop"><strong>Проект</strong><select id="project11Pick" aria-label="Выбрать источники проекта"></select>
-<button type="button" id="project11AddFolder">＋ Папка</button><button type="button" id="project11AddRepo">＋ GitHub</button><button type="button" id="project11Combine">Объединить…</button>
-<button type="button" id="project11Revoke">Отозвать доступ</button></div>
-<details><summary>Память проекта</summary>
-<label><input type="checkbox" id="project11UseNotes"> Использовать заметки в следующем запросе</label>
-<div id="project11Notes"></div>
-<button type="button" id="project11AddNote">＋ Заметка</button></details>
-<p id="project11State" role="status"></p>
-</section>
+</details>
 <textarea id="input" rows="1" placeholder="Чем могу помочь?"></textarea>
 <div class="bar" style="flex-wrap:wrap">
-<select id="engine" aria-label="Движок чата" style="color:var(--accent);font-weight:600;max-width:48%">
-<option value="native">DCH Native</option>
-<option value="project11">Чат проекта · DCH Native</option>
-<option value="native-job">Поручение с планом · DCH Native</option>
-<option value="native-single-job">Одношаговое поручение · DCH Native</option>
-<option value="goose">Goose · ACP</option> <option value="plan">План · Goose</option>
-<option value="codex">Codex · App Server</option>
-<option value="chatgpt">ChatGPT · браузер</option>
-</select>
-<label id="reviewChoice" style="display:none"><input type="checkbox" id="reviewBridge"> MCP · независимая проверка</label>
-<input id="reviewTask" value="FTP-003" maxlength="7" aria-label="Номер задания MCP" style="width:95px;display:none">
-<button id="resetGoose" style="display:none" title="Завершить текущую сессию Goose">Сбросить контекст</button>
-<select id="model" title="Модель"></select>
-<button id="openTask" title="Прямое чтение задания GitHub">GitHub ТЗ</button>
-<button id="attachFile" title="Прикрепить файлы">＋ Файл</button>
+<details class="source-add" id="sourceMenu"><summary aria-label="Добавить источник" title="Добавить источник">＋</summary>
+<div class="source-pop"><button type="button" id="addSourceFile">Файл</button><button type="button" id="addSourceFolder">Папка</button>
+<button type="button" id="addSourceRepo">Разрешённый репозиторий</button></div></details>
+<div id="activeSource" class="source-chip" hidden><span id="activeSourceName"></span><button type="button" id="detachSource" aria-label="Отключить источник">×</button></div>
 <span class="grow"></span>
 <button id="send" aria-label="Отправить">↑</button>
 </div>
@@ -120,6 +96,19 @@
 </main>
 </div>
 
+<dialog id="project11Panel" aria-label="Проекты">
+<div class="prefHead"><h2>Проекты</h2><button id="closeProjects" aria-label="Закрыть проекты">×</button></div>
+<div class="missionTop"><strong>Проект</strong><select id="project11Pick" aria-label="Выбрать источники проекта"></select>
+<button type="button" id="project11AddFolder">＋ Папка</button><button type="button" id="project11AddRepo">＋ GitHub</button><button type="button" id="project11Combine">Объединить…</button>
+<button type="button" id="project11Revoke">Отозвать доступ</button></div>
+<details><summary>Память проекта</summary>
+<label><input type="checkbox" id="project11UseNotes"> Использовать заметки в следующем запросе</label>
+<div id="project11Notes"></div>
+<button type="button" id="project11AddNote">＋ Заметка</button></details>
+<p id="project11State" role="status"></p>
+</dialog>
+
+<dialog id="legacyProjectJobs"><div class="prefHead"><h2>Прежние поручения проекта</h2><button id="closeLegacyProjectJobs" aria-label="Закрыть">×</button></div><div id="legacyProjectRows"></div></dialog>
 <dialog id="settings" aria-labelledby="prefsTitle">
 <div class="prefHead"><h2 id="prefsTitle">Настройки</h2><span id="activeProject"></span><button aria-label="Закрыть" id="dismissSettings">×</button></div>
 <tab-container vertical id="preferences">
@@ -165,8 +154,31 @@
 <label for="mcpUrl">MCP: локальный HTTP endpoint (необязательно)</label><input id="mcpUrl" placeholder="http://127.0.0.1:8080/mcp">
 <label for="mcpAllowedTools">MCP: разрешённые имена инструментов через запятую (пусто = только discovery)</label><input id="mcpAllowedTools" placeholder="example_tool"><p class="hint">Вызовы только при выключенном режиме чтения и отдельном подтверждении.</p>
 </section>
-<section id="panel-engines" role="tabpanel" aria-labelledby="tab-engines" hidden><h3>Внешние движки</h3>
-<p>Движок чата выбирается под полем ввода. Центр заданий использует <strong>DCH Native</strong>. Для работы с LM Studio и Family Tour Pro эти проверки не требуются.</p>
+<section id="panel-engines" role="tabpanel" aria-labelledby="tab-engines" hidden><details id="assistantExtras"><summary>Дополнительные инструменты</summary>
+<label for="profile">Профиль</label><select id="profile"></select>
+<label class="check"><input id="autoRoute" type="checkbox"> Автовыбор модели по задаче</label>
+<div id="manualTools" class="row"><select id="engine" aria-label="Движок чата" style="color:var(--accent);font-weight:600;max-width:48%">
+<option value="native">DCH Native</option>
+<option value="native-job">Поручение с планом · DCH Native</option>
+<option value="native-single-job">Одношаговое поручение · DCH Native</option>
+<option value="goose">Goose · ACP</option> <option value="plan">План · Goose</option>
+<option value="codex">Codex · App Server</option>
+<option value="chatgpt">ChatGPT · браузер</option>
+</select>
+<label id="reviewChoice" style="display:none"><input type="checkbox" id="reviewBridge"> MCP · независимая проверка</label>
+<input id="reviewTask" value="FTP-003" maxlength="7" aria-label="Номер задания MCP" style="width:95px;display:none">
+<button id="resetGoose" style="display:none" title="Завершить текущую сессию Goose">Сбросить контекст</button>
+<select id="model" title="Модель"></select>
+<button id="openTask" title="Прямое чтение задания GitHub">GitHub ТЗ</button>
+<button id="attachFile" title="Прикрепить файлы">＋ Файл</button>
+</div>
+<button type="button" id="allowWorkspace">Подключить настроенную рабочую папку к этому чату</button>
+<div class="row"><button id="switchOpen">DCH Switch · Очередь</button><button id="openCenter">Центр заданий</button>
+<button id="openLab">Лаборатория исследований</button><button id="exportChat">Экспорт чата</button>
+<button id="showLegacyProjectJobs">История поручений проектов</button></div>
+<div id="buildIdentity" aria-label="Идентификатор сборки" style="font:11px/1.35 ui-monospace,monospace;white-space:pre-line;overflow-wrap:anywhere;padding:0 10px 6px"></div>
+</details><h3>Внешние движки</h3>
+<p>Ручной выбор доступен в дополнительных инструментах. Центр заданий использует <strong>DCH Native</strong>. Для работы с LM Studio и Family Tour Pro эти проверки не требуются.</p>
 <div class="probe"><strong>Goose ACP</strong><p>Проверяет, отвечает ли установленный Goose на запрос инициализации по протоколу ACP.</p><button id="probeGoose">Проверить Goose</button></div>
 <div class="probe"><strong>Codex App Server</strong><p>Проверяет протокол локального сервера Codex. Профиль и модель чата не изменятся.</p><button id="probeCodex">Проверить Codex</button></div>
 <p class="hint">После выбора EXE и подтверждения запускается внешний процесс без песочницы. Выбирайте только доверенный файл. Задания не передаются.</p><p id="engineStatus" role="status"></p>

@@ -6,7 +6,7 @@ import {request,target} from './github'
 import {projectFormats,projectSegments,type Segment} from './project-formats'
 import type {ProjectContext,ProjectInfo,SourceLocator} from '../shared/project-context'
 
-type Grant={kind:'folder';root:string}|{kind:'github';repo:string;branch:string}|{kind:'combined';ids:string[]}
+type Grant={kind:'folder';root:string}|{kind:'file';root:string;name:string}|{kind:'github';repo:string;branch:string}|{kind:'combined';ids:string[]}
 type Note={id:string;text:string}
 type Project={id:string;title:string;grant:Grant;notes:Note[]}
 type RecordRow={path:string;fingerprint:string;digest:string;segments:Segment[];warnings:string[]}
@@ -55,6 +55,7 @@ function localPath(root:string,relative:string){
  }
  return p
 }
+const fingerprint=(s:fs.BigIntStats)=>[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':')
 function bytesAt(root:string,rel:string){
  const p=localPath(root,rel),st=fs.lstatSync(p)
  if(!st.isFile()||st.size>MAX_BYTES)throw Error('SOURCE_SIZE_OR_TYPE')
@@ -72,7 +73,7 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
  const dir=path.join(root,'projects11')
  const folder=(id:string)=>{if(!validId(id))throw Error('PROJECT_DENIED');return path.join(dir,id)}
  const get=(id:string)=>{const p=json<Project|null>(path.join(folder(id),'project.json'),null);if(!p)throw Error('PROJECT_DENIED');return p}
- const info=(p:Project):ProjectInfo=>({id:p.id,title:p.title,kind:p.grant.kind,location:p.grant.kind==='folder'?p.grant.root:p.grant.kind==='github'?p.grant.repo+' @ '+p.grant.branch:p.grant.ids.map(id=>get(id).title).join(' + '),notes:p.notes})
+ const info=(p:Project):ProjectInfo=>({id:p.id,title:p.title,kind:p.grant.kind,location:p.grant.kind==='folder'?p.grant.root:p.grant.kind==='file'?path.join(p.grant.root,p.grant.name):p.grant.kind==='github'?p.grant.repo+' @ '+p.grant.branch:p.grant.ids.map(id=>get(id).title).join(' + '),notes:p.notes})
  const put=(p:Project)=>save(path.join(folder(p.id),'project.json'),p)
  const exists=(id:string)=>validId(id)&&fs.existsSync(path.join(folder(id),'project.json'))
  function add(title:string,grant:Grant){
@@ -81,6 +82,10 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
    const resolved=fs.realpathSync(grant.root)
    if(!fs.statSync(resolved).isDirectory()||resolved===path.parse(resolved).root)throw Error('CHOOSE_A_PROJECT_FOLDER')
    grant={kind:'folder',root:resolved}
+  }else if(grant.kind==='file'){
+   const root=fs.realpathSync(grant.root),name=grant.name
+   if(path.basename(name)!==name||!supported(name)||!fs.lstatSync(localPath(root,name)).isFile())throw Error('UNSUPPORTED_PROJECT_FILE')
+   grant={kind:'file',root,name}
   }else if(grant.kind==='github')githubTarget(grant)
   else if(grant.ids.length!==2||new Set(grant.ids).size!==2||grant.ids.some(id=>get(id).grant.kind==='combined'))throw Error('CHOOSE_TWO_DISTINCT_PROJECTS')
   const p={id:randomUUID(),title:title.trim(),grant,notes:[]}
@@ -132,7 +137,7 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
    }catch(e){if(signal.aborted)throw e;warn('UNREADABLE_OR_UNSUPPORTED',name)}
   }
   let revision=''
-  if(p.grant.kind==='folder'){
+  if(p.grant.kind==='folder'||p.grant.kind==='file'){
    const {root}=p.grant
    if(!samePath(fs.realpathSync(root),root)||!fs.statSync(root).isDirectory())throw Error('PROJECT_FOLDER_CHANGED')
    const walk=async(prefix:string,depth:number)=>{
@@ -150,11 +155,15 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
       if(entry.isDirectory()){await walk(name,depth+1);continue}
       if(!entry.isFile()||!supported(name)){if(entry.isFile())seenFiles++;continue}
       const st=fs.lstatSync(localPath(root,name),{bigint:true})
-      await accept(name,[st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join(':'),Number(st.size),async()=>bytesAt(root,name))
+      await accept(name,fingerprint(st),Number(st.size),async()=>bytesAt(root,name))
      }catch(e){if(signal.aborted)throw e;warn('SOURCE_UNAVAILABLE',name)}
     }
    }
-   await walk('',0)
+   if(p.grant.kind==='file'){
+    const {name}=p.grant
+    const st=fs.lstatSync(localPath(root,name),{bigint:true})
+    await accept(name,fingerprint(st),Number(st.size),async()=>bytesAt(root,name))
+   }else await walk('',0)
    revision=sha256(JSON.stringify(rows.map(r=>[r.path,r.digest])))
   }else if(p.grant.kind==='github'){
    const grant=p.grant
@@ -204,7 +213,7 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
    const r=byId.get(String(hit.id))!,count=hitFiles.get(r.name)??0
    if(count>=n||excerpts.some(e=>e.locator.path===r.name&&e.text===r.body)||r.body.length+160>budget)continue
    const revision=p.grant.kind==='github'?c.revision:r.digest
-   const locator:SourceLocator={path:r.name,revision,...r.seg.at}
+   const locator:SourceLocator={path:r.name,revision,...r.seg.at,...(p.grant.kind!=='github'?{fileStamp:c.rows.find(x=>x.path===r.name)?.fingerprint}:{})}
    if(p.grant.kind==='github')locator.url=ghUrl(p.grant.repo,revision,r.name,r.seg.at)
    excerpts.push({text:r.body,locator});hitFiles.set(r.name,count+1);budget-=r.body.length+160
   }
@@ -218,9 +227,13 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
    for(const m of ctx.members){
     await validate(m.id,{...ctx,...m,excerpts:ctx.excerpts.filter(e=>e.locator.sourceProject===m.id)},signal,checkRemote)
    }
-  }else if(p.grant.kind==='folder'){
+  }else if(p.grant.kind==='folder'||p.grant.kind==='file'){
    for(const f of new Map(ctx.excerpts.map(e=>[e.locator.path,e.locator])).values())
-    if(sha256(bytesAt(p.grant.root,f.path))!==f.revision)throw Error('SOURCE_CHANGED')
+    if(p.grant.kind==='file'&&f.path!==p.grant.name)throw Error('SOURCE_DENIED')
+    else if(f.fileStamp){
+     const st=fs.lstatSync(localPath(p.grant.root,f.path),{bigint:true})
+     if(!st.isFile()||fingerprint(st)!==f.fileStamp)throw Error('SOURCE_CHANGED')
+    }else if(sha256(bytesAt(p.grant.root,f.path))!==f.revision)throw Error('SOURCE_CHANGED')
   }else if(checkRemote){
    const remote=await ghHead(p.grant,signal??AbortSignal.timeout(20000))
    if(stamp(get(id))!==ctx.stamp||remote.rev!==ctx.revision)throw Error('SOURCE_CHANGED')

@@ -225,3 +225,21 @@ it('stops before dispatch if full primary material and prior claims exceed the e
  expect(ctl.view(d.runId,true)).toMatchObject({reason:'INPUT_LIMIT',completed:1,requests:2})
  expect(posts).toHaveLength(2)
 })
+
+it('one explicitly authorized project read can start without another approval, but normal and repeat starts cannot',async()=>{
+ const {ask,posts}=fixture((p)=>({...done('Черновик'),claims:[direct('Источник доступен.',p.fragments[0].id)]}))
+ const approve=vi.fn(async()=>false)
+ const a=localJobs(context,approve,()=>{},ask)
+ const base={stamp:'fixture',title:'Проект',revision:'a',notes:[],warnings:[],excerpts:[
+  {text:'Исходные данные.',locator:{kind:'lines' as const,path:'notice.md',revision:'a',start:1}}
+ ]}
+ const d=value(a.create({goal:'Подготовь записку',mode:'single'},false,base))
+ expect(a.start(d.runId,d.revision,false,true).status).toBe('STARTED')
+ await status(a,d.runId,'DONE')
+ expect(approve).not.toHaveBeenCalled();expect(posts).toHaveLength(1)
+ expect(a.start(d.runId,d.revision,false,true).status).toBe('BLOCKED')
+ const ordinary=value(a.create({goal:'Обычное поручение',mode:'single'}))
+ a.start(ordinary.runId,ordinary.revision,false,true)
+ await status(a,ordinary.runId,'DENIED')
+ expect(approve).toHaveBeenCalledOnce();expect(posts).toHaveLength(1)
+})

@@ -70,9 +70,32 @@ if (smokeDir) {
       try {
         const ready = await contents.executeJavaScript("Boolean(window.api?.getSettings && document.getElementById('openLab')?.onclick)")
         if (!ready) throw Error('Renderer startup failed')
-        const identity = await contents.executeJavaScript(`(() => {
+        if(process.env.DCH_CONNECT_SMOKE==='1'){
+          await smokeUnifiedChat(contents,smokeDir,(baseUrl,hooks)=>{
+            projectSmokeHooks=hooks
+            const settings={...loadSettings(),baseUrl,model:'qwen-fixture',temperature:0.31,toolsEnabled:true,readOnly:true,githubEnabled:false}
+            saveSettings(settings)
+            saveChat({id:'migrated69',title:'Сохранённый чат 69d701b',updated:Date.now(),messages:[{role:'user',content:'Старая история'}]})
+            const migration=projectService()
+            const seeded=migration.add('Прежний проект',{kind:'folder',root:path.join(smokeDir,'Музей А')})
+            migration.note(seeded.id,undefined,'Прежняя заметка')
+          },()=>{
+            const st=loadSettings(),p=projectService()
+            return st.model==='qwen-fixture'&&st.temperature===0.31&&st.readOnly&&!st.githubEnabled&&
+              p.list().some(x=>x.title==='Прежний проект'&&x.notes[0]?.text==='Прежняя заметка')&&
+              !p.list().some(x=>x.title==='Музей Б')&&getChat('migrated69').messages[0]?.content==='Старая история'
+          })
+          projectSmokeHooks=undefined
+        }
+        const identity = await contents.executeJavaScript(`(async () => {
+          document.getElementById('openSettings').click()
+          document.getElementById('tab-engines').click()
+          document.getElementById('assistantExtras').open=true
+          await new Promise(resolve=>requestAnimationFrame(resolve))
           const el=document.getElementById('buildIdentity')
-          return el && {version:el.dataset.version,sha:el.dataset.sha,builtAt:el.dataset.builtAt,text:el.innerText,visible:el.getClientRects().length>0}
+          const value=el && {version:el.dataset.version,sha:el.dataset.sha,builtAt:el.dataset.builtAt,text:el.innerText,visible:el.getClientRects().length>0}
+          document.getElementById('settings').close()
+          return value
         })()`)
         if(!identity?.visible || identity.version!==app.getVersion() ||
            identity.sha!==process.env.GITHUB_SHA || !/^[a-f0-9]{40}$/.test(identity.sha) ||
@@ -307,6 +330,7 @@ import {clipboard} from 'electron'
 const trustedExe=new Map<string,string>()
 app.on('before-quit',()=>{endSession();for(const controller of aborts.values())controller.abort()})
 ipcMain.handle('engine:turn',async (event,id:string,profile:string,engine:string,text:string,review:boolean,chat:string,task:string,resume='',withFiles=false)=>{
+ if(projectAttached())throw Error('Сначала отключите проект: его материалы не передаются в другой движок.')
   const planning=engine==='plan'
   if(planning){
     if(review||typeof resume!=='string'||typeof withFiles!=='boolean'||typeof text!=='string'||text.length>2400)
@@ -451,18 +475,34 @@ ipcMain.handle('center:resources',async (event,processes)=>{
   }
   return resources()
 })
+const explicitWorkspaces=new Set<string>()
+const workspaceKey=(id:string)=>JSON.stringify([profileEpoch,id,loadSettings().workDir])
+ipcMain.handle('chat:workspace',async(e,id:string)=>{
+ if(e.sender!==win?.webContents||!win||projectAttached()||!loadSettings().toolsEnabled||!/^[A-Za-z0-9_-]{1,64}$/.test(id))return false
+ const key=workspaceKey(id),s=loadSettings()
+ const r=await dialog.showMessageBox(win,{message:'Разрешить доступ к настроенной рабочей папке в этом чате?',detail:s.workDir+'\nДействуют ограничения профиля. Запись и команды потребуют отдельных подтверждений.',
+  buttons:['Разрешить','Отмена'],defaultId:1,cancelId:1})
+ if(r.response!==0||key!==workspaceKey(id)||projectAttached())return false
+ explicitWorkspaces.add(key);return true
+})
 ipcMain.on('chat:abort', (_e, id: string) => aborts.get(id)?.abort())
-ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; fields?:string[]|'review'; stageLimit?:number; windowSize?:number; autoFolder?:string }): Promise<StreamResult> => {
+ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; withTools: boolean; stageModel?:string; fields?:string[]|'review'; stageLimit?:number; windowSize?:number; autoFolder?:string;simple?:boolean;chatId?:string }): Promise<StreamResult> => {
+  if(e.sender!==win?.webContents||projectAttached())return {ok:false,error:'Подключён проект. Используйте его защищённый маршрут.'}
   if (typeof p?.id !== 'string' || !Array.isArray(p.messages)) return { ok: false, error: 'Некорректный запрос' }
   if (aborts.has(p.id)) throw new Error('Запрос уже выполняется')
   const ctrl = new AbortController()
   aborts.set(p.id, ctrl)
   try {
     const s = loadSettings()
+    if(p.simple){
+     nativeReviewBase(s)
+     p.withTools=typeof p.chatId==='string'&&p.withTools&&explicitWorkspaces.has(workspaceKey(p.chatId))
+     s.researchMode=false;s.textToolFallback=false
+    }
     if(!p.withTools && typeof p.stageModel==='string' && p.stageModel.length<=200 && p.stageModel.trim()) s.model=p.stageModel
     const limit=!p.withTools && Number.isInteger(p.stageLimit) && p.stageLimit!>0 && p.stageLimit!<=8192 ? p.stageLimit : undefined
     if(p.autoFolder&&(grant!==scope(p.autoFolder)||p.withTools||s.model!==loadSettings().model))throw Error('Разрешение на автозапуск изменилось')
-    const r = await exclusive(JSON.stringify([active(),s.baseUrl,s.model]),()=>streamChat(s, p.messages, p.withTools && s.toolsEnabled ? buildTools(shellInfo, s.readOnly, s) : null, envNote(shellInfo, s), ctrl.signal,
+    const r = await exclusive(JSON.stringify([active(),s.baseUrl,s.model]),()=>streamChat(s, p.messages, p.withTools && s.toolsEnabled ? buildTools(shellInfo, s.readOnly, s) : null, p.simple&&!p.withTools?'':envNote(shellInfo, s), ctrl.signal,
       (type, text) => e.sender.send('chat:delta', { id: p.id, type, text }),limit,p.windowSize,p.withTools?undefined:p.fields))
     return { ok: true, ...r }
   } catch (err) {
@@ -473,6 +513,7 @@ ipcMain.handle('chat:stream', async (e, p: { id: string; messages: Message[]; wi
 
 ipcMain.handle('shells:info', async () => (shellInfo = await detectShells()))
 ipcMain.handle('tool:run', async (e, p: { id: string; name: string; args: unknown }) => {
+  if(e.sender!==win?.webContents||projectAttached())return 'Заблокировано: проектный чат не запускает общие инструменты.'
   if (typeof p?.id !== 'string') return 'Ошибка: некорректный запрос'
   if (aborts.has(p.id)) throw new Error('Запрос уже выполняется')
   const ctrl = new AbortController()
@@ -483,7 +524,7 @@ ipcMain.handle('tool:run', async (e, p: { id: string; name: string; args: unknow
   } finally { aborts.delete(p.id) }
 })
 
-ipcMain.handle('attach:read', (_e, p: string) => readAttachment(String(p)))
+ipcMain.handle('attach:read', (_e, p: string) => {if(projectAttached())throw Error('Для смены источника используйте кнопку «Добавить источник».');return readAttachment(String(p))})
 ipcMain.handle('menu:status', () => isMenuInstalled())
 ipcMain.handle('menu:set', async (_e, on: boolean) => { if (on) await installMenu(); else await removeMenu(); return isMenuInstalled() })
 ipcMain.handle('shell:reveal', (_e, p: string) => {
@@ -716,7 +757,7 @@ import {projectFragments} from './local-job-evidence'
 import type {LocalApproval} from './local-job'
 import {z} from 'zod'
 const projectIdInput=z.string().uuid()
-const projectQuestion=z.object({goal:z.string().trim().min(1).max(2400),includeNotes:z.boolean()}).strict()
+const projectQuestion=z.object({goal:z.string().trim().min(1).max(2400),includeNotes:z.boolean(),thread:z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)}).strict()
 let selectedProject='',selectedProjectEpoch=-1,projectScope=0
 let searchOperation:AbortController|undefined
 const projectService=()=>projectStore(profileDir(),()=>{
@@ -729,6 +770,13 @@ const projectSelection=()=>{
  if(!p.exists(selectedProject))throw Error('Доступ к проекту отозван')
  return {p,id:selectedProject}
 }
+import {smokeUnifiedChat} from './unified-chat-smoke'
+let projectSmokeHooks:Parameters<Parameters<typeof smokeUnifiedChat>[2]>[1]|undefined
+async function pickProjectSource(win:BrowserWindow,kind:'file'|'folder'){
+ if(projectSmokeHooks)return projectSmokeHooks.pick(kind)
+ return dialog.showOpenDialog(win,{title:'Разрешить чтение '+(kind==='file'?'выбранного файла':'выбранной папки'),properties:[kind==='file'?'openFile':'openDirectory']})
+}
+const projectAttached=()=>!!selectedProject&&selectedProjectEpoch===profileEpoch
 function selectProject(id:string){
  searchOperation?.abort()
  projectTasks.cancelAll()
@@ -739,7 +787,7 @@ const projectTasks=localJobs(()=>{
  return {epoch:scope,root:p.folder(id),key:id,profile:active(),settings:{baseUrl:s.baseUrl,model:s.model,apiKey:s.apiKey},
   writeAllowed:()=>p.exists(id),
   verify:async (ctx,signal,remote)=>{
-   if(profileEpoch!==state||projectScope!==scope)throw Error('PROJECT_CHANGED')
+   if(profileEpoch!==state||projectScope!==scope||!loadSettings().toolsEnabled)throw Error('PROJECT_CHANGED')
    await p.validate(id,ctx,signal,remote)
   },
   outputLimit:async(text,requested)=>{
@@ -750,6 +798,7 @@ const projectTasks=localJobs(()=>{
 },async(j:LocalApproval)=>{
  if(!win||win.isDestroyed())return false
  const {p,id}=projectSelection(),project=p.info(p.get(id))
+ if(projectSmokeHooks)return (await projectSmokeHooks.confirm('model'))===0
  const r=await dialog.showMessageBox(win,{message:'Разрешить один запрос в локальную LM Studio?',detail:
   project.title+'\n'+j.goal+'\nБудут переданы только найденные фрагменты и выбранные заметки. Модель не получит доступ к файлам, сети или GitHub. Лимит: '+j.budget.outputTokens+' токенов ответа.',
   buttons:['Запустить локально','Отмена'],defaultId:1,cancelId:1})
@@ -760,12 +809,14 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
  const epoch=profileEpoch,p=projectService()
  const assertProfile=()=>{if(epoch!==profileEpoch||profile!==active())throw Error('Профиль изменён')}
  if(action==='list')return {projects:p.list(),selected:selectedProjectEpoch===epoch&&p.exists(selectedProject)?selectedProject:''}
- if(action==='folder'){
-  const title=z.string().trim().min(1).max(100).parse(value.title)
-  const r=await dialog.showOpenDialog(win,{title:'Разрешить чтение выбранной папки проекта',properties:['openDirectory']})
+ if(action==='folder'||action==='file'){
+  if(!loadSettings().toolsEnabled)throw Error('Чтение файлов отключено в настройках.')
+  const r=await pickProjectSource(win,action)
   assertProfile()
   if(r.canceled||!r.filePaths[0])return
-  const created=p.add(title,{kind:'folder',root:r.filePaths[0]});selectProject(created.id);return created
+  const picked=r.filePaths[0],title=path.basename(picked).slice(0,100)
+  const created=p.add(title,action==='folder'?{kind:'folder',root:picked}:{kind:'file',root:path.dirname(picked),name:path.basename(picked)})
+  selectProject(created.id);return created
  }
  if(action==='github'){
   const g=z.object({title:z.string().trim().min(1).max(100),repo:z.string().trim().min(3).max(140),branch:z.string().trim().min(1).max(180)}).strict().parse(value)
@@ -790,20 +841,49 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
  if(value?.projectId!==id)throw Error('Другой проект выбран')
  const current=()=>{assertProfile();if(scope!==projectScope||!p.exists(id))throw Error('Проект изменился')}
  if(action==='revoke'){
-  const r=await dialog.showMessageBox(win,{message:'Отозвать доступ и удалить проект с этого ПК?',detail:'Локальный индекс, заметки и история DCH будут удалены. Исходные файлы и GitHub не изменятся.',
+  const r=projectSmokeHooks?{response:await projectSmokeHooks.confirm('revoke')}:await dialog.showMessageBox(win,{message:'Отозвать доступ и удалить проект с этого ПК?',detail:'Локальный индекс, заметки и история DCH будут удалены. Исходные файлы и GitHub не изменятся.',
    buttons:['Отозвать и удалить','Отмена'],defaultId:1,cancelId:1})
-  current();if(r.response===0){selectProject('');p.revoke(id)}return
+  current();if(r.response===0){
+   selectProject('');p.revoke(id)
+   for(const meta of listChats()){
+    const c=getChat(meta.id);if(c.sourceProject&&!p.exists(c.sourceProject))deleteChat(c.id)
+   }
+  }return
  }
  if(action==='note')return p.note(id,value.noteId,value.text)
  if(action==='jobs')return projectTasks.list(true)
+ if(action==='history'){
+  const thread=projectQuestion.shape.thread.parse(value.thread)
+  return projectTasks.list(true).filter(r=>r.thread===thread).slice(0,40).reverse().map(r=>projectTasks.view(r.runId,true))
+ }
+ if(action==='cancel-search'){searchOperation?.abort();projectTasks.cancelAll();return}
+
  if(action==='question'){
-  const q=projectQuestion.parse({goal:value.goal,includeNotes:value.includeNotes})
+  const q=projectQuestion.parse({goal:value.goal,includeNotes:value.includeNotes,thread:value.thread})
+  const settings=loadSettings()
+  if(!settings.toolsEnabled)throw Error('Чтение источников отключено в настройках.')
+  const previous=projectTasks.list(true).find(x=>x.thread===q.thread&&['DONE','PARTIAL'].includes(x.status))
+  const prior=previous&&projectTasks.view(previous.runId,true)
+  const followup=prior&&'goal' in prior&&prior.goal&&prior.answer?{goal:prior.goal.slice(0,500),answer:prior.answer.slice(0,500)}:undefined
+  const pinfo=p.get(id)
+  const grants=pinfo.grant.kind==='combined'?pinfo.grant.ids.map(key=>p.get(key).grant):[pinfo.grant]
+  const external=grants.some(g=>g.kind==='github')
+  if(external){
+   if(!settings.githubEnabled)throw Error('Чтение GitHub отключено.')
+   const ok=await dialog.showMessageBox(win,{message:'Обновить разрешённые источники на GitHub?',detail:p.info(pinfo).location,
+    buttons:['Разрешить чтение','Отмена'],defaultId:1,cancelId:1})
+   current();if(ok.response!==0)return
+  }
   searchOperation?.abort()
   const operation=new AbortController();searchOperation=operation
   try{
-   const ctx=await p.search(id,q.goal,q.includeNotes,AbortSignal.any([operation.signal,AbortSignal.timeout(180000)]))
+   const query=followup?q.goal+' '+followup.goal:q.goal
+   const ctx=await p.search(id,query,q.includeNotes,AbortSignal.any([operation.signal,AbortSignal.timeout(180000)]))
    current();operation.signal.throwIfAborted()
-   return projectTasks.create({goal:q.goal,mode:'single'},false,ctx)
+   if(!loadSettings().toolsEnabled||loadSettings().baseUrl!==settings.baseUrl||loadSettings().model!==settings.model)throw Error('Настройки изменились; отправьте вопрос заново.')
+   const draft=projectTasks.create({goal:q.goal,mode:'single'},false,{...ctx,thread:q.thread,followup})
+   if('runId' in draft&&draft.status==='READY')projectTasks.start(draft.runId,draft.revision,false,!external)
+   return draft
   }finally{if(searchOperation===operation)searchOperation=undefined}
  }
  const job=projectTasks.view(value?.id,true)
@@ -823,7 +903,7 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
   const answer=job.deliverable??job.answer
   if(!answer||!['DONE','PARTIAL'].includes(job.status))throw Error('Нет итогового документа')
   await p.validate(id,job.project,undefined,true);current()
-  const r=await dialog.showSaveDialog(win,{title:'Сохранить непроверенный черновик как Markdown',defaultPath:'DCH-project-draft.md',filters:[{name:'Markdown',extensions:['md']}]})
+  const r=projectSmokeHooks?{canceled:(await projectSmokeHooks.confirm('save'))!==0,filePath:undefined}:await dialog.showSaveDialog(win,{title:'Сохранить непроверенный черновик как Markdown',defaultPath:'DCH-project-draft.md',filters:[{name:'Markdown',extensions:['md']}]})
   current();if(r.canceled||!r.filePath)return
   if(path.extname(r.filePath).toLowerCase()!=='.md')throw Error('Выберите файл .md')
   fs.writeFileSync(r.filePath,answer,{encoding:'utf8',flag:'wx'})

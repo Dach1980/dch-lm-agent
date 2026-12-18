@@ -185,7 +185,23 @@ label.check{display:flex;gap:8px;color:var(--text)}
 .planReport[open]{display:flex;flex-direction:column}
 .planReport strong{margin-right:auto}
 .planReport pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;line-height:1.55;padding:12px;background:color-mix(in srgb,var(--accent) 4%,transparent);font-size:14px}
-#project11Panel{max-height:22vh;overflow:auto;padding:6px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px}
+#project11Panel{max-height:22vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:8px;margin-bottom:4px}
 #project11State{font-size:12px;margin:4px 0;overflow-wrap:anywhere}
 #missionState:has(+ #project11Panel:not([hidden])){max-height:32vh}
 #project11Panel[hidden]{display:none}
+
+/* The main composer has only the source action, one optional scope chip, and send/stop. */
+[hidden]{display:none!important}
+#project11Panel{max-height:80vh;width:min(760px,88vw);padding:20px;overflow:auto}
+#project11Panel .missionTop{flex-wrap:wrap}
+#legacyProjectJobs{max-width:min(840px,85vw);max-height:80vh}
+.source-add{position:relative;min-width:36px;margin:0}
+.source-add>summary,.source-chip{display:flex;align-items:center;gap:8px;cursor:pointer}
+.source-add>summary{list-style:none;font-size:23px;border:1px solid var(--line);border-radius:50%;width:36px;height:36px;justify-content:center}
+.source-add>summary::-webkit-details-marker{display:none}
+.source-pop{position:absolute;z-index:5;bottom:calc(100% + 8px);left:0;display:grid;min-width:220px;padding:8px;border:1px solid var(--line);background:var(--card);border-radius:10px;box-shadow:0 6px 24px #0005}
+.source-pop button{text-align:left}
+.source-chip{padding:3px 4px 3px 10px;border:1px solid var(--line);border-radius:18px;max-width:60%;font-size:13px}
+#activeSourceName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.answer-note{font-size:12px;opacity:.72;margin:12px 0 5px}
+#manualTools{flex-wrap:wrap}

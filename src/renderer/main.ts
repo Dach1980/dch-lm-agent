@@ -7,9 +7,9 @@ import {projects,roles} from '../shared/projects'
 import {duplicate,evidence,execute,initial} from './quality'
 function showMetric(body:HTMLElement,metric?:string){
  if(!metric)return
- const line=document.createElement('div')
- line.className='metric';line.style.whiteSpace='pre-wrap';line.textContent=metric
- body.after(line)
+ const details=document.createElement('details'),label=document.createElement('summary'),line=document.createElement('div')
+ label.textContent='Диагностика';line.className='metric';line.style.whiteSpace='pre-wrap';line.textContent=metric
+ details.append(label,line);body.after(details)
 }
 import {openLab} from './lab'
 import {route} from './plan'
@@ -131,7 +131,7 @@ function addMsg(role: 'user' | 'assistant') {
   }
 }
 
-function addTool(name: string, args: string) {
+function addTool(name: string, args: string,parent=$('chat')) {
   const d = document.createElement('details')
   d.className = 'tool'
   let short = args
@@ -139,7 +139,7 @@ function addTool(name: string, args: string) {
   d.innerHTML = `<summary><b>${esc(name)}</b> ${esc(short.slice(0, 80))}</summary><pre></pre><pre></pre>`
   d.children[1].textContent = args
   d.children[2].textContent = 'Выполняется…'
-  $('chat').append(d)
+  parent.append(d)
   scroll()
   let started = false
   return {
@@ -151,7 +151,9 @@ function addTool(name: string, args: string) {
 import type {ProjectContext,ProjectInfo,SourceLocator} from '../shared/project-context'
 let project11Selected=''
 let project11Draw=0
-const isProject11=()=>inp('engine').value==='project11'
+const isProject11=()=>!!project11Selected||!!chat.sourceProject
+let allowLegacyFor=''
+let projectRequest=false
 const project11API=(action:string,data:Record<string,unknown>={})=>api.project11(inp('profile').value,action,{...data,projectId:project11Selected})
 const locationLabel=(x:SourceLocator)=>(x.sourceTitle?x.sourceTitle+' / ':'')+x.path+' · '+(x.kind==='lines'?'строки '+x.start+'–'+(x.end??x.start)+(x.section?' · '+x.section:''):
  x.kind==='page'?'страница '+x.start:x.kind==='paragraphs'?'абзац '+x.start:'лист «'+x.sheet+'», '+x.cell)+' · '+x.revision
@@ -166,12 +168,11 @@ function projectInput(label:string,value='',max=600):Promise<string|null>{
   box.showModal();input.select()
  })
 }
-async function renderProject11(){
+async function renderProject11(refreshChat=true){
  const ticket=++project11Draw
- if(!isProject11())return
  try{
   const result=await project11API('list') as {projects:ProjectInfo[];selected:string}
-  if(ticket!==project11Draw||!isProject11())return
+  if(ticket!==project11Draw)return
   const picker=$('project11Pick') as HTMLSelectElement
   const updated=project11Selected!==result.selected
   project11Selected=result.selected
@@ -190,23 +191,40 @@ async function renderProject11(){
    d.append(b,remove);list.append(d)
   }
   for(const id of ['project11AddNote','project11Revoke','project11UseNotes'])inp(id).disabled=!row
-  void drawLocalJob()
+  $('activeSourceName').textContent=row?.title??''
+  $('activeSource').hidden=!row
+  if(refreshChat)renderChat()
+
  }catch(e){if(ticket===project11Draw)$('project11State').textContent=String(e)}
 }
-async function project11Action(f:()=>Promise<unknown>){
- try{await f()}catch(e){alert(String(e))}finally{void renderProject11()}
+function hideSources(){($('sourceMenu') as HTMLDetailsElement).open=false}
+async function project11Action(f:()=>Promise<unknown>,switchThread=false){
+ if(busy)return
+ const before=project11Selected
+ try{
+  await f()
+  await renderProject11(false)
+  if(switchThread&&before!==project11Selected){
+   chat=newChat();if(project11Selected){chat.sourceProject=project11Selected;chat.title='Проект: '+$('activeSourceName').textContent}
+   atts=[];drawChips();api.resetEngine?.();inp('engine').value='native';engineView()
+   ;($('project11Panel') as HTMLDialogElement).close()
+   hideSources();renderChat();void refreshList()
+  }
+ }catch(e){alert(String(e))}
 }
-$('project11Pick').onchange=()=>{
- $('missionState').replaceChildren();++localDraw
- inp('input').value='';inp('input').dispatchEvent(new Event('input'))
- void project11Action(()=>project11API('select',{id:inp('project11Pick').value}))
-}
-$('project11AddFolder').onclick=()=>void project11Action(async()=>{const title=await projectInput('Название проекта','',100);if(title?.trim())await project11API('folder',{title})})
+$('projectMenu').onclick=()=>{if(!busy){($('project11Panel') as HTMLDialogElement).showModal();void renderProject11(false)}}
+$('closeProjects').onclick=()=>($('project11Panel') as HTMLDialogElement).close()
+$('project11Pick').onchange=()=>void project11Action(()=>project11API('select',{id:inp('project11Pick').value}),true)
+const chooseProject=(kind:'file'|'folder')=>void project11Action(()=>project11API(kind),true)
+$('project11AddFolder').onclick=$('addSourceFolder').onclick=()=>chooseProject('folder')
+$('addSourceFile').onclick=()=>chooseProject('file')
+$('detachSource').onclick=()=>void project11Action(()=>project11API('select',{id:''}),true)
 $('project11AddRepo').onclick=()=>void project11Action(async()=>{
  const repo=await projectInput('Разрешённый репозиторий: владелец/репозиторий','',140);if(!repo?.trim())return
  const branch=await projectInput('Ветка','main',180);if(!branch?.trim())return
  const title=await projectInput('Название проекта',repo,100);if(title?.trim())await project11API('github',{title,repo,branch})
-})
+},true)
+$('addSourceRepo').onclick=()=>{$('project11AddRepo').click()}
 $('project11Combine').onclick=()=>void project11Action(async()=>{
  const result=await project11API('list') as {projects:ProjectInfo[]}
  const candidates=result.projects.filter(x=>x.kind!=='combined')
@@ -225,8 +243,8 @@ $('project11Combine').onclick=()=>void project11Action(async()=>{
  if(ids[0]===ids[1])throw Error('Выберите два разных проекта')
  const title=await projectInput('Название объединённого проекта','',100)
  if(title?.trim())await project11API('combine',{title,ids})
-})
-$('project11Revoke').onclick=()=>void project11Action(()=>project11API('revoke'))
+},true)
+$('project11Revoke').onclick=()=>void project11Action(()=>project11API('revoke'),true)
 $('project11AddNote').onclick=()=>void project11Action(async()=>{const text=await projectInput('Заметка для этого проекта (до 600 знаков)');if(text?.trim())await project11API('note',{text})})
 type LocalEvidence={
  claims:{kind:string;statement:string;sources:{id:string;start:number;text:string;locator?:SourceLocator}[];invalidRefs:number}[];
@@ -275,15 +293,14 @@ type LocalJobView={runId:string;revision:string;status:string;goal:string;text:s
  response?:{diagnostic?:{code:string;field?:string;index?:number};step?:number};
  project?:ProjectContext;deliverable?:string;answer?:string;quotes?:{source:string;quote:string}[];requests:number;durationMs:number;model:string;tokens:unknown;reason?:string}
 let localEdit:{job:LocalJobView;kind:'edit'|'append'}|undefined
-const isLocalJob=(engine:string)=>engine==='native-job'||engine==='native-single-job'||engine==='project11'
+const isLocalJob=(engine:string)=>engine==='native-job'||engine==='native-single-job'
 let localSelected=''
 let localDraw=0
-const jobApi=(action:string,data?:Record<string,unknown>)=>isProject11()?project11API(action==='list'?'jobs':action,data):api.localJob(inp('profile').value,action,data)
+const jobApi=(action:string,data?:Record<string,unknown>)=>api.localJob(inp('profile').value,action,data)
 async function drawLocalJob(){
  const gen=++localDraw, box=$('missionState'), engine=inp('engine').value
  if(!isLocalJob(engine))return
  try{
-  if(isProject11()&&!project11Selected){pick.replaceChildren(new Option('Выберите проект',''));box.textContent='Подключите источники в панели проекта.';return}
   const rows=await jobApi('list') as {runId:string;label:string;status:string}[]
   if(gen!==localDraw||inp('engine').value!==engine)return
   pick.replaceChildren(new Option('Новое поручение',''))
@@ -291,7 +308,7 @@ async function drawLocalJob(){
   if(!rows.some(row=>row.runId===localSelected))localSelected=''
   pick.value=localSelected
   box.replaceChildren()
-  if(!localSelected){box.textContent=isProject11()?'Задайте вопрос по проекту в поле чата. DCH сам подберёт выдержки.':'Напишите цель обычным текстом. Исходные данные можно вставить после пустой строки.';return}
+  if(!localSelected){box.textContent='Напишите цель обычным текстом. Исходные данные можно вставить после пустой строки.';return}
   const j=await jobApi('view',{id:localSelected}) as LocalJobView
   if(gen!==localDraw||inp('engine').value!==engine)return
   const p=document.createElement('div')
@@ -360,14 +377,12 @@ async function sendLocalJob(input:string){
  const [goal,...rest]=input.split(/\r?\n\r?\n/)
  const original=inp('input').value
  const edit=localEdit
- const includeNotes=isProject11()&&inp('project11UseNotes').checked
- if(isProject11())inp('project11UseNotes').checked=false
  setBusy(true)
  try{
   const r=await (edit?jobApi(edit.kind,{id:edit.job.runId,revision:edit.job.revision,...(edit.kind==='append'?{text:input}:{plan:input.split(/\r?\n/).filter(x=>x.trim())})}):
-   isProject11()?project11API('question',{goal:input,includeNotes}):jobApi('create',{goal,text:rest.join('\n\n'),mode:inp('engine').value==='native-single-job'?'single':'planned'})) as {runId:string}
+   jobApi('create',{goal,text:rest.join('\n\n'),mode:inp('engine').value==='native-single-job'?'single':'planned'})) as {runId:string}
   localSelected=r.runId;localEdit=undefined
-  if(!edit&&!isProject11()){
+  if(!edit){
    chat.messages.push({role:'user',content:goal},{role:'assistant',content:'Черновик '+r.runId+' создан. План, запуск и отчёт доступны в карточке поручения.'})
    renderChat();await persist()
   }
@@ -375,8 +390,73 @@ async function sendLocalJob(input:string){
  }catch(e){alert(String(e))}
  finally{setBusy(false);void drawLocalJob()}
 }
-api.onLocalJob(()=>{void drawLocalJob()})
+let projectFeed=0,projectSubmitting=''
+const finishStates=new Set(['DONE','PARTIAL','FAILED','DENIED','CANCELLED','RESPONSE_REJECTED','INTERRUPTED','NEEDS_SOURCE'])
+function putPlainDraft(body:HTMLElement,answer:string){
+ const safe=document.createElement('template');safe.innerHTML=renderMd(answer)
+ safe.content.querySelectorAll('img,iframe,video,audio,source,object,embed,svg').forEach(n=>n.remove())
+ safe.content.querySelectorAll('a').forEach(n=>n.replaceWith(document.createTextNode(n.textContent??'')))
+ body.append(safe.content)
+}
+function projectJobBody(body:HTMLElement,j:LocalJobView){
+ body.dataset.projectState=j.status
+ if(j.running||!finishStates.has(j.status)){body.textContent='Проверяю источники и готовлю ответ…';return}
+ if(!j.answer){
+  const messages:Record<string,string>={CANCELLED:'Остановлено.',DENIED:'Действие отменено.',
+   INTERRUPTED:'Запрос прерван. Повтора не было.',RESPONSE_REJECTED:'Модель не вернула пригодный ответ. Автоматического повтора не было.'}
+  body.textContent=messages[j.status]??'Не удалось выполнить запрос. Проверьте подключение локальной модели и доступ к источнику.'
+  return
+ }
+ putPlainDraft(body,j.deliverable??j.answer)
+ const proof=j.parts.at(-1)?.evidence
+ if(proof){
+  const label=document.createElement('div');label.className='answer-note';label.textContent='Черновик. Источники проверены по ссылкам, выводы требуют проверки.';body.append(label)
+  const detail=drawLocalEvidence(proof,j);detail.open=true;body.append(detail)
+ }
+ if(j.project?.warnings.length){const more=document.createElement('details'),label=document.createElement('summary'),out=document.createElement('pre')
+  label.textContent='Неполные или недоступные материалы';out.textContent=j.project.warnings.join('\n');more.append(label,out);body.append(more)}
+ if(['DONE','PARTIAL'].includes(j.status)){
+  const save=document.createElement('button');save.type='button';save.textContent='Сохранить черновик…'
+  save.onclick=()=>void project11API('save',{id:j.runId,revision:j.revision}).catch(e=>alert(String(e)))
+  body.append(save)
+ }
+}
+async function renderProjectFeed(){
+ const ticket=++projectFeed,thread=chat.id,subject=project11Selected,box=$('chat')
+ if(!subject||chat.sourceProject!==subject){box.replaceChildren();if(chat.sourceProject)box.textContent='Доступ к проекту недоступен. Выберите проект заново.';return}
+ try{
+  const jobs=await project11API('history',{thread}) as LocalJobView[]
+  if(ticket!==projectFeed||thread!==chat.id||subject!==project11Selected)return
+  const keepScroll=box.scrollTop+box.clientHeight>=box.scrollHeight-60
+  box.replaceChildren()
+  if(!jobs.length&&!projectSubmitting){const empty=document.createElement('div');empty.className='empty';empty.textContent='Задайте вопрос по документам проекта.';box.append(empty)}
+  for(const j of jobs){addMsg('user').body.textContent=j.goal;projectJobBody(addMsg('assistant').body,j)}
+  if(projectSubmitting&&!jobs.some(j=>j.goal===projectSubmitting)){
+   addMsg('user').body.textContent=projectSubmitting;addMsg('assistant').body.textContent='Ищу в разрешённых источниках…'
+  }
+  if(keepScroll)scroll()
+  if(projectRequest&&!projectSubmitting&&!jobs.some(j=>j.running||!finishStates.has(j.status))){projectRequest=false;setBusy(false)}
+ }catch(e){if(ticket===projectFeed&&thread===chat.id){box.textContent=String(e);projectRequest=false;setBusy(false)}}
+}
+async function sendProjectQuestion(goal:string){
+ if(!project11Selected||chat.sourceProject!==project11Selected){alert('Выберите источник проекта. Запрос не отправлен.');return}
+ if(!goal)return
+ const thread=chat.id,includeNotes=inp('project11UseNotes').checked
+ inp('project11UseNotes').checked=false
+ inp('input').value='';inp('input').dispatchEvent(new Event('input'))
+ projectRequest=true;projectSubmitting=goal;setBusy(true);void renderProjectFeed()
+ try{
+  const draft=await project11API('question',{goal,thread,includeNotes})
+  if(chat.id!==thread)return
+  if(draft)await persist()
+ }catch(e){if(projectRequest){projectRequest=false;setBusy(false);alert(String(e));inp('input').value=goal}}
+ finally{projectSubmitting='';if(chat.id===thread)void renderProjectFeed()}
+}
+api.onLocalJob(()=>{if(isProject11())void renderProjectFeed();else void drawLocalJob()})
+
 function renderChat() {
+  if(isProject11()){void renderProjectFeed();return}
+  projectFeed++
   const c = $('chat')
   c.innerHTML = ''
   if (!chat.messages.length) { const h = new Date().getHours()
@@ -418,9 +498,14 @@ function renderChat() {
           $('engineHint').textContent='Выберите движок и проверьте текст перед отправкой'
           inp('engine').focus()
         }
-        body.parentElement?.append(transfer)
+        const more=document.createElement('details'),label=document.createElement('summary')
+        label.textContent='Ещё';more.append(label,transfer);body.parentElement?.append(more)
       }
-      for (const tc of m.tool_calls ?? []) addTool(tc.function.name, tc.function.arguments).setResult(results.get(tc.id) ?? '')
+      if(m.tool_calls?.length){
+       const journal=document.createElement('details'),title=document.createElement('summary');title.textContent='Журнал действий'
+       journal.append(title);c.append(journal)
+       for(const tc of m.tool_calls)addTool(tc.function.name,tc.function.arguments,journal).setResult(results.get(tc.id)??'')
+      }
     }
   }
   scroll()
@@ -450,10 +535,19 @@ function drawList() {
       e.stopPropagation()
       if (busy || !confirm('Удалить этот чат?')) return
       await api.chats.remove(c.id)
-      if (c.id === chat.id) { chat = newChat(); renderChat() }
+      if(c.id===chat.id)await resetChat()
       refreshList()
     }
-    row.onclick = async () => { if (busy || c.id === chat.id) return; api.resetEngine?.(); chat = await api.chats.get(c.id); atts = []; drawChips(); renderChat(); drawList() }
+    row.onclick = async () => {
+      if(busy||c.id===chat.id)return
+      api.resetEngine?.()
+      const chosen=await api.chats.get(c.id)
+      await project11API('select',{id:''})
+      chat=chosen;atts=[];drawChips()
+      if(chosen.sourceProject)try{await project11API('select',{id:chosen.sourceProject})}catch{/* do not fall back for a revoked chat */}
+      inp('engine').value='native';engineView()
+    await renderProject11(false);renderChat();drawList()
+    }
     row.append(title, del)
     box.append(row)
   }
@@ -498,6 +592,7 @@ const shown = (c: string, strip = false) =>
   c.replace(/<attachment path="([^"]*)"[^>]*>[\s\S]*?<\/attachment>\n?/g, (_m, p: string) => (strip ? '' : `[Вложение: ${p.split(/[\\/]/).pop()}]\n`))
 
 async function addAttachment(p: string) {
+  if(isProject11())return
   const a = await api.attach.read(p)
   if (a.kind === 'missing' || atts.some(x => x.path === a.path)) return
   atts.push(a)
@@ -575,9 +670,7 @@ pick.onchange=()=>{
 }
 function engineView(){
   const engine=inp('engine').value
-  $('project11Panel').hidden=engine!=='project11'
-  if(engine==='project11')void renderProject11()
-  $('missionBox').hidden=engine!=='plan'&&!isLocalJob(engine)
+  $('missionBox').hidden=isProject11()||engine!=='plan'&&!isLocalJob(engine)
   inp('missionFiles').parentElement!.hidden=isLocalJob(engine)
   pick.disabled=busy
   inp('missionFiles').disabled=busy||!!pick.value
@@ -591,8 +684,8 @@ function engineView(){
   $('resetGoose').style.display=engine==='goose'&&!blind?'':'none'
   inp('resetGoose').disabled=busy
   inp('reviewTask').disabled=busy
-  $('engineHint').textContent=native?'Центр заданий и чат используют DCH Native · LM Studio':
-    engine==='project11'?'Локальный поиск по выбранному проекту и подтверждение запроса':isLocalJob(engine)?'Локальное поручение: сначала план, затем отдельное подтверждение':engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
+  $('engineHint').textContent=isProject11()||native?'':
+    isLocalJob(engine)?'Локальное поручение: сначала план, затем отдельное подтверждение':engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
     blind?'Встроенный MCP · отдельная сессия без прежнего вердикта':
     engine==='goose'?'Goose помнит текущую сессию до 15 минут бездействия':'Codex · отдельный запрос · чтение'
   inp('engine').disabled=busy
@@ -629,9 +722,10 @@ async function sendExternal(engine:string,text:string){
 }
 
 async function send() {
-  if (busy) { stopped = true; api.abort(curId); api.abort(curTool); return }
+  if (busy) { if(projectRequest){projectRequest=false;await project11API('cancel-search');setBusy(false);void renderProjectFeed();return} stopped = true; api.abort(curId); api.abort(curTool); return }
   const text = (($('input') as HTMLTextAreaElement).value).trim()
   if (!text && !atts.length) return
+  if(isProject11())return sendProjectQuestion(text)
   const engine=inp('engine').value
   if(isLocalJob(engine))return sendLocalJob(text)
   if(engine!=='native')return sendExternal(engine,text)
@@ -662,6 +756,7 @@ async function send() {
   $('input').style.height = 'auto'
   stopped = false
   setBusy(true)
+  const attachedThisTurn=atts.length>0
   const content = atts.map(attBlock).join('\n') + (atts.length ? '\n' : '') + (text || 'Проанализируй вложения.')
   atts = []
   drawChips()
@@ -703,7 +798,10 @@ async function send() {
       }
     }
     const seen=new Set<string>()
-    for (let step = 0; step < 12 && !stopped; step++) {
+    const ordinary=allowLegacyFor!==chat.id&&!task
+    const toolsPermitted=!ordinary&&S.toolsEnabled
+
+    for (let step = 0; step < (ordinary?1:12) && !stopped; step++) {
       const id = 'r' + Date.now()
       curId = id
       const m = addMsg('assistant')
@@ -714,12 +812,12 @@ async function send() {
         acc += d.text
         if (!raf) raf = requestAnimationFrame(() => { raf = 0; m.body.innerHTML = renderMd(acc); scroll() })
       }
-      const r = await api.stream({ id, messages: chat.messages, withTools: S.toolsEnabled })
+      const r = await api.stream({ id, messages: ordinary?chat.messages.filter(m=>m.role!=='tool'&&m.content.trim()).map((m,_,all)=>({role:m.role,content:attachedThisTurn&&m===all.at(-1)&&m.role==='user'?m.content:shown(m.content,true)})):chat.messages, withTools:toolsPermitted,simple:ordinary||allowLegacyFor===chat.id,chatId:chat.id })
       cancelAnimationFrame(raf)
       if (!r.ok) { m.body.innerHTML = `<span class="err">${esc(r.error)}</span>`; break }
       m.body.innerHTML = renderMd(r.content)
       const msg: Message = { role: 'assistant', content: r.content, metric:[r.metric,!r.tool_calls.length&&evidence(r.content,events)].filter(Boolean).join('\n') }
-      if(r.content.trim())showMetric(m.body,msg.metric)
+      if(r.content.trim()&&!ordinary)showMetric(m.body,msg.metric)
       if (r.tool_calls.length) msg.tool_calls = r.tool_calls
       chat.messages.push(msg)
       if (!r.tool_calls.length) { if (!r.content.trim()) m.body.textContent = '(пустой ответ)'; break }
@@ -746,6 +844,13 @@ async function send() {
   }
 }
 
+async function resetChat(){
+ if(busy)return
+ await project11API('select',{id:''})
+ api.resetEngine?.();atts=[];drawChips();chat=newChat()
+ inp('engine').value='native'
+ await renderProject11(false);engineView();renderChat();drawList()
+}
 /* ---------- инициализация ---------- */
 function updateWorkspace() {
   $('workspacePath').textContent = S.workDir
@@ -849,7 +954,26 @@ async function init() {
     input.focus()
     input.setSelectionRange(input.value.length,input.value.length)
   }
-  $('newChat').onclick = () => { if (busy) return; api.resetEngine?.(); chat = newChat(); atts = []; drawChips(); renderChat(); drawList() }
+  $('newChat').onclick=()=>void resetChat()
+  $('allowWorkspace').onclick=async()=>{
+   if(busy||isProject11()){alert('Сначала отключите проект.');return}
+   if(await api.allowChatWorkspace(chat.id)){allowLegacyFor=chat.id;dlg.close();$('engineHint').textContent='Рабочая папка разрешена для этого чата.'}
+  }
+  $('showLegacyProjectJobs').onclick=async()=>{
+   if(!project11Selected){dlg.close();$('projectMenu').click();return}
+   const result=await project11API('jobs') as {runId:string;thread?:string}[]
+   const box=$('legacyProjectRows');box.replaceChildren()
+   for(const r of result.filter(x=>!x.thread)){
+    const j=await project11API('view',{id:r.runId}) as LocalJobView
+    const d=document.createElement('details'),title=document.createElement('summary'),answer=document.createElement('div')
+    title.textContent=j.goal;projectJobBody(answer,j);d.append(title,answer)
+    if(j.canStart){const start=document.createElement('button');start.textContent='Продолжить прежнее поручение';start.onclick=()=>void project11API('start',{id:j.runId,revision:j.revision}).then(()=>($('legacyProjectJobs') as HTMLDialogElement).close()).catch(e=>alert(String(e)));d.append(start)}
+    box.append(d)
+   }
+   if(!box.children.length)box.textContent='Прежних поручений нет.'
+   dlg.close();($('legacyProjectJobs') as HTMLDialogElement).showModal()
+  }
+  $('closeLegacyProjectJobs').onclick=()=>($('legacyProjectJobs') as HTMLDialogElement).close()
   inp('search').oninput = drawList
   $('refresh').onclick=()=>refreshModels()
   $('detect').onclick=()=>refreshModels(true)
@@ -864,6 +988,7 @@ async function init() {
   document.addEventListener('dragover', e => e.preventDefault())
   document.addEventListener('drop', e => {
     e.preventDefault()
+    if(isProject11())return
     for (const f of Array.from(e.dataTransfer?.files ?? [])) { const p = api.pathOf(f); if (p) addAttachment(p) }
   })
   inp('explorerMenu').onchange = async () => {
