@@ -59,8 +59,13 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
  })()`)
  try{
   await new Promise<void>((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok)})
-  const port=(server.address() as {port:number}).port
-  setup('http://127.0.0.1:'+port+'/v1',{
+  const port=(server.address() as {port:number}).port, endpoint='http://127.0.0.1:'+port+'/v1'
+  // On first launch the initial renderer reads settings and probes the default endpoint.
+  // Wait for that renderer's last settings write before emulating an upgraded profile.
+  if(!await evaluate(`
+   return await wait(()=>!!el('newChat')?.onclick&&!!el('status').textContent&&!el('status').textContent.startsWith('Проверяю список'))
+  `))throw Error('UNIFIED_UI_CLEAN_SETTINGS_SETTLE')
+  setup(endpoint,{
    pick:async kind=>({canceled:false,filePaths:[kind==='file'?path.join(a,'notice.md'):loads++===0?a:b]}),
    confirm:async kind=>{if(kind==='save'){saves++;return 1}if(kind==='revoke'){revocations++;return 0}approvals++;return 1}
   })
@@ -74,6 +79,8 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    if(!await wait(()=>el('chat').querySelector('.empty')))return "new-chat"
    el('sourceMenu').open=true;click('addSourceFolder')
    if(!await wait(()=>el('activeSourceName').textContent==='Музей А'&&el('chat').textContent.includes('Задайте вопрос')))return "folder-scope"
+   const configured=await window.api.getSettings()
+   if(configured.model!=='qwen-fixture'||configured.baseUrl!==${JSON.stringify(endpoint)})return "migration-model-settings"
    send('По выставке M-18 сравни открытие и доступ. Подготовь письмо с таблицей и источниками.')
    if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"] table')))return "first-result"
    const panel=el('chat').querySelector('[data-project-state="DONE"]')

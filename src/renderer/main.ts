@@ -404,7 +404,7 @@ function projectJobBody(body:HTMLElement,j:LocalJobView){
  if(j.running||!finishStates.has(j.status)){body.textContent='Проверяю источники и готовлю ответ…';return}
  if(!j.answer){
   const messages:Record<string,string>={CANCELLED:'Остановлено.',DENIED:'Действие отменено.',
-   INTERRUPTED:'Запрос прерван. Повтора не было.',NATIVE_MODEL_UNAVAILABLE:'Не удалось найти выбранную модель на локальном сервере LM Studio.',PROJECT_CONTEXT_LIMIT:'В окне модели недостаточно места. Уточните вопрос или увеличьте окно в LM Studio.',SOURCE_CHANGED:'Источник изменился. Задайте вопрос повторно для обновления данных.',RESPONSE_REJECTED:'Модель не вернула пригодный ответ. Автоматического повтора не было.'}
+   INTERRUPTED:'Запрос прерван. Повтора не было.',NATIVE_ENDPOINT_INVALID:'В настройках укажите локальный адрес LM Studio и выберите загруженную модель.',NATIVE_MODEL_UNAVAILABLE:'Не удалось найти выбранную модель на локальном сервере LM Studio.',PROJECT_CONTEXT_LIMIT:'В окне модели недостаточно места. Уточните вопрос или увеличьте окно в LM Studio.',SOURCE_CHANGED:'Источник изменился. Задайте вопрос повторно для обновления данных.',RESPONSE_REJECTED:'Модель не вернула пригодный ответ. Автоматического повтора не было.'}
   body.textContent=messages[j.reason??'']??messages[j.status]??'Не удалось выполнить запрос. Проверьте подключение локальной модели и доступ к источнику.'
   return
  }
