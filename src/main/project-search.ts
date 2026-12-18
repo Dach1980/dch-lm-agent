@@ -16,9 +16,9 @@ const MAX_FILES=240,MAX_NEW_GIT=55,MAX_BYTES=3_000_000,MAX_TOTAL=36_000_000
 const validId=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9-]{36}$/.test(id)&&!id.includes('..')
 const sha256=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex')
 const defaultCatalog:Catalog={revision:'',rows:[],warnings:[]}
-const skip=new Set(['.git','node_modules','.venv','venv','dist','build','.dch','__pycache__','.idea','.env'])
+const skip=new Set(['.git','node_modules','.venv','venv','dist','build','.dch','__pycache__','.idea','.env','reports12','queue37'])
 const normalPath=(p:string)=>p.length<=500&&!/[\x00-\x1f:\\]/u.test(p)&&p.split('/').every(x=>x&&x!=='.'&&x!=='..'&&!x.startsWith('.')&&!skip.has(x.toLowerCase()))
-const supported=(p:string)=>normalPath(p)&&projectFormats.test(p)&&!/(?:^|[\/._-])(?:secrets?|credentials?|private[-_]?key)(?:[\/._-]|$)/i.test(p)
+const supported=(p:string)=>normalPath(p)&&!/^docs\/audit\/reports\/project-report-/i.test(p)&&projectFormats.test(p)&&!/(?:^|[\/._-])(?:secrets?|credentials?|private[-_]?key)(?:[\/._-]|$)/i.test(p)
 type Entry={id:string;name:string;body:string;seg:Segment;digest:string}
 const entriesFor=(r:RecordRow):Entry[]=>r.segments.map((seg,i)=>({id:r.path+'\0'+i,name:r.path,body:seg.text,seg,digest:r.digest}))
 const searchOptions=projectIndexOptions
@@ -118,7 +118,7 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
   if(!/^[a-f0-9]{40}$/.test(r.sha)||!/^[a-f0-9]{40}$/.test(r.commit?.tree?.sha))throw Error('GITHUB_HEAD_UNVERIFIED')
   return {rev:r.sha as string,tree:r.commit.tree.sha as string,base}
  }
- async function refresh(p:Project,signal:AbortSignal){
+ async function refresh(p:Project,signal:AbortSignal,persist=true){
   const cache=path.join(folder(p.id),'catalog.json'),prior=json(cache,defaultCatalog)
   const cached=new Map(prior.rows.map(r=>[r.path,r])),rows:RecordRow[]=[],warnings:string[]=[]
   let total=0,visited=0,seenFiles=0,remoteReads=0,readFailures=0,budget=false
@@ -133,7 +133,7 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
    try{
     const b=await read()
     const result=await projectSegments(name,b)
-    rows.push({path:name,fingerprint,digest:sha256(b),...result})
+    if(!result.warnings.includes('OWN_DCH_REPORT'))rows.push({path:name,fingerprint,digest:sha256(b),...result})
    }catch(e){if(signal.aborted)throw e;warn('UNREADABLE_OR_UNSUPPORTED',name)}
   }
   let revision=''
@@ -191,13 +191,13 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
   signal.throwIfAborted()
   if(stamp(get(p.id))!==stamp(p))throw Error('PROJECT_CHANGED')
   const index=miniIndex(prior,rows)
-  save(cache,{revision,rows,warnings,readFailures,indexVersion:RETRIEVAL_INDEX_VERSION,index:JSON.stringify(index)})
+  if(persist)save(cache,{revision,rows,warnings,readFailures,indexVersion:RETRIEVAL_INDEX_VERSION,index:JSON.stringify(index)})
   return {revision,rows,warnings,readFailures,index}
  }
- async function search(id:string,q:string,includeNotes:boolean,signal:AbortSignal):Promise<ProjectContext>{
+ async function search(id:string,q:string,includeNotes:boolean,signal:AbortSignal,persist=true):Promise<ProjectContext>{
   const p=get(id)
   if(p.grant.kind==='combined'){
-   const contexts=await Promise.all(p.grant.ids.map(id=>search(id,q,false,signal)))
+   const contexts=await Promise.all(p.grant.ids.map(id=>search(id,q,false,signal,persist)))
    if(stamp(get(p.id))!==stamp(p))throw Error('PROJECT_CHANGED')
    const members=p.grant.ids.map((id,i)=>({id,stamp:contexts[i].stamp,revision:contexts[i].revision}))
    const combined=contexts.map((c,i)=>c.excerpts.map(e=>({...e,locator:{...e.locator,sourceProject:members[i].id,sourceTitle:c.title}})))
@@ -214,7 +214,7 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
    return {members,stamp:stamp(p),title:p.title,revision:sha256(JSON.stringify(members)),excerpts,notes:includeNotes?p.notes.slice(-6).map(n=>n.text.slice(0,350)):[],retrieval:{mode,available,readFailures},
     warnings:contexts.flatMap(c=>c.warnings.map(w=>c.title+' / '+w)).slice(0,45)}
   }
-  const c=await refresh(p,signal)
+  const c=await refresh(p,signal,persist)
   const docs=c.rows.flatMap(entriesFor),byId=new Map(docs.map(r=>[r.id,r]))
   const rowByPath=new Map(c.rows.map(r=>[r.path,r]))
   const excerpt=(r:Entry):ProjectExcerpt=>{

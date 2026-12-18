@@ -83,7 +83,8 @@ if (smokeDir) {
             const st=loadSettings(),p=projectService()
             return st.model==='qwen-fixture'&&st.temperature===0.31&&st.readOnly&&!st.githubEnabled&&
               p.list().some(x=>x.title==='Прежний проект'&&x.notes[0]?.text==='Прежняя заметка')&&
-              !p.list().some(x=>x.title==='Большая папка')&&p.list().some(x=>x.title==='Музей Б')&&getChat('migrated69').messages[0]?.content==='Старая история'
+              !p.list().some(x=>x.title==='Большая папка')&&p.list().some(x=>x.title==='Музей Б')&&getChat('migrated69').messages[0]?.content==='Старая история'&&
+              p.list().some(x=>x.title==='Музей А'&&fs.readdirSync(path.join(p.folder(x.id),'reports12')).filter(n=>n.endsWith('.json')).length===4)
           })
           projectSmokeHooks=undefined
         }
@@ -201,7 +202,7 @@ if (smokeDir) {
 const aborts = new Map<string, AbortController>()
 import {active,selectProfile} from './profile'
 import {githubToken} from './github-secret'
-import {catalog,approvedSource} from './github'
+import {catalog,approvedSource,target} from './github'
 let profileEpoch=0
 ipcMain.handle('profile:current',()=>active())
 ipcMain.handle('profile:switch',(event,id:string)=>{
@@ -751,15 +752,24 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
  }finally{externalBusy=false;aborts.delete(rid)}
 }
 
+import {cleanReport,localReports,reportMarkdown,type ProjectReport} from './project-report'
+import {makeReportDocx} from './project-report-docx'
+import {deliverProjectReport} from './project-delivery'
+import type {DeliveryPreview} from '../shared/project-report'
+import {randomUUID} from 'node:crypto'
 import {projectStore} from './project-search'
 import {budget as contextBudget} from './contextBudget'
 import {projectFragments} from './local-job-evidence'
 import type {LocalApproval} from './local-job'
 import {z} from 'zod'
 const projectIdInput=z.string().uuid()
-const projectQuestion=z.object({goal:z.string().trim().min(1).max(2400),includeNotes:z.boolean(),thread:z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)}).strict()
+const projectQuestion=z.object({goal:z.string().trim().min(1).max(2400),includeNotes:z.boolean(),noSave:z.boolean().default(false),thread:z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)}).strict()
 let selectedProject='',selectedProjectEpoch=-1,projectScope=0
-let searchOperation:AbortController|undefined
+let searchOperation:AbortController|undefined,deliveryOperation:AbortController|undefined
+type ApprovedPreview=DeliveryPreview&{projectId:string;runId:string;revision:string;scope:number;expires:number}
+const reportPreviews=new Map<string,ApprovedPreview>()
+const reportBuild=()=>({...__DCH_MAIN_BUILD__})
+const canDeliver=()=>{const s=loadSettings();return s.githubEnabled&&s.githubPublish&&s.toolsEnabled&&!s.readOnly&&hasGithubToken()}
 const projectService=()=>projectStore(profileDir(),()=>{
  if(!loadSettings().githubEnabled)throw Error('Разрешите чтение GitHub в настройках')
  return githubToken()
@@ -778,14 +788,15 @@ async function pickProjectSource(win:BrowserWindow,kind:'file'|'folder'){
 }
 const projectAttached=()=>!!selectedProject&&selectedProjectEpoch===profileEpoch
 function selectProject(id:string){
- searchOperation?.abort()
- projectTasks.cancelAll()
+ searchOperation?.abort();deliveryOperation?.abort();reportPreviews.clear()
+ projectTasks.cancelAll();projectTasks.dropVolatile()
  selectedProject=id;selectedProjectEpoch=profileEpoch;projectScope++
 }
 const projectTasks=localJobs(()=>{
  const {p,id}=projectSelection(),s=loadSettings(),state=profileEpoch,scope=projectScope
  return {epoch:scope,root:p.folder(id),key:id,profile:active(),settings:{baseUrl:s.baseUrl,model:s.model,apiKey:s.apiKey},
   writeAllowed:()=>p.exists(id),
+  captureReport:draft=>{localReports(p.folder(id),id,()=>p.exists(id)).save(draft,p.info(p.get(id)).title,reportBuild())},
   verify:async (ctx,signal,remote)=>{
    if(profileEpoch!==state||projectScope!==scope||!loadSettings().toolsEnabled)throw Error('PROJECT_CHANGED')
    await p.validate(id,ctx,signal,remote)
@@ -859,10 +870,10 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
  if(action==='cancel-search'){searchOperation?.abort();projectTasks.cancelAll();return}
 
  if(action==='question'){
-  const q=projectQuestion.parse({goal:value.goal,includeNotes:value.includeNotes,thread:value.thread})
+  const q=projectQuestion.parse({goal:value.goal,includeNotes:value.includeNotes,noSave:value.noSave,thread:value.thread})
   const settings=loadSettings()
   if(!settings.toolsEnabled)throw Error('Чтение источников отключено в настройках.')
-  const previous=projectTasks.list(true).find(x=>x.thread===q.thread&&['DONE','PARTIAL'].includes(x.status))
+  const previous=projectTasks.list(true).find(x=>x.thread===q.thread&&(q.noSave||!x.noSave)&&['DONE','PARTIAL'].includes(x.status))
   const prior=previous&&projectTasks.view(previous.runId,true)
   const followup=prior&&'goal' in prior&&prior.goal&&prior.answer?{goal:prior.goal.slice(0,500),answer:prior.answer.slice(0,500)}:undefined
   const pinfo=p.get(id)
@@ -877,10 +888,10 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
   searchOperation?.abort()
   const operation=new AbortController();searchOperation=operation
   try{
-   const ctx=await p.search(id,q.goal,q.includeNotes,AbortSignal.any([operation.signal,AbortSignal.timeout(180000)]))
+   const ctx=await p.search(id,q.goal,q.includeNotes,AbortSignal.any([operation.signal,AbortSignal.timeout(180000)]),!q.noSave)
    current();operation.signal.throwIfAborted()
    if(!loadSettings().toolsEnabled||loadSettings().baseUrl!==settings.baseUrl||loadSettings().model!==settings.model)throw Error('Настройки изменились; отправьте вопрос заново.')
-   const draft=projectTasks.create({goal:q.goal,mode:'single'},false,{...ctx,thread:q.thread,followup})
+   const draft=projectTasks.create({goal:q.goal,mode:'single'},false,{...ctx,thread:q.thread,followup,...(q.noSave?{noSave:true}:{})})
    if('runId' in draft&&draft.status==='READY')projectTasks.start(draft.runId,draft.revision,false,!external)
    return draft
   }finally{if(searchOperation===operation)searchOperation=undefined}
@@ -898,15 +909,69 @@ ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>
   if(value.external===true&&f.locator.url){await shell.openExternal(f.locator.url);return}
   return f
  }
- if(action==='save'){
-  const answer=job.deliverable??job.answer
-  if(!answer||!['DONE','PARTIAL'].includes(job.status))throw Error('Нет итогового документа')
-  await p.validate(id,job.project,undefined,true);current()
-  const r=projectSmokeHooks?{canceled:(await projectSmokeHooks.confirm('save'))!==0,filePath:undefined}:await dialog.showSaveDialog(win,{title:'Сохранить непроверенный черновик как Markdown',defaultPath:'DCH-project-draft.md',filters:[{name:'Markdown',extensions:['md']}]})
-  current();if(r.canceled||!r.filePath)return
-  if(path.extname(r.filePath).toLowerCase()!=='.md')throw Error('Выберите файл .md')
-  fs.writeFileSync(r.filePath,answer,{encoding:'utf8',flag:'wx'})
-  return true
+ const scopedProject=job.project
+ const reports=localReports(p.folder(id),id,()=>p.exists(id))
+ const getReport=():ProjectReport=>{
+  current()
+  if(!['DONE','PARTIAL'].includes(job.status)||job.running)throw Error('Нет итогового отчёта')
+  const draft=projectTasks.report(value.id)
+  if(!draft)throw Error('Нет итогового отчёта')
+  if(scopedProject.noSave)return {schema:1,projectId:id,projectTitle:p.info(p.get(id)).title,build:reportBuild(),...draft}
+  return reports.read(value.id)??reports.save(draft,p.info(p.get(id)).title,reportBuild())
  }
+ if(action==='report'){
+  const report=getReport()
+  return {markdown:reportMarkdown(report),canPublish:!scopedProject.noSave&&canDeliver(),noSave:!!scopedProject.noSave}
+ }
+ if(action==='save'||action==='export'){
+  if(scopedProject.noSave)throw Error('Этот запрос выполняется без сохранения.')
+  const report=getReport()
+  const format=action==='save'?'md':z.enum(['md','docx']).parse(value.format)
+  const r=projectSmokeHooks?.exportFile?await projectSmokeHooks.exportFile(format):projectSmokeHooks?{canceled:(await projectSmokeHooks.confirm('save'))!==0,filePath:undefined}:await dialog.showSaveDialog(win,{
+   title:'Экспортировать отчёт',defaultPath:'DCH-report-'+report.id+'.'+format,
+   filters:[{name:format==='docx'?'Документ Word':'Markdown',extensions:[format]}]})
+  current();if(r.canceled||!r.filePath)return
+  if(path.extname(r.filePath).toLowerCase()!=='.'+format)throw Error('Выберите файл .'+format)
+  const bytes=format==='docx'?await makeReportDocx(report):reportMarkdown(report)
+  current();fs.writeFileSync(r.filePath,bytes,{flag:'wx'});return true
+ }
+ if(action==='previewDelivery'){
+  if(scopedProject.noSave)throw Error('Этот запрос выполняется без сохранения.')
+  const s=loadSettings(),kind=z.enum(['report','blind']).parse(value.kind)
+  const secret=hasGithubToken()?githubToken():''
+  const content=cleanReport(getReport(),kind,[secret,s.apiKey,s.mcpUrl])
+  const t={githubRepo:s.githubRepo,githubBranch:s.githubBranch};target(t)
+  const preview:ApprovedPreview={...content,canPublish:canDeliver(),repo:t.githubRepo,branch:t.githubBranch,token:randomUUID(),
+   projectId:id,runId:value.id,revision:value.revision,scope,expires:Date.now()+5*60000}
+  if(reportPreviews.size>=12)reportPreviews.delete(reportPreviews.keys().next().value!)
+  reportPreviews.set(preview.token,preview);return preview
+ }
+ if(action==='deliverReport'){
+  const preview=reportPreviews.get(z.string().uuid().parse(value.token))
+  if(scopedProject.noSave||!preview||preview.expires<Date.now()||preview.scope!==scope||
+     preview.projectId!==id||preview.runId!==value.id||preview.revision!==value.revision)throw Error('Предпросмотр устарел. Откройте его заново.')
+  reportPreviews.delete(preview.token)
+  if(deliveryOperation)throw Error('Передача уже выполняется.')
+  if(!canDeliver())throw Error('Разрешение публикации изменилось.')
+  const token=githubToken()
+  const guard=()=>{
+   current()
+   const s=loadSettings()
+   if(!canDeliver()||s.githubRepo!==preview.repo||s.githubBranch!==preview.branch||token!==githubToken())throw Error('Цель или разрешение изменились.')
+   const report=getReport()
+   if(cleanReport(report,preview.kind,[token,s.apiKey,s.mcpUrl]).digest!==preview.digest)throw Error('Отчёт изменился после предпросмотра.')
+  }
+  guard()
+  const operation=new AbortController();deliveryOperation=operation
+  try{
+   const r=await dialog.showMessageBox(win,{message:'Опубликовать именно показанный пакет?',detail:
+    preview.repo+' @ '+preview.branch+'\n'+preview.path+'\nАудитория репозитория может быть публичной. Очистка не гарантирует удаление всех конфиденциальных сведений.',
+    buttons:['Опубликовать','Отмена'],defaultId:1,cancelId:1})
+   guard();if(r.response!==0)return {status:'CANCELLED'}
+   return await deliverProjectReport({githubRepo:preview.repo,githubBranch:preview.branch},preview,token,guard,
+    AbortSignal.any([operation.signal,AbortSignal.timeout(60000)]))
+  }finally{if(deliveryOperation===operation)deliveryOperation=undefined}
+ }
+
  throw Error('Недоступная операция')
 })

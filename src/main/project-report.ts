@@ -1,0 +1,131 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {createHash,randomUUID} from 'node:crypto'
+import {DCH_REPORT_MARKER} from '../shared/project-report'
+import type {EvidenceClaim,Fragment} from './local-job-evidence'
+import type {DeliveryKind} from '../shared/project-report'
+
+export type ReportDraft={
+ id:string;revision:string;createdAt:string;goal:string;answer:string;status:'DONE'|'PARTIAL';
+ model:string;requests:number;durationMs:number;usage?:{inputTokens:number;outputTokens:number};
+ evidence:EvidenceClaim[];sources:Fragment[];warnings:string[];reason?:string
+}
+export type ProjectReport=ReportDraft&{schema:1;projectId:string;projectTitle:string;build:{sha:string;version:string;builtAt?:string}}
+const idOK=(id:string)=>typeof id==='string'&&/^10[a-f0-9]{30}$/.test(id)
+const hex=(text:string)=>createHash('sha256').update(text).digest('hex')
+const safeLine=(s:string)=>s.replace(/[\x00-\x1f\x7f]/g,' ').trim()
+export function localReports(root:string,projectId:string,allowed:()=>boolean){
+ const dir=path.join(root,'reports12')
+ const location=(id:string)=>{
+  if(!idOK(id)||!allowed())throw Error('REPORT_ACCESS_DENIED')
+  return path.join(dir,id+'.json')
+ }
+ function read(id:string):ProjectReport|undefined{
+  const file=location(id)
+  try{
+   const stat=fs.lstatSync(file)
+   if(!stat.isFile()||stat.isSymbolicLink()||stat.size>1024*1024)throw Error('REPORT_FILE_INVALID')
+   const value=JSON.parse(fs.readFileSync(file,'utf8')) as ProjectReport
+   if(value.schema!==1||value.id!==id||value.projectId!==projectId||
+      !['DONE','PARTIAL'].includes(value.status)||typeof value.answer!=='string'||
+      !Array.isArray(value.sources)||!Array.isArray(value.evidence)||!Array.isArray(value.warnings))throw Error('REPORT_FILE_INVALID')
+   return value
+  }catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return;throw e}
+ }
+ function save(draft:ReportDraft,title:string,build:ProjectReport['build']){
+  const file=location(draft.id)
+  const prior=read(draft.id)
+  if(prior){
+   if(prior.revision!==draft.revision||prior.answer!==draft.answer)throw Error('REPORT_REVISION_CONFLICT')
+   return prior
+  }
+  const value:ProjectReport={schema:1,projectId,projectTitle:safeLine(title),build,...draft}
+  const out=JSON.stringify(value)
+  if(Buffer.byteLength(out)>1024*1024)throw Error('REPORT_SIZE_LIMIT')
+  fs.mkdirSync(dir,{recursive:true,mode:0o700})
+  const staged=path.join(dir,randomUUID()+'.tmp')
+  try{
+   fs.writeFileSync(staged,out,{encoding:'utf8',mode:0o600,flag:'wx',flush:true})
+   if(!allowed())throw Error('REPORT_ACCESS_DENIED')
+   try{fs.linkSync(staged,file)}catch(e){
+    if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e
+    const saved=read(draft.id)
+    if(saved?.revision!==draft.revision||saved.answer!==draft.answer)throw Error('REPORT_REVISION_CONFLICT')
+    return saved
+   }
+   return value
+  }finally{fs.rmSync(staged,{force:true})}
+ }
+ return {read,save}
+}
+const statusText=(x:ProjectReport)=>x.status==='PARTIAL'?'Частичный результат':'Завершён локально, требуется проверка человеком'
+function sourceLabel(s:Fragment){
+ const p=s.locator
+ if(!p)return 'Позиция '+(s.start+1)
+ const where=p.kind==='lines'?'строки '+p.start+'–'+(p.end??p.start):p.kind==='page'?'страница '+p.start:
+  p.kind==='paragraphs'?'абзац '+p.start:'лист «'+p.sheet+'», '+p.cell
+ return [p.sourceTitle,p.path,where,p.section,'ревизия '+p.revision].filter((v):v is string=>!!v).map(safeLine).join(' · ')
+}
+const literal=(s:string)=>s.replace(/[<>&]/g,x=>x==='<'?'&lt;':x==='>'?'&gt;':'&amp;')
+const qualified=(c:EvidenceClaim)=>c.kind==='UNKNOWN'?'Не установлено':c.kind==='CONDITIONAL'?'Условный расчёт':c.kind==='RECOMMENDATION'?'Рекомендация':'Тезис по материалам'
+export function reportMarkdown(r:ProjectReport){
+ const out=[DCH_REPORT_MARKER,'# Локальный отчёт','',
+  '**Проект:** '+literal(r.projectTitle),'**Задача:** '+literal(safeLine(r.goal)),'**Статус:** '+statusText(r),'',r.answer.trim(),'',
+  '## Источники и проверяемые утверждения','']
+ if(r.evidence.length)for(const claim of r.evidence){
+  out.push('- **'+qualified(claim)+'**: '+literal(safeLine(claim.statement))+
+   (claim.assumptions?' Условия: '+literal(safeLine(claim.assumptions))+'.':'')+
+   (claim.sources.length?' Источники: '+claim.sources.map(s=>s.id).join(', ')+'.':''))
+ }
+ if(r.sources.length)for(const s of r.sources){
+  out.push('','### '+s.id+' · '+literal(sourceLabel(s)),...(s.text.split(/\r?\n/).map(line=>'> '+literal(line))))
+  if(s.locator?.url&&/^https:\/\/github\.com\//.test(s.locator.url))out.push('','[Открыть закреплённый источник]('+s.locator.url.replace(/[()]/g,ch=>encodeURIComponent(ch))+')')
+ }
+ if(!r.sources.length)out.push('Подтверждающие фрагменты отсутствуют.')
+ out.push('','## Ограничения','',
+  'Смысл выводов не проверен независимо. Наличие ссылки подтверждает принадлежность фрагмента, а не истинность вывода.',
+  ...(r.warnings.map(x=>'- '+literal(safeLine(x)))),'','## Версия и расход','',
+  '- ID: '+r.id,'- Дата UTC: '+r.createdAt,'- Ревизия задания: '+r.revision,
+  '- Версия: '+r.build.version,'- SHA приложения: '+r.build.sha,'- Модель: '+r.model,
+  '- Запросов: '+r.requests,'- Длительность: '+r.durationMs+' мс',
+  '- Токены: '+(r.usage?r.usage.inputTokens+' входных, '+r.usage.outputTokens+' выходных':'неизвестно'))
+ if(r.reason)out.push('- Код ограничения: '+r.reason)
+ return out.join('\n')+'\n'
+}
+
+// No raw paths, source URLs, attachment macros or credentials can enter a remote preview.
+function redact(s:string,knownSecrets:string[]){
+ let out=s
+ for(const x of knownSecrets.filter(x=>x&&x.length>=4))out=out.split(x).join('[скрыто]')
+ out=out.replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/gi,'[ключ скрыт]')
+  .replace(/-----BEGIN [^-]+-----[\s\S]*$/gi,'[ключ скрыт]')
+  .replace(/\b(?:github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{9,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b/g,'[секрет скрыт]')
+  .replace(/\bBearer\s+[^\s,;]+/gi,'[секрет скрыт]')
+  .replace(/(?:password|passwd|secret|token|api[ _-]?key|authorization|пароль|токен|секрет|ключ[ _-]?api)["']?\s*[:=]\s*[^\r\n]+/giu,'[учётные данные скрыты]')
+  .replace(/!\[([^\]]*)\]\([^\n]*?\)/g,'[изображение скрыто]')
+  .replace(/\[([^\]\n]+)\]\([^\n]*?\)/g,'$1')
+  .replace(/(?:https?:\/\/|ftp:\/\/|file:\/\/|smb:\/\/|mailto:|www\.)[^\s<>"'\]]+/gi,'[ссылка скрыта]')
+  .replace(/(?:[A-Za-z]:\\|\\\\|\/(?:home|Users|mnt|var|tmp|workspace)\/)[^\s<>"'\]]+/g,'[путь скрыт]')
+  .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[адрес скрыт]')
+  .replace(/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'')
+ return literal(out)
+}
+export function cleanReport(r:ProjectReport,kind:DeliveryKind,secrets:string[]){
+ const clean=(s:string)=>redact(s,secrets)
+ const out=[DCH_REPORT_MARKER]
+ if(kind==='blind'){
+  if(!r.sources.length)throw Error('REVIEW_SOURCES_MISSING')
+  out.push('# Материалы для независимой проверки','',
+   'Сопоставьте первичные фрагменты. Отдельно отметьте подтверждённое, расхождения и сведения, которых не хватает. Для каждого замечания укажите номер источника.','')
+ }else{
+  out.push('# Очищенный отчёт DCH','','Статус: '+statusText(r),'',clean(r.answer),'',
+   'Смысл выводов требует независимой проверки. Ниже только очищенные фрагменты.','')
+ }
+ for(const [i,s] of r.sources.entries())out.push('## Источник '+(i+1),'',...clean(s.text).split(/\r?\n/).map(line=>'> '+line),'')
+ const body=out.join('\n')+'\n'
+ if(Buffer.byteLength(body)>160_000)throw Error('REPORT_PUBLISH_SIZE_LIMIT')
+ // Short token-like fragments are not replaced globally to avoid corrupting unrelated prose.
+ if(secrets.some(x=>x.length>=4&&body.includes(x)))throw Error('REPORT_SECRET_DETECTED')
+ const digest=hex(body)
+ return {kind,body,digest,path:'docs/audit/reports/project-report-'+r.id+'-'+kind+'-'+digest.slice(0,24)+'.md'}
+}

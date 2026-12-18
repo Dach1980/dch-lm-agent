@@ -1,4 +1,6 @@
 import path from 'node:path'
+import {DCH_REPORT_MARKER} from '../shared/project-report'
+import {isDchReportDocx} from './project-report-docx'
 import {readPdfBytes} from './engineering'
 import {checkZip} from './office'
 import mammoth from 'mammoth'
@@ -14,6 +16,7 @@ export async function projectSegments(name:string,bytes:Buffer){
   if(text.trim()&&segments.length<300)segments.push({text:text.slice(0,760),at})
   if(text.length>760&&!warnings.includes('LONG_FRAGMENT'))warnings.push('LONG_FRAGMENT')
  }
+ if(ext==='.md'&&bytes.subarray(0,96).toString('utf8').replace(/^\uFEFF/,'').startsWith(DCH_REPORT_MARKER))return {segments,warnings:['OWN_DCH_REPORT']}
  if(ext==='.pdf'){
   const pdf=await readPdfBytes(bytes,1,80)
   for(const p of pdf.pages){
@@ -24,6 +27,7 @@ export async function projectSegments(name:string,bytes:Buffer){
   if(pdf.totalPages>pdf.pages.length)warnings.push('PAGE_LIMIT')
  }else if(ext==='.docx'){
   await checkZip(bytes)
+  if(await isDchReportDocx(bytes))return {segments,warnings:['OWN_DCH_REPORT']}
   const doc=await mammoth.extractRawText({buffer:bytes})
   for(const [i,t] of doc.value.split(/\r?\n\s*\r?\n/).entries()){
    for(let offset=0;offset<t.length;offset+=650)add(t.slice(offset,offset+650),{kind:'paragraphs',start:i+1})

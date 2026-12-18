@@ -2,11 +2,14 @@ import {createServer} from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import type {WebContents} from 'electron'
+import mammoth from 'mammoth'
+import {longReport,reportQuestion} from './project-report-fixtures'
 import {exhibitA,exhibitB,naturalQuestion,followupQuestion,unrelatedQuestion,largeCorpus,largeQuestion} from './project-retrieval-fixtures'
 
 type Hooks={
  pick:(kind:'file'|'folder')=>Promise<{canceled:boolean;filePaths:string[]}>
- confirm:(kind:'save'|'revoke'|'model')=>Promise<number>
+ confirm:(kind:'save'|'revoke'|'model')=>Promise<number>;
+ exportFile?:(format:'md'|'docx')=>Promise<{canceled:boolean;filePath?:string}>
 }
 export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(url:string,hooks:Hooks)=>void,checks:()=>boolean){
  const a=path.join(dir,'Музей А'),b=path.join(dir,'Музей Б'),large=path.join(dir,'Большая папка')
@@ -18,6 +21,8 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
  })
  const files=()=>dirs.map(root=>fs.readdirSync(root).sort().map(f=>[f,fs.readFileSync(path.join(root,f),'utf8')]))
  const originals=JSON.stringify(files())
+ const exportFolder=path.join(dir,'Report export');fs.mkdirSync(exportFolder)
+ const ephemeralQuestion='Составь краткую справку о времени открытия без сохранения.'
  let loads=0,unavailable=false,posts=0,models=0,windows=0,bad=false,followup=false,sawA=false,sawB=false,sawLarge=false,sawUnknown=false
  let saves=0,approvals=0,revocations=0
  const server=createServer(async(req,res)=>{
@@ -43,7 +48,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    const phase=prompt.goal===largeQuestion?'L':fragments.some(f=>f.text.includes('17:00'))?'B':'A'
    if(phase==='A'){
     if(!only(exhibitA)||prompt.retrieval?.mode!=='ALL_READABLE')throw Error('missing exact A fragments')
-    if(![naturalQuestion,followupQuestion,unrelatedQuestion].includes(prompt.goal))throw Error('unexpected A question')
+    if(![naturalQuestion,followupQuestion,unrelatedQuestion,reportQuestion,ephemeralQuestion].includes(prompt.goal))throw Error('unexpected A question')
     sawA=true
    }else if(phase==='B'){
     if(!only(exhibitB)||prompt.retrieval?.mode!=='ALL_READABLE')throw Error('scope leak')
@@ -56,7 +61,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    if(prompt.goal===followupQuestion&&prompt.followup?.goal===naturalQuestion)followup=true
    const unknown=prompt.goal===unrelatedQuestion
    if(unknown)sawUnknown=true
-   const answer=unknown?'В материалах проекта нет сведений о ближайшем роддоме.':
+   const answer=prompt.goal===reportQuestion?longReport:unknown?'В материалах проекта нет сведений о ближайшем роддоме.':
     phase==='A'?'Координатору выставки M-18\n\nПодтвердите время открытия: в расписании 14:00, в объявлении 15:00. Доступ сотрудников в 13:30 не относится к открытию.\n\n| Источник | Время |\n|---|---|\n| Расписание | 14:00 |\n| Объявление | 15:00 |':
     phase==='B'?'В обоих файлах указано 17:00.':'Поверка приборов: 18 месяцев.'
    const reply={state:'DONE',answer,claims:[{kind:unknown?'UNKNOWN':'DIRECT',statement:unknown?'Запрошенные сведения отсутствуют.':phase==='A'?'Время открытия различается в источниках.':phase==='B'?'Источники совпали.':'Указан интервал поверки.',assumptions:'',refs:unknown?[]:fragments.map(x=>x.id).slice(0,4)}],review:[]}
@@ -81,7 +86,8 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   `))throw Error('UNIFIED_UI_CLEAN_SETTINGS_SETTLE')
   setup(endpoint,{
    pick:async kind=>({canceled:false,filePaths:[kind==='file'?path.join(a,'notice.md'):dirs[loads++]??large]}),
-   confirm:async kind=>{if(kind==='save'){saves++;return 1}if(kind==='revoke'){revocations++;return 0}approvals++;return 1}
+   confirm:async kind=>{if(kind==='save'){saves++;return 1}if(kind==='revoke'){revocations++;return 0}approvals++;return 1},
+   exportFile:async format=>{saves++;return saves===1?{canceled:true}:{canceled:false,filePath:path.join(exportFolder,'DCH-Synthetic.'+format)}}
   })
   await new Promise<void>(resolve=>{contents.once('did-finish-load',()=>resolve());contents.reload()})
   const first=await evaluate(`
@@ -99,6 +105,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"] table')))return "first-result"
    const panel=el('chat').querySelector('[data-project-state="DONE"]')
    if(!panel.textContent.includes('14:00')||!panel.textContent.includes('15:00')||!panel.textContent.includes('13:30'))return "requested-values"
+   panel.querySelector('details summary')?.click()
    const evidence=[...panel.querySelectorAll('details button')].filter(x=>x.textContent.includes('строки'))
    if(evidence.length!==2)return "source-count"
    evidence[0].click();if(!await wait(()=>[...document.querySelectorAll('dialog[open] h3')].some(x=>x.textContent.includes('строки'))))return "open-source"
@@ -110,16 +117,23 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    throw Error('UNIFIED_UI_FIRST_QUESTION '+first+' posts='+posts+' invalid='+Number(bad)+' state='+info.state+' reason='+info.reason+' models='+models+' windows='+windows+' alert='+info.alert)
   }
   if(posts!==1||approvals!==0||!sawA||bad)throw Error('UNIFIED_UI_ROUTE_OR_APPROVAL')
-  const pic=(await contents.capturePage()).resize({width:1040}).toJPEG(76)
-  if(pic.length<1500||pic.length>180000)throw Error('UNIFIED_UI_CAPTURE')
-  const b64=pic.toString('base64')
-  for(let i=0;i<b64.length;i+=3200)
-   fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_AFTER_JPEG '+Math.floor(i/3200)+' '+b64.slice(i,i+3200)+'\n')
+  const capture=async(tag:string)=>{
+   const pic=(await contents.capturePage()).resize({width:1040}).toJPEG(76)
+   if(pic.length<1500||pic.length>180000)throw Error('UNIFIED_UI_CAPTURE '+tag)
+   const b64=pic.toString('base64')
+   for(let i=0;i<b64.length;i+=3200)
+    fs.appendFileSync(path.join(dir,'startup.log'),tag+' '+Math.floor(i/3200)+' '+b64.slice(i,i+3200)+'\n')
+  }
+  await capture('DCH_UNIFIED_AFTER_JPEG')
   if(!await evaluate(`
    send(${JSON.stringify(followupQuestion)})
    if(!await wait(()=>el('chat').querySelectorAll('[data-project-state="DONE"]').length===2))return false
-   const save=[...el('chat').querySelectorAll('button')].find(x=>x.textContent==='Сохранить черновик…');save.click()
-   return await wait(()=>!save.disabled)
+   const open=[...el('chat').querySelectorAll('button')].find(x=>x.textContent==='Открыть отчёт');open.click()
+   if(!await wait(()=>document.querySelector('dialog.project-report-dialog[open]')))return false
+   const dialog=document.querySelector('dialog.project-report-dialog[open]')
+   const save=[...dialog.querySelectorAll('button')].find(x=>x.textContent==='Сохранить Markdown');save.click()
+   if(!await wait(()=>dialog.textContent.includes('Экспорт отменён.')))return false
+   dialog.close();return true
   `))throw Error('UNIFIED_UI_FOLLOWUP')
   if(Number(posts)!==2||!followup||saves!==1)throw Error('UNIFIED_UI_FOLLOWUP_OR_SAVE')
   if(!await evaluate(`
@@ -130,6 +144,39 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   `))throw Error('UNIFIED_UI_UNRELATED')
   if(Number(posts)!==3||!sawUnknown)throw Error('UNIFIED_UI_UNRELATED_ROUTE')
   if(!await evaluate(`
+   send(${JSON.stringify(reportQuestion)})
+   if(!await wait(()=>el('chat').querySelectorAll('[data-project-state="DONE"]').length===4))return false
+   const body=[...el('chat').querySelectorAll('[data-project-state="DONE"]')].at(-1)
+   if(body.textContent.includes('Конец локального отчёта')||!body.textContent.includes('Время открытия различается'))return false
+   const open=[...body.querySelectorAll('button')].find(x=>x.textContent==='Открыть отчёт');open.click()
+   if(!await wait(()=>document.querySelector('dialog.project-report-dialog[open] .project-report-content table')))return false
+   const dialog=document.querySelector('dialog.project-report-dialog[open]')
+   if(!dialog.textContent.includes('Конец локального отчёта'))return false
+   return true
+  `))throw Error('REPORT12_LONG_OPEN')
+  await capture('DCH_REPORT_VIEW_JPEG')
+  if(!await evaluate(`
+   const dialog=document.querySelector('dialog.project-report-dialog[open]')
+   const action=(label)=>[...dialog.querySelectorAll('button')].find(x=>x.textContent===label)
+   action('Подготовить независимую проверку').click()
+   if(!await wait(()=>document.querySelector('dialog[open] .project-report-preview')))return false
+   const preview=document.querySelector('dialog[open] .project-report-preview').closest('dialog')
+   if(!preview.textContent.includes('public opening')||preview.textContent.includes('Конец локального отчёта')||
+      !preview.textContent.includes('Публикация отключена настройками.')||[...preview.querySelectorAll('button')].some(b=>!b.hidden&&b.textContent.includes('Подтвердить публикацию')))return false
+   preview.close()
+   const md=action('Сохранить Markdown');md.click();if(!await wait(()=>!md.disabled&&dialog.textContent.includes('Сохранено.')))return false
+   const docx=action('Сохранить DOCX');docx.click();if(!await wait(()=>!docx.disabled&&dialog.textContent.includes('Сохранено.')))return false
+   dialog.close()
+   el('project12NoSave').checked=true
+   send(${JSON.stringify(ephemeralQuestion)})
+   if(!await wait(()=>el('chat').querySelectorAll('[data-project-state="DONE"]').length===5))return false
+   return el('chat').textContent.includes('Этот запрос не сохранён.')
+  `))throw Error('REPORT12_EXPORT_OR_VOLATILE')
+  const md=fs.readFileSync(path.join(exportFolder,'DCH-Synthetic.md'),'utf8')
+  const rendered=await mammoth.convertToHtml({buffer:fs.readFileSync(path.join(exportFolder,'DCH-Synthetic.docx'))})
+  if(!md.includes('Конец локального отчёта')||!rendered.value.includes('Конец локального отчёта')||!rendered.value.includes('<table>')||
+     !rendered.value.includes('https://example.org/review')||Number(posts)!==5||Number(saves)!==3)throw Error('REPORT12_FORMAT_BYTES')
+  if(!await evaluate(`
    click('addSourceFolder')
    if(!await wait(()=>el('activeSourceName').textContent==='Музей Б'))return false
    send('Когда открытие для посетителей?')
@@ -137,7 +184,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    if(!el('chat').textContent.includes('17:00')||el('chat').textContent.includes('14:00'))return false
    return true
   `))throw Error('UNIFIED_UI_SWITCH')
-  if(Number(posts)!==4||!sawB||bad)throw Error('UNIFIED_UI_SWITCH_ROUTE')
+  if(Number(posts)!==6||!sawB||bad)throw Error('UNIFIED_UI_SWITCH_ROUTE')
   if(!await evaluate(`
    click('addSourceFolder')
    if(!await wait(()=>el('activeSourceName').textContent==='Большая папка'))return false
@@ -145,7 +192,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"]')))return false
    return el('chat').textContent.includes('18 месяцев')
   `))throw Error('UNIFIED_UI_LARGE')
-  if(Number(posts)!==5||!sawLarge||bad)throw Error('UNIFIED_UI_LARGE_ROUTE')
+  if(Number(posts)!==7||!sawLarge||bad)throw Error('UNIFIED_UI_LARGE_ROUTE')
   unavailable=true
   if(!await evaluate(`
    click('refresh')
@@ -158,7 +205,8 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    click('newChat')
    return el('activeSource').hidden
   `))throw Error('UNIFIED_UI_UNAVAILABLE_OR_REVOKE')
-  if(Number(posts)!==5||approvals||revocations!==1||JSON.stringify(files())!==originals||!checks())throw Error('UNIFIED_UI_INVARIANTS')
+  if(Number(posts)!==7||approvals||revocations!==1||JSON.stringify(files())!==originals||!checks())throw Error('UNIFIED_UI_INVARIANTS')
   fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_UI_PASS natural_post=1 exact_english_fragments=2 followup_post=1 unrelated_unknown_post=1 second_project_post=1 large_ranked_post=1 unavailable_post=0 intermediate_confirmations=0 canceled_save=1 revoke=1 source_files_unchanged=1 migration_fixture=1 native_picker_and_model_fixture=1\n')
+  fs.appendFileSync(path.join(dir,'startup.log'),'DCH_REPORT12_UI_PASS short_inline=1 long_compact=1 full_dialog=1 markdown_roundtrip=1 docx_table_cyrillic_link=1 no_save_request=1 denied_save=1 blind_preview=1 github_not_sent=1 model_fixture=1\n')
  }finally{server.closeAllConnections();server.close()}
 }

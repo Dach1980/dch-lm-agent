@@ -1,5 +1,6 @@
 import {createHash,randomBytes} from 'node:crypto'
 import {parseModelPlan,parseModelStep,responseFormats,ModelResponseError,type ModelDiagnostic,type ModelPhase,type LegacyQuote} from './local-job-response'
+import type {ReportDraft} from './project-report'
 import {assessEvidence,evidenceIncomplete,fragmentsFor,projectFragments,reportText,type EvidenceReport,type PriorClaim} from './local-job-evidence'
 import {snapshot} from './jobStore'
 import {checkpointedMissionSteps,missionStepId} from './mission'
@@ -22,8 +23,8 @@ type Dispatch={phase:ModelPhase;index:number;revision:string}
 type Receipt=Dispatch&{request:number;outcome:'received'|'accepted'|'rejected';usage?:Metrics;diagnostic?:ModelDiagnostic;httpStatus?:number}
 type Entry={id:string;version?:2;mcp:boolean;shared?:boolean;privatePlan?:boolean;goal:string;text:string;plan:string[];mode:'planned'|'single';revision:string;state:State;model:string;
  phase?:'plan'|'execute';requests:number;durationMs:number;usage?:Metrics;knownUsage?:number;parts:Part[];pending?:Dispatch;receipt?:Receipt;
- answer?:string;quotes?:LegacyQuote[];reason?:string;project?:ProjectContext}
-type Active={epoch?:number;root:string;key:string;profile:string;settings:NativeSettings;writeAllowed?:()=>boolean;verify?: (p:ProjectContext,signal?:AbortSignal,remote?:boolean)=>Promise<void>;outputLimit?: (text:string,requested:number)=>Promise<number>}
+ answer?:string;quotes?:LegacyQuote[];reason?:string;project?:ProjectContext;createdAt?:string}
+type Active={epoch?:number;root:string;key:string;profile:string;settings:NativeSettings;writeAllowed?:()=>boolean;verify?: (p:ProjectContext,signal?:AbortSignal,remote?:boolean)=>Promise<void>;outputLimit?: (text:string,requested:number)=>Promise<number>;captureReport?:(draft:ReportDraft)=>void}
 export type LocalApproval={retry:boolean;completed:number;warnings:number[];goal:string;text:string;plan:string[];model:string;phase:'plan'|'execute';budget:ReturnType<typeof budget>}
 const revision=(j:Entry)=>hash(JSON.stringify([...(j.project?[j.project]:[]),j.goal,j.text,j.mode,j.plan,j.parts.map(p=>[p.id,p.revision]),j.requests,j.state==='NEEDS_SOURCE'?j.answer:null]))
 const permissions=['Только локальная LM Studio после подтверждения','Нет shell, внешней сети, файловых инструментов и публикации']
@@ -48,7 +49,7 @@ const read=(a:Active):Entry[]=>(JSON.parse(snapshot(a.root,'local-job-10:'+a.key
  else if(!j.requests){old.state='DRAFT';old.revision=revision(old)}
  return old
 })
-function put(a:Active,j:Entry){
+function putPersisted(a:Active,j:Entry){
  if(a.writeAllowed&&!a.writeAllowed())throw Error('PROJECT_DENIED')
  const rows=read(a)
  const i=rows.findIndex(x=>x.id===j.id)
@@ -73,8 +74,28 @@ function data(j:Entry,phase:'plan'|'execute',index:number){
 }
 export function localJobs(current:()=>Active,approve:(j:LocalApproval)=>Promise<boolean>,notify:()=>void,ask=executeNativeReview){
  const live=new Map<string,{ctrl:AbortController;pause:boolean}>()
+ const memory=new Map<string,{root:string;key:string;entry:Entry}>()
+ const put=(a:Active,j:Entry)=>{
+  if(!j.project?.noSave){putPersisted(a,j);return}
+  const scoped=memory.get(j.id)
+  if(!scoped||scoped.root!==a.root||scoped.key!==a.key||a.writeAllowed&&!a.writeAllowed())throw Error('PROJECT_DENIED')
+  scoped.entry=j
+ }
+ const entries=(a:Active)=>[...[...memory.values()].reverse().filter(x=>x.key===a.key&&x.root===a.root).map(x=>x.entry),...read(a)]
+ const reportDraft=(j:Entry):ReportDraft|undefined=>{
+  if(!j.project||!j.answer||j.state!=='DONE'&&j.state!=='PARTIAL')return
+  const part=j.parts.at(-1),e=part?.evidence
+  return {id:j.id,revision:j.revision,createdAt:j.createdAt??new Date().toISOString(),goal:j.goal,answer:part?.deliverable??j.answer,
+   status:j.state,model:j.model,requests:j.requests,durationMs:j.durationMs,usage:j.knownUsage===j.requests?j.usage:undefined,
+   evidence:e?.claims??[],sources:projectFragments(j.id,j.revision,j.project),warnings:j.project.warnings,reason:j.reason}
+ }
  const same=(a:Active)=>{const b=current();return a.epoch===b.epoch&&a.root===b.root&&a.key===b.key&&a.profile===b.profile&&JSON.stringify(a.settings)===JSON.stringify(b.settings)}
- const get=(a:Active,id:string)=>localId(id)?read(a).find(j=>j.id===id):undefined
+ const get=(a:Active,id:string)=>{
+  if(!localId(id))return
+  const v=memory.get(id)
+  if(v)return v.root===a.root&&v.key===a.key?v.entry:undefined
+  return read(a).find(j=>j.id===id)
+ }
  const visibleState=(j:Entry):State=>live.has(j.id)?j.state:j.pending?'INTERRUPTED':j.state==='APPROVAL'||j.state==='MODEL'?'PAUSED':j.state
  const actionable=(j:Entry)=>!live.has(j.id)&&['DRAFT','READY','PAUSED','FAILED','RESPONSE_REJECTED','DENIED','CANCELLED'].includes(visibleState(j))&&budget(j).canStart
  const view=(id:string,privateView=false,result=false)=>{
@@ -95,7 +116,7 @@ export function localJobs(current:()=>Active,approve:(j:LocalApproval)=>Promise<
  const create=(input:unknown,mcp=false,project?:ProjectContext)=>{
   const a=current(),d=localDraftSchema.parse(input),id='10'+randomBytes(15).toString('hex')
   const mode=d.mode??'planned'
-  const j:Entry={id,version:2,mcp,...(project&&!mcp?{project,privatePlan:true}:{}),goal:d.goal,text:d.text??'',plan:[],mode,revision:'',state:mode==='planned'?'DRAFT':'READY',model:'unknown',parts:[],requests:0,durationMs:0}
+  const j:Entry={id,version:2,createdAt:new Date().toISOString(),mcp,...(project&&!mcp?{project,privatePlan:true}:{}),goal:d.goal,text:d.text??'',plan:[],mode,revision:'',state:mode==='planned'?'DRAFT':'READY',model:'unknown',parts:[],requests:0,durationMs:0}
   if(project&&!mcp&&!project.excerpts.length){
    j.state='NEEDS_SOURCE'
    switch(project.retrieval?.mode){
@@ -106,6 +127,10 @@ export function localJobs(current:()=>Active,approve:(j:LocalApproval)=>Promise<
     default:
      j.reason='PROJECT_NO_MATCH';j.answer='Индекс проекта не пуст, но подходящих фрагментов не найдено. Уточните вопрос или укажите нужный документ.'
    }
+  }
+  if(j.project?.noSave){
+   if(memory.size>=40){const settled=[...memory].find(([id])=>!live.has(id));if(settled)memory.delete(settled[0]);else throw Error('LOCAL_QUEUE_FULL')}
+   memory.set(id,{root:a.root,key:a.key,entry:j})
   }
   j.revision=revision(j);put(a,j);notify();return view(id,!mcp)
  }
@@ -124,9 +149,9 @@ export function localJobs(current:()=>Active,approve:(j:LocalApproval)=>Promise<
   j.text=text;j.privatePlan=true;j.shared=false;j.answer=undefined;j.quotes=undefined;j.reason=undefined
   j.state=phaseOf(j)==='plan'?'DRAFT':'PAUSED';j.revision=revision(j);put(a,j);notify();return view(id,true)
  }
- const list=(privateView=false)=>read(current()).filter(j=>privateView||j.mcp).slice(0,privateView?150:2).map(j=>({
+ const list=(privateView=false)=>entries(current()).filter(j=>privateView||j.mcp).slice(0,privateView?150:2).map(j=>({
   jobId:jobIdFor(j.id),runId:j.id,revision:j.revision,label:privateView?j.goal:'Локальный черновик',
-  purpose:'Локальный анализ без инструментов',...(privateView&&j.project?{thread:j.project.thread}:{}),status:privateView?visibleState(j):actionable(j)?'READY':'BLOCKED',
+  purpose:'Локальный анализ без инструментов',...(privateView&&j.project?{thread:j.project.thread,...(j.project.noSave?{noSave:true}:{})}:{}),status:privateView?visibleState(j):actionable(j)?'READY':'BLOCKED',
   ...(!privateView?{phase:phaseOf(j),completed:j.parts.length}:{})
  }))
  const start=(id:string,rev:string,mcp=false,authorizedLocalProject=false)=>{
@@ -220,7 +245,13 @@ export function localJobs(current:()=>Active,approve:(j:LocalApproval)=>Promise<
        run.pause?'PAUSED_BEFORE_DISPATCH':why==='LOCAL_SWITCH_PRECONDITION_OR_FAILURE'?'INVALID_OR_UNAVAILABLE_LOCAL_RESULT':why
     }
    }finally{
-    try{j.durationMs+=Date.now()-started;put(a,j)}finally{live.delete(id);notify()}
+    try{
+     j.durationMs+=Date.now()-started;put(a,j)
+     if(!j.project?.noSave&&a.captureReport){
+      const completed=reportDraft(j)
+      if(completed)try{a.captureReport(completed)}catch{/* Stored job remains recoverable without another generation. */}
+     }
+    }finally{live.delete(id);notify()}
    }
   })().catch(()=>{live.delete(id);notify()})})
   notify();return {status:'STARTED',runId:id,revision:rev,phase,budget:limits}
@@ -236,7 +267,9 @@ export function localJobs(current:()=>Active,approve:(j:LocalApproval)=>Promise<
   return view(id,true)
  }
  const cancelAll=()=>{for(const r of live.values()){r.pause=true;r.ctrl.abort()}}
- return {create,edit,append,list,view,start,stop,share,cancelAll}
+ const dropVolatile=()=>memory.clear()
+ const report=(id:string)=>{const j=get(current(),id);return j?reportDraft(j):undefined}
+ return {create,edit,append,list,view,start,stop,share,cancelAll,dropVolatile,report}
 }
 
 export function withLocalJobs(tasks:ReturnType<typeof localJobs>,

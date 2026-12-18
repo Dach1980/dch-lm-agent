@@ -205,3 +205,10 @@ label.check{display:flex;gap:8px;color:var(--text)}
 #activeSourceName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .answer-note{font-size:12px;opacity:.72;margin:12px 0 5px}
 #manualTools{flex-wrap:wrap}
+
+.project-report-dialog{width:min(920px,92vw);max-height:min(85vh,850px);overflow:auto}
+.project-report-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.project-report-content{max-height:62vh;overflow:auto;line-height:1.55;overflow-wrap:anywhere;padding-right:10px}
+.project-report-content table{border-collapse:collapse;max-width:100%}
+.project-report-content th,.project-report-content td{border:1px solid var(--line);padding:5px 8px;text-align:left}
+.project-report-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:48vh;overflow:auto}

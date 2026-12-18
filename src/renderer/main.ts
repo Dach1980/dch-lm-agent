@@ -1,3 +1,4 @@
+import {compactResult,reportIsLong,type DeliveryKind,type DeliveryPreview} from '../shared/project-report'
 import {reportActions} from './report'
 import {taskSpec} from '../shared/taskSpec'
 import {manualReport} from './bionic'
@@ -182,7 +183,7 @@ async function renderProject11(refreshChat=true){
   project11Selected=result.selected
   picker.replaceChildren(new Option('Без проекта',''),...result.projects.map(p=>new Option(p.title,p.id)))
   picker.value=result.selected
-  if(updated){localSelected='';inp('project11UseNotes').checked=false}
+  if(updated){localSelected='';inp('project11UseNotes').checked=false;inp('project12NoSave').checked=false}
   const row=result.projects.find(x=>x.id===result.selected)
   const list=$('project11Notes');list.replaceChildren()
   $('project11State').textContent=row?row.location+' · доступ только на чтение':'Подключите папку или разрешённый репозиторий.'
@@ -194,7 +195,7 @@ async function renderProject11(refreshChat=true){
    remove.onclick=()=>void project11Action(async()=>{if(confirm('Удалить заметку?'))await project11API('note',{noteId:item.id,text:null})})
    d.append(b,remove);list.append(d)
   }
-  for(const id of ['project11AddNote','project11Revoke','project11UseNotes'])inp(id).disabled=!row
+  for(const id of ['project11AddNote','project11Revoke','project11UseNotes','project12NoSave'])inp(id).disabled=!row
   $('activeSourceName').textContent=row?.title??''
   $('activeSource').hidden=!row
   if(refreshChat)renderChat()
@@ -256,14 +257,14 @@ type LocalEvidence={
  review:{decision:string;statement:string;sources:{id:string;start:number;text:string;locator?:SourceLocator}[]}[];
  modelReview:{addressed:number;expected:number;retained:number;revised:number;rejected:number;unknown:number;invalidReviews:number}
 }
-function drawLocalEvidence(e:LocalEvidence,job?:LocalJobView){
+function drawLocalEvidence(e:LocalEvidence,job?:LocalJobView,compact=false){
  const details=document.createElement('details'),title=document.createElement('summary'),status=document.createElement('div')
  const c=e.referenceCoverage,r=e.modelReview
- title.textContent='Источники: '+c.linked+'/'+c.required+' тезисов, требующих ссылок'
+ title.textContent=compact?'Источники':'Источники: '+c.linked+'/'+c.required+' тезисов, требующих ссылок'
  status.textContent='Чужих/устаревших ссылок отклонено: '+c.invalidRefs+' · расчётов без предпосылок: '+c.assumptionsMissing+
   '\nСамопроверка модели: '+r.addressed+'/'+r.expected+' прежних тезисов · оставлено '+r.retained+' · исправлено '+r.revised+' · отклонено '+r.rejected+' · неизвестно '+r.unknown+
   (r.invalidReviews?' · некорректных записей: '+r.invalidReviews:'')+'\nТочный текст источника извлечён приложением. Смысл выводов независимо не проверен.'
- status.style.whiteSpace='pre-wrap';details.append(title,status)
+ status.style.whiteSpace='pre-wrap';details.append(title);if(!compact)details.append(status)
  const sourceList=(label:string,sources:LocalEvidence['claims'][number]['sources'])=>{
   const item=document.createElement('div');item.textContent=label
   for(const source of sources){
@@ -284,6 +285,12 @@ function drawLocalEvidence(e:LocalEvidence,job?:LocalJobView){
    }else{q.textContent=source.id+' · материал, позиция '+(source.start+1)+'\n'+source.text;item.append(q)}
   }
   details.append(item)
+ }
+ if(compact){
+  const sources=[...new Map(e.claims.flatMap(claim=>claim.sources).map(source=>[source.id,source])).values()]
+  if(sources.length)sourceList('',sources)
+  else details.append(document.createTextNode('Подтверждающих ссылок нет.'))
+  return details
  }
  for(const claim of e.claims)sourceList(claim.statement+(claim.invalidRefs?' · есть отклонённые ссылки':''),claim.sources)
  const decisions:Record<string,string>={RETAIN:'оставлено',REVISE:'исправлено',REJECT:'отклонено',UNKNOWN:'не установлено'}
@@ -402,6 +409,64 @@ function putPlainDraft(body:HTMLElement,answer:string){
  safe.content.querySelectorAll('a').forEach(n=>n.replaceWith(document.createTextNode(n.textContent??'')))
  body.append(safe.content)
 }
+function reportButton(label:string,run:()=>void|Promise<void>){
+ const b=document.createElement('button');b.type='button';b.textContent=label
+ b.onclick=async()=>{b.disabled=true;try{await run()}catch(e){alert(String(e))}finally{b.disabled=false}}
+ return b
+}
+function reportDialog(title:string){
+ const d=document.createElement('dialog'),head=document.createElement('div'),h=document.createElement('h2')
+ d.className='project-report-dialog';head.className='prefHead';h.textContent=title
+ const close=reportButton('Закрыть',()=>d.close())
+ head.append(h,close);d.append(head);d.onclose=()=>d.remove();document.body.append(d)
+ return d
+}
+function deliveryError(error:unknown){
+ const text=String(error)
+ if(text.includes('DELIVERY_UNCONFIRMED'))return 'Не удалось подтвердить запись. Откройте предпросмотр заново: DCH сначала сверит состояние в GitHub, без автоматического повтора.'
+ if(text.includes('DELIVERY_VERSION_CONFLICT'))return 'Ветка или файл изменились. Ничего не перезаписано. Проверьте назначение перед новой попыткой.'
+ if(text.includes('DELIVERY_OFFLINE'))return 'Нет связи с GitHub. Автоматической отправки не будет.'
+ if(text.includes('DELIVERY_PERMISSION_DENIED'))return 'GitHub не разрешил запись. Проверьте токен и права на ветку.'
+ return text
+}
+async function previewProjectDelivery(j:LocalJobView,kind:DeliveryKind){
+ const opts={id:j.runId,revision:j.revision}
+ const p=await project11API('previewDelivery',{...opts,kind}) as DeliveryPreview
+ const d=reportDialog(kind==='blind'?'Независимая проверка: предпросмотр':'GitHub: предпросмотр')
+ const destination=document.createElement('p'),warning=document.createElement('p'),pre=document.createElement('pre'),result=document.createElement('div')
+ destination.textContent=p.repo+' @ '+p.branch+' · '+p.path
+ warning.textContent=kind==='blind'?'В пакете только очищенные фрагменты, без предыдущего вывода. Проверьте их перед отправкой.':'Проверьте очищенный текст и аудиторию репозитория. Автоматическая очистка не удаляет все конфиденциальные данные.'
+ pre.textContent=p.body;pre.className='project-report-preview';result.setAttribute('role','status')
+ const publish=reportButton('Подтвердить публикацию…',async()=>{
+  publish.hidden=true
+  try{
+   const r=await project11API('deliverReport',{...opts,token:p.token}) as {status:string;url?:string;sha?:string}
+   if(r.status==='CANCELLED'){result.textContent='Публикация отменена.';return}
+   if(r.url&&r.sha){
+    const link=document.createElement('a');link.textContent='Открыть в GitHub';link.href=r.url
+    link.onclick=e=>{e.preventDefault();void api.github.openReport(link.href)}
+    result.append(document.createTextNode(r.status==='ALREADY_EXISTS'?'Запись уже была доставлена. ':'Опубликовано. '),link,document.createTextNode(' · SHA '+r.sha))
+   }
+  }catch(e){result.textContent=deliveryError(e)}
+ })
+ if(!p.canPublish){publish.hidden=true;result.textContent='Публикация отключена настройками.'}
+ d.append(destination,warning,pre,publish,result);d.showModal()
+}
+async function openProjectReport(j:LocalJobView){
+ const opts={id:j.runId,revision:j.revision}
+ const r=await project11API('report',opts) as {markdown:string;canPublish:boolean;noSave:boolean}
+ const panel=reportDialog('Отчёт'),content=document.createElement('div'),actions=document.createElement('div')
+ content.className='project-report-content';putPlainDraft(content,r.markdown)
+ if(!r.noSave){
+  const exportResult=document.createElement('span');exportResult.setAttribute('role','status')
+  const save=(format:'md'|'docx')=>async()=>{const saved=await project11API('export',{...opts,format});exportResult.textContent=saved?'Сохранено.':'Экспорт отменён.'}
+  actions.append(reportButton('Сохранить Markdown',save('md')),reportButton('Сохранить DOCX',save('docx')))
+  actions.append(reportButton('Предпросмотр для GitHub',()=>previewProjectDelivery(j,'report')),
+   reportButton('Подготовить независимую проверку',()=>previewProjectDelivery(j,'blind')))
+  actions.append(exportResult)
+ }
+ actions.className='project-report-actions';panel.append(actions,content);panel.showModal()
+}
 function projectJobBody(body:HTMLElement,j:LocalJobView){
  body.dataset.projectState=j.status
  body.dataset.projectReason=j.reason??''
@@ -412,18 +477,20 @@ function projectJobBody(body:HTMLElement,j:LocalJobView){
   body.textContent=messages[j.reason??'']??messages[j.status]??'Не удалось выполнить запрос. Проверьте подключение локальной модели и доступ к источнику.'
   return
  }
- putPlainDraft(body,j.deliverable??j.answer)
- const proof=j.parts.at(-1)?.evidence
- if(proof){
-  const label=document.createElement('div');label.className='answer-note';label.textContent='Черновик. Источники проверены по ссылкам, выводы требуют проверки.';body.append(label)
-  const detail=drawLocalEvidence(proof,j);detail.open=true;body.append(detail)
- }
+ const answer=j.deliverable??j.answer,proof=j.parts.at(-1)?.evidence
+ const finished=j.status==='DONE'||j.status==='PARTIAL'
+ if(finished&&reportIsLong(answer)){
+  const {summary,caveats}=compactResult(answer,proof?.claims??[])
+  const p=document.createElement('p');p.textContent=summary;body.append(p)
+  if(caveats.length){const aside=document.createElement('p');aside.className='answer-note';aside.textContent='Требует уточнения: '+caveats.join(' ');body.append(aside)}
+ }else putPlainDraft(body,answer)
+ if(j.status==='PARTIAL'){const label=document.createElement('p');label.className='answer-note';label.textContent='Часть выводов не удалось связать с источниками.';body.append(label)}
+ if(proof?.claims.some(c=>c.sources.length))body.append(drawLocalEvidence(proof,j,true))
  if(j.project?.warnings.length){const more=document.createElement('details'),label=document.createElement('summary'),out=document.createElement('pre')
   label.textContent='Неполные или недоступные материалы';out.textContent=j.project.warnings.join('\n');more.append(label,out);body.append(more)}
- if(['DONE','PARTIAL'].includes(j.status)){
-  const save=document.createElement('button');save.type='button';save.textContent='Сохранить черновик…'
-  save.onclick=()=>{save.disabled=true;void project11API('save',{id:j.runId,revision:j.revision}).catch(e=>alert(String(e))).finally(()=>{save.disabled=false})}
-  body.append(save)
+ if(finished){
+  if(j.project?.noSave){const badge=document.createElement('p');badge.className='answer-note';badge.textContent='Этот запрос не сохранён.';body.append(badge)}
+  body.append(reportButton('Открыть отчёт',()=>openProjectReport(j)))
  }
 }
 async function renderProjectFeed(){
@@ -446,14 +513,14 @@ async function renderProjectFeed(){
 async function sendProjectQuestion(goal:string){
  if(!project11Selected||chat.sourceProject!==project11Selected){alert('Выберите источник проекта. Запрос не отправлен.');return}
  if(!goal)return
- const thread=chat.id,includeNotes=inp('project11UseNotes').checked
- inp('project11UseNotes').checked=false
+ const thread=chat.id,includeNotes=inp('project11UseNotes').checked,noSave=inp('project12NoSave').checked
+ inp('project11UseNotes').checked=false;inp('project12NoSave').checked=false
  inp('input').value='';inp('input').dispatchEvent(new Event('input'))
  projectRequest=true;projectSubmitting=goal;setBusy(true);void renderProjectFeed()
  try{
-  const draft=await project11API('question',{goal,thread,includeNotes})
+  const draft=await project11API('question',{goal,thread,includeNotes,noSave})
   if(chat.id!==thread)return
-  if(draft)await persist()
+  if(draft&&!noSave)await persist()
  }catch(e){if(projectRequest){projectRequest=false;setBusy(false);alert(String(e));inp('input').value=goal}}
  finally{projectSubmitting='';if(chat.id===thread)void renderProjectFeed()}
 }
