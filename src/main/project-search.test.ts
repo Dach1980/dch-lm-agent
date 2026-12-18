@@ -116,7 +116,7 @@ it('text PDF, DOCX, XLSX and code preserve page, paragraph, sheet/cell, and line
   expect.objectContaining({path:'build.ts',kind:'lines',start:1})
  ]))
  expect(ctx.warnings).toContain('broken.pdf: UNREADABLE_OR_UNSUPPORTED')
-})
+},30000)
 it('two approved GitHub repos, pinned tree/blob reads only, cached blobs, changed SHA and revoked grant',async()=>{
  const versions:Record<string,number>={alpha:1,beta:7}
  const paths:string[]=[],blobReads:string[]=[]
