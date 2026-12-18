@@ -161,7 +161,9 @@ if (smokeDir) {
         await copy.xlsx.load(await book.xlsx.writeBuffer())
         if(copy.worksheets[0].getCell('B1').value !== 42) throw Error('Workbook read failed')
         if(process.env.DCH_CONNECT_SMOKE==='1'){
-          for(let n=0;n<160&&!fs.existsSync(path.join(smokeDir,'connector.ok'));n++)
+          // Finish the fixture's profile-switch exercise before the external driver creates its draft.
+          fs.writeFileSync(path.join(smokeDir,'connector.ready'),smokeId!,{flag:'wx'})
+          for(let n=0;n<300&&!fs.existsSync(path.join(smokeDir,'connector.ok'));n++)
             await new Promise(r=>setTimeout(r,150))
           if(!fs.existsSync(path.join(smokeDir,'connector.ok')))throw Error('Live Portable connector check missing')
           connectorClosing=true
