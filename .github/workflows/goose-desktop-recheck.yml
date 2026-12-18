@@ -89,6 +89,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'DCH report contract failed' }
           Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/win-x64/node.exe" -OutFile upstream/ui/desktop/src/bin/dch-node.exe
           if ((Get-FileHash upstream/ui/desktop/src/bin/dch-node.exe).Hash.ToLowerInvariant() -ne '48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e') { throw 'Node SHA mismatch' }
+          node integrations/goose-desktop/smoke-local.cjs upstream/ui/desktop/src/bin/dch-main.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Local project MCP checks failed' }
           node scripts/build-connect02.cjs upstream/ui/desktop/src/bin/legacy-dch-agent
           if ($LASTEXITCODE -ne 0) { throw 'Legacy connector failed' }
       - name: Build DCH on Goose Desktop
@@ -118,6 +120,7 @@ jobs:
           $desktop='upstream/ui/desktop/out/DCH Local-win32-x64'
           Copy-Item integrations/goose-desktop/GOOSE-LICENSE.txt "$desktop/"
           Copy-Item integrations/goose-desktop/README.md "$desktop/START-HERE-RU.md"
+          Copy-Item integrations/goose-desktop/Live-Bionic.cmd "$desktop/"
           Copy-Item integrations/goose-desktop/dch-overlay.patch,integrations/goose-desktop/runtime-overlay.patch "$desktop/"
           Copy-Item integrations/goose-desktop/upstream.json "$desktop/"
           Copy-Item goose15-dch-evidence/dch15-windows.png,goose15-dch-evidence/runtime.json "$desktop/"
@@ -138,7 +141,7 @@ jobs:
           name: dch-15-windows-evidence
           path: goose15-dch-evidence/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: dch-local-15-windows-x64

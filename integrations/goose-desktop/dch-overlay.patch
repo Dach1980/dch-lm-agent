@@ -38,11 +38,51 @@ index b1049b8..9e2bbbd 100644
    "desktopName": "Goose.desktop",
    "version": "1.63.0",
    "description": "Goose App",
+diff --git a/ui/desktop/src/acp/chatSessionController.ts b/ui/desktop/src/acp/chatSessionController.ts
+index 9d6bbaf..ad0e133 100644
+--- a/ui/desktop/src/acp/chatSessionController.ts
++++ b/ui/desktop/src/acp/chatSessionController.ts
+@@ -7,6 +7,7 @@ import { showExtensionLoadResults } from '../utils/extensionErrorUtils';
+ import {
+   createUserMessage,
+   getPendingToolConfirmationIds,
++  getTextAndImageContent,
+   type ImageData,
+   type Message,
+ } from '../types/message';
+@@ -187,15 +188,26 @@ async function submitMessage(
+   const promptAttemptId = uuidv7();
+   acpChatSessionActions.startPromptAttempt(sessionId, promptAttemptId);
+ 
++  const previous = new Set(snapshot?.messages.filter(m => m.role === 'assistant').map(m => m.id) ?? []);
++  const clearDch = () => window.electron.dchComplete({key: sessionId, attempt: promptAttemptId});
+   try {
+-    await acpPromptSession(sessionId, userMessage);
++    await acpPromptSession(sessionId, userMessage, promptAttemptId);
+     if (acpChatSessionActions.clearPromptCancellation(sessionId, promptAttemptId)) {
++      await clearDch();
+       return;
+     }
++    const last = acpChatSessionStore.getSnapshot(sessionId)?.messages.filter(m =>
++      m.role === 'assistant' && m.id && !previous.has(m.id) && getTextAndImageContent(m).textContent.trim()
++    ) ?? [];
++    if (last.length === 1 && last[0].id) {
++      await window.electron.dchComplete({key: sessionId, attempt: promptAttemptId, message: last[0].id,
++        text: getTextAndImageContent(last[0]).textContent});
++    } else await clearDch();
+     if (acpChatSessionActions.finishPromptAttemptIfCurrent(sessionId, promptAttemptId)) {
+       void options.onFinish({ status: 'completed' });
+     }
+   } catch (error) {
++    await clearDch().catch(() => undefined);
+     if (acpChatSessionActions.clearPromptCancellation(sessionId, promptAttemptId)) {
+       return;
+     }
 diff --git a/ui/desktop/src/acp/prompt.ts b/ui/desktop/src/acp/prompt.ts
-index a35afb2..2e8cc6d 100644
+index a35afb2..4a5f6d7 100644
 --- a/ui/desktop/src/acp/prompt.ts
 +++ b/ui/desktop/src/acp/prompt.ts
-@@ -1,20 +1,32 @@
+@@ -1,20 +1,34 @@
  import { methods, type ContentBlock, type PromptResponse } from '@agentclientprotocol/sdk/unstable';
  import type {
 -  SteerSessionRequest_unstable,
@@ -54,7 +94,9 @@ index a35afb2..2e8cc6d 100644
  
  export async function acpPromptSession(
    sessionId: string,
-   message: Message
+-  message: Message
++  message: Message,
++  attempt?: string
  ): Promise<PromptResponse> {
    const client = await getAcpClient();
 -  return client.connection.agent.request(methods.agent.session.prompt, {
@@ -72,15 +114,16 @@ index a35afb2..2e8cc6d 100644
 +  await assertLocal();
 +  const prompt = messageToAcpPromptContent(message);
 +  const text = prompt.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-+  const context = await window.electron.dchEvidence({ key: sessionId, text });
-+  if (context && typeof context !== 'string') throw new Error('Чтение отменено. Запрос к модели не отправлен.');
++  if (!attempt) throw new Error('DCH: запрос не привязан к ответу.');
++  const context = await window.electron.dchEvidence({ key: sessionId, attempt, text });
++  if (context && typeof context !== 'string') throw new Error('notice' in context ? context.notice : 'noData' in context ? 'В разрешённой области не найдено подтверждающих данных. Запрос к модели не отправлен.' : 'Чтение отменено. Запрос к модели не отправлен.');
 +  await assertLocal();
 +  if (context) prompt.push({ type: 'text', text: context });
 +  return client.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt });
  }
  
  export async function acpCancelPrompt(sessionId: string): Promise<void> {
-@@ -27,12 +39,9 @@ export async function acpSteerSession(
+@@ -27,12 +41,9 @@ export async function acpSteerSession(
    message: Message,
    expectedRunId: string
  ): Promise<SteerSessionResponse_unstable> {
@@ -127,7 +170,7 @@ index febd1ce..7a00e4b 100644
    const response = await client.connection.agent.request(methods.agent.session.new, request);
    const sessionId = String(response.sessionId);
 diff --git a/ui/desktop/src/components/BaseChat.tsx b/ui/desktop/src/components/BaseChat.tsx
-index 5281924..341255a 100644
+index 5281924..697bf1e 100644
 --- a/ui/desktop/src/components/BaseChat.tsx
 +++ b/ui/desktop/src/components/BaseChat.tsx
 @@ -19,6 +19,8 @@ import { useNavigationContextSafe } from './Layout/NavigationContext';
@@ -154,7 +197,7 @@ index 5281924..341255a 100644
 +    if (recipe && input.msg.trim()) setHasStartedUsingRecipe(true);
 +    openingProject.current = true;
 +    try {
-+      if (session && /https:\/\/github\.com\//i.test(input.msg) && window.electron?.dchScopeSwitch &&
++      if (session && /(?:https:\/\/github\.com\/|^\/(?:folder|папка)(?:\s|$))/iu.test(input.msg.trim()) && window.electron?.dchScopeSwitch &&
 +          await window.electron.dchScopeSwitch({key: sessionId, text: input.msg})) {
 +        const next = await acpChatSessionController.createSession(session.working_dir, []);
 +        window.dispatchEvent(new CustomEvent(AppEvents.SESSION_CREATED));
@@ -172,35 +215,34 @@ index 5281924..341255a 100644
  
    const sessionModel = session?.model_config?.model_name ?? null;
 diff --git a/ui/desktop/src/components/GooseMessage.tsx b/ui/desktop/src/components/GooseMessage.tsx
-index 0de588c..93f8367 100644
+index 0de588c..1ac24c2 100644
 --- a/ui/desktop/src/components/GooseMessage.tsx
 +++ b/ui/desktop/src/components/GooseMessage.tsx
 @@ -1,4 +1,4 @@
 -import { memo, useMemo, useRef } from 'react';
-+import { memo, useEffect, useMemo, useRef, useState } from 'react';
++import { memo, useMemo, useRef, useState } from 'react';
  import { AlertTriangle } from 'lucide-react';
  import ImagePreview from './ImagePreview';
  import { formatMessageTimestamp } from '../utils/timeUtils';
-@@ -73,6 +73,18 @@ function GooseMessage({
+@@ -73,6 +73,17 @@ function GooseMessage({
    const displayText = isOutputTokenLimitFallback ? '' : textContent;
    const imagePaths = isOutputTokenLimitFallback ? [] : allImagePaths;
    const thinkingContent = isOutputTokenLimitFallback ? null : getThinkingContent(message);
 +  const [delivery, setDelivery] = useState('');
 +  const [preview, setPreview] = useState('');
 +  const longReport = !isStreaming && displayText.length > 1150 && Boolean(message.id);
-+  const dchAction = async (action: 'persist'|'md'|'docx'|'report'|'blind'|'revoke') => {
++  const dchAction = async (action: 'md'|'docx'|'report'|'blind'|'revoke') => {
 +    if (!message.id || !displayText.trim()) return;
 +    try {
-+      const result = await window.electron.dchReport({key: sessionId, message: message.id, model: 'LM Studio', text: displayText, action});
++      const result = await window.electron.dchReport({key: sessionId, message: message.id, action});
 +      if (action === 'report' || action === 'blind') setPreview(result ?? '');
 +      else if (result) setDelivery(result);
-+    } catch (error) { if (action !== 'persist') setDelivery(String(error)); }
++    } catch (error) { setDelivery(String(error)); }
 +  };
-+  useEffect(() => { if (longReport && window.electron) void dchAction('persist'); }, [sessionId, message.id, longReport, displayText]);
  
    const timestamp = useMemo(() => formatMessageTimestamp(message.created), [message.created]);
    const toolRequests = getToolRequests(message);
-@@ -140,7 +152,22 @@ function GooseMessage({
+@@ -140,7 +151,22 @@ function GooseMessage({
            <div className="flex flex-col group">
              {displayText.trim() && (
                <div ref={contentRef} className="agent-message-bubble w-full" dir={messageDir}>
@@ -448,25 +490,29 @@ index 6ee6ff8..6750a57 100644
  
    if (externalBackend) {
 diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
-index efa7a5d..7b071f1 100644
+index efa7a5d..ff45cd0 100644
 --- a/ui/desktop/src/preload.ts
 +++ b/ui/desktop/src/preload.ts
-@@ -100,6 +100,9 @@ export interface CreateChatWindowOptions {
+@@ -100,6 +100,11 @@ export interface CreateChatWindowOptions {
  
  // Define the API types in a single place
  type ElectronAPI = {
 +  dchScopeSwitch: (data: { key: string; text: string }) => Promise<boolean>;
-+  dchEvidence: (data: { key: string; text: string }) => Promise<string | { declined: true } | null>;
-+  dchReport: (data: { key: string; message: string; model: string; text: string; action: 'persist'|'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
++  dchEvidence: (data: { key: string; attempt: string; text: string }) => Promise<string | { declined: true } | { noData: true } | { notice: string } | null>;
++  dchComplete: (data: { key: string; attempt: string; message?: string; text?: string }) => Promise<boolean>;
++  dchHealth: () => Promise<{handshake: boolean; health: boolean; sha: string}>;
++  dchReport: (data: { key: string; message: string; action: 'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
    platform: string;
    arch: string;
    reactReady: () => void;
-@@ -195,6 +198,9 @@ type AppConfigAPI = {
+@@ -195,6 +200,11 @@ type AppConfigAPI = {
  };
  
  const electronAPI: ElectronAPI = {
 +  dchScopeSwitch: (data) => ipcRenderer.invoke('dch:scope-switch', data),
 +  dchEvidence: (data) => ipcRenderer.invoke('dch:evidence', data),
++  dchComplete: (data) => ipcRenderer.invoke('dch:complete', data),
++  dchHealth: () => ipcRenderer.invoke('dch:health'),
 +  dchReport: (data) => ipcRenderer.invoke('dch:report', data),
    platform: process.platform,
    arch: process.arch,

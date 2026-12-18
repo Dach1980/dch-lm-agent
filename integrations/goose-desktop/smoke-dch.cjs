@@ -10,6 +10,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const bionic='https://github.com/Dach1980/bionic-personal-expert-ai';
 const second='https://github.com/jgm/pandoc';
 const goal='Изучи '+bionic+', проверь по docs/audit, что реально испытано по RAG и CAD, и подготовь отчёт с источниками.';
+const fileA='docs/audit/03_dynamic/08_OFFICE_BATCH_RESULTS_2026-12-04.md';
+const fileB='docs/audit/03_dynamic/09_ENGINEERING_FOLLOWUP_RESULTS_2026-12-04.md';
+const absent='docs/audit/03_dynamic/not-present-dch-test-951127.md';
 const detail='Кириллица в проверке экспорта. Не выдаём план за выполненное испытание. '.repeat(27);
 const report='# Контрольный отчёт\n\n'+detail+'\n\n| Параметр | Статус |\n|---|---|\n| Тест | Стенд |\n\nПуть в синтетическом ответе: D:/Private/demo.txt | D:\\Client Files\\demo.txt | Текст не удалён.';
 async function listen(s){await new Promise((ok,fail)=>{s.once('error',fail);s.listen(0,'127.0.0.1',ok);});return s.address().port;}
@@ -62,11 +65,18 @@ async function main(){
    assert.equal(body.model,'dch-fixture');assert.ok(!body.tools||body.tools.length===0,'model must not receive tools');
    const input=JSON.stringify(body.messages);const audit=input.includes(bionic), switched=input.includes(second);
    if(switched)assert.ok(input.includes('jgm/pandoc')&&!input.includes(bionic),'session evidence must not mix');
-   if(audit){
-    assert.ok(input.includes('REMAINING_RESEARCH_CHECKLIST.md')&&input.includes('11_RAG_CAD_DATA_MCP_EXECUTION')&&input.includes('16_RAG_CAD_DATA_MCP_EXECUTION')&&input.includes('TASK_NOT_RESULT'));
+   const latest=body.messages.filter(m=>m.role==='user').at(-1);
+   const current=JSON.stringify(latest);
+   const follow=[fileA,fileB].find(p=>current.includes(p));
+   if(audit&&!follow&&current.includes(bionic)&&current.includes('DCH: ИСТОЧНИКИ')){
+    assert.ok(current.includes('REMAINING_RESEARCH_CHECKLIST.md')&&current.includes('11_RAG_CAD_DATA_MCP_EXECUTION')&&current.includes('16_RAG_CAD_DATA_MCP_EXECUTION')&&current.includes('TASK_NOT_RESULT'));
     assert.ok(!input.includes('dch-git-fixture-secret'));
    }
-   const answer=(audit?report:input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
+   if(follow&&current.includes('DCH: ИСТОЧНИКИ')){
+    assert.ok(/\/blob\/[a-f0-9]{40}\//.test(current)&&current.includes(follow),'Missing pinned new document');
+   }
+   assert.ok(!current.includes(absent),'negative case sent to the model');
+   const answer=(follow?report+'\n\nФайл уточнения: '+follow:audit?report:input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
    const base={id:'chatcmpl-fixture-'+requests.length,created:Math.floor(Date.now()/1000),model:'dch-fixture'};
    if(body.stream){
     res.writeHead(200,{'content-type':'text/event-stream'});
@@ -80,10 +90,15 @@ async function main(){
  });
  const port=await listen(model);const tmp=net.createServer();const debug=await listen(tmp);await new Promise(r=>tmp.close(r));
  const log=fs.openSync(join(evidence,'desktop-process.log'),'w');
- const child=spawn(join(appdir,'DCH Local.exe'),[],{cwd:root,env:{...process.env,ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(debug),
-  DCH_CI_ROOT:root,DCH_CI_LMSTUDIO:'http://127.0.0.1:'+port,GOOSE_LOCALE:'ru'},stdio:['ignore',log,log]});
- let browser;
- try{
+ let browser,child;
+ async function closeDesktop(){
+  if(browser){await browser.close().catch(()=>{});browser=undefined}
+  if(child?.pid)try{execFileSync('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});}catch{}
+  child=undefined;page=undefined;
+ }
+ async function startDesktop(resume){
+  child=spawn(join(appdir,'DCH Local.exe'),resume?['goose://resume/'+encodeURIComponent(resume)]:[],{cwd:root,env:{...process.env,ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(debug),
+   DCH_CI_ROOT:root,DCH_CI_LMSTUDIO:'http://127.0.0.1:'+port,GOOSE_LOCALE:'ru'},stdio:['ignore',log,log]});
   for(let n=0;n<100&&!browser;n++){
    if(child.exitCode!==null)throw Error('Desktop exit '+child.exitCode);
    try{browser=await chromium.connectOverCDP('http://127.0.0.1:'+debug,{timeout:850});}catch{await wait(300);}
@@ -91,18 +106,38 @@ async function main(){
   assert.ok(browser,'Desktop CDP not ready');
   for(let i=0;i<80&&!page;i++){
    for(const c of browser.contexts())for(const p of c.pages()){
+    if(resume&&!p.url().includes('resumeSessionId='+resume))continue;
     if(await p.locator('#dynamic-textarea').count().catch(()=>0)){page=p;break;}
    }
    if(!page)await wait(400);
   }
   assert.ok(page,'Chat composer not present');
+  page.on('pageerror',error=>trace.push({rendererError:String(error).slice(0,800)}));
+  page.on('console',message=>{if(message.type()==='error')trace.push({rendererConsole:message.text().slice(0,800)});});
+ }
+ const saved=key=>{
+  const dir=join(root,'dch-evidence-v2',key,'reports12');
+  if(!fs.existsSync(dir))return [];
+  return fs.readdirSync(dir).filter(p=>p.endsWith('.json')).map(p=>JSON.parse(fs.readFileSync(join(dir,p),'utf8')));
+ };
+ async function waitReport(key,goal){
+  for(let n=0;n<160;n++){
+   if(fixtureError)throw fixtureError;
+   const hit=saved(key).find(r=>r.goal===goal);
+   if(hit)return hit;
+   await wait(400);
+  }
+  throw Error('No saved response-specific report');
+ }
+ try{
+  await startDesktop();
+  const health=await page.evaluate(()=>window.electron.dchHealth());
+  assert.equal(health.sha,process.env.GITHUB_SHA);assert.equal(health.health,true);assert.equal(health.handshake,true);
   const ask=async text=>{
    const input=page.locator('#dynamic-textarea:visible');
    await input.fill(text);
    await page.getByRole('button',{name:/^(Send|Отправить)$/}).last().click({timeout:15000});
   };
-  page.on('pageerror',error=>trace.push({rendererError:String(error).slice(0,800)}));
-  page.on('console',message=>{if(message.type()==='error')trace.push({rendererConsole:message.text().slice(0,800)});});
   await ask('Скажи контрольную фразу');
   await page.getByText('LOCAL_DCH_OK',{exact:true}).last().waitFor({timeout:30000});
   if(fixtureError)throw fixtureError;
@@ -141,23 +176,45 @@ async function main(){
   assert.ok(preview.includes('[путь скрыт]')&&!preview.includes('Private')&&!preview.includes('Client Files'),'path cleaning');
   assert.equal(requests.length,prior);
   assert.ok(!fixtureError);
-  const scopes=fs.readdirSync(join(root,'dch-evidence')).flatMap(key=>{
-   const resolved=join(root,'dch-evidence',key,'source.json');
-   return fs.existsSync(resolved)?[JSON.parse(fs.readFileSync(resolved,'utf8')).bundle]:[];
-  });
-  assert.equal(scopes.length,1);
-  // Compare exact lines against the actual immutable GitHub commit in a second,
-  // independent read (not against the model's paraphrase).
-  const chosen=scopes[0].sources.filter(x=>x.kind==='RESULT_CANDIDATE').slice(0,2);
+  const sessionId=async()=>page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')}).getAttribute('data-session-id');
+  const previousSession=await sessionId();
+  const first=await waitReport(previousSession,goal);
+  const scope=JSON.parse(fs.readFileSync(join(root,'dch-evidence-v2',previousSession,'grant.json'),'utf8'));
+  const chosen=first.sources.filter(x=>x.locator.section==='RESULT_CANDIDATE').slice(0,2);
   assert.equal(chosen.length,2);
   for(const s of chosen){
-   const url='https://raw.githubusercontent.com/'+scopes[0].repo+'/'+scopes[0].revision+'/'+s.path;
+   const {path,start,end}=s.locator;
+   const url='https://raw.githubusercontent.com/'+scope.grant.repo+'/'+scope.grant.revision+'/'+path;
    const raw=await fetch(url,{signal:AbortSignal.timeout(15000),redirect:'error'});assert.equal(raw.status,200);
-   assert.equal((await raw.text()).replace(/\r\n?/g,'\n').split('\n').slice(s.start-1,s.end).join('\n'),s.text);
+   assert.equal((await raw.text()).replace(/\r\n?/g,'\n').split('\n').slice(start-1,end).join('\n'),s.text);
   }
+  assert.ok(first.sources.every(s=>s.locator.path!==fileA&&s.locator.path!==fileB),'follow-up target was already supplied');
   await page.screenshot({path:join(evidence,'dch15-windows.png')});
-  const old=page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')});
-  const previousSession=await old.getAttribute('data-session-id');
+  const followup='Проверь документ '+fileA;
+  await ask(followup);
+  const later=await waitReport(previousSession,followup);
+  assert.ok(later.sources.length&&later.sources.every(s=>s.locator.path===fileA&&s.locator.revision===scope.grant.revision));
+  assert.deepEqual(saved(previousSession).find(s=>s.id===first.id),first);
+  await closeDesktop();
+  await startDesktop(previousSession);
+  assert.equal(await sessionId(),previousSession);
+  const reopened=page.locator('.agent-message-bubble').filter({hasText:'Текст не удалён.'}).first().getByText('Открыть отчёт',{exact:true});
+  await reopened.waitFor({timeout:30000});await reopened.click();
+  await page.getByRole('button',{name:'Предпросмотр для GitHub'}).last().click();
+  const oldPreview=page.locator('details[open] pre').filter({hasText:'[путь скрыт]'}).last();
+  await oldPreview.waitFor({timeout:10000});
+  assert.equal(await oldPreview.textContent(),preview);
+  const afterRestart='Уточни по '+fileB;
+  await ask(afterRestart);
+  const third=await waitReport(previousSession,afterRestart);
+  assert.ok(third.sources.length&&third.sources.every(s=>s.locator.path===fileB&&s.locator.revision===scope.grant.revision));
+  assert.deepEqual(saved(previousSession).find(s=>s.id===first.id),first);
+  const negativeCount=requests.length;
+  await ask('Подготовь отчёт из '+absent);
+  await page.getByText(/В разрешённой области не найдено/).last().waitFor({timeout:25000});
+  assert.equal(requests.length,negativeCount);
+  assert.ok(!saved(previousSession).some(r=>r.goal.includes(absent)));
+  assert.equal(fs.readFileSync(join(evidence,'desktop-process.log'),'utf8').match(/DCH15_NATIVE_CONSENT allowed/g)?.length,1);
   const goSecond=clickDialog('Разрешить чтение репозитория GitHub?','Разрешить чтение');
   await ask('Изучи '+second+' и объясни конвертацию Markdown в DOCX; приведи источники.');
   await goSecond;
@@ -165,9 +222,9 @@ async function main(){
   assert.ok(JSON.stringify(requests.at(-1)).includes(second),'second repository not requested');
   assert.notEqual(await page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')}).getAttribute('data-session-id'),previousSession);
   if(fixtureError)throw fixtureError;
-  fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scopes[0].revision,branch:scopes[0].branch,
-   read:scopes[0].read,omitted:scopes[0].omitted,quotes:chosen.map(({path,start,end,url})=>({path,start,end,url})),modelFixtureRequests:requests.length},null,2));
-  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1');
+  fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scope.grant.revision,branch:scope.grant.branch,
+   quotes:chosen.map(s=>s.locator),modelFixtureRequests:requests.length,restart:true,negativeCase:true,immutable:true,legacyHealth:health},null,2));
+  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1');
  }catch(error){
   if(page){
    const dom=await page.locator('body').innerText({timeout:3000}).catch(()=>null);
@@ -178,8 +235,7 @@ async function main(){
   }
   throw error;
  }finally{
-  if(browser)await browser.close().catch(()=>{});
-  if(child.pid)try{execFileSync('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});}catch{}
+  await closeDesktop();
   fs.closeSync(log);model.closeAllConnections();model.close();
  }
 }

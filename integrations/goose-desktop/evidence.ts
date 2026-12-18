@@ -10,7 +10,7 @@ const textFile=(p:string)=>valid(p)&&/\.(?:md|txt|rst|adoc)$/i.test(p)&&!/(?:^|[
 const checklist=(p:string)=>/(?:checklist|status|statusboard|реестр)/iu.test(p)
 const proposal=(p:string)=>/(?:^|\/)(?:tasks?|plans?|proposals?)\//i.test(p)
 const readme=(p:string)=>/^readme(?:\.[a-z-]+)?\.md$/i.test(p)
-const pickedScope=(files:BlobEntry[],goal:string)=>[...(goal.replace(/https?:\/\/\S+/gi,'').match(/[a-z0-9_-]+(?:\/[a-z0-9_-]+)+/gi)??[])]
+export const pickedScope=(files:BlobEntry[],goal:string)=>[...(goal.replace(/https?:\/\/\S+/gi,'').match(/[a-z0-9_-]+(?:\/[a-z0-9_-]+)+/gi)??[])]
  .filter(p=>valid(p)&&files.some(f=>f.path.toLowerCase().startsWith(p.toLowerCase()+'/'))).sort((a,b)=>b.length-a.length)[0]
 const blobUrl=(repo:string,sha:string,p:string,start:number,end:number)=>'https://github.com/'+repo+'/blob/'+sha+'/'+p.split('/').map(encodeURIComponent).join('/')+'#L'+start+(end>start?'-L'+end:'')
 const searchWords=(s:string)=>s.replace(/https?:\/\/\S+/gi,'').replace(/[/_.-]+/g,' ')
@@ -31,23 +31,38 @@ export async function grantPublic(url:string,signal:AbortSignal,fetcher:typeof f
  return {repo:data.full_name,branch,revision:head.rev,tree:head.tree}
 }
 
-export async function collectEvidence(g:PublicGrant,goal:string,signal:AbortSignal,fetcher:typeof fetch=fetch){
+const fileHint=(goal:string)=>[...(goal.replace(/https?:\/\/\S+/gi,'').match(/[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*\.(?:md|txt|rst|adoc)\b/gi)??[])][0]
+export const directoryHint=(goal:string)=>{
+ const file=fileHint(goal)
+ const folder=file?.includes('/')?file.slice(0,file.lastIndexOf('/')):undefined
+ if(folder&&valid(folder))return folder
+ return [...(goal.replace(/https?:\/\/\S+/gi,'').match(/[a-z0-9_-]+(?:\/[a-z0-9_-]+)+(?![a-z0-9_.-])/gi)??[])]
+  .filter(valid).sort((a,b)=>b.length-a.length)[0]
+}
+export async function collectEvidence(g:PublicGrant,goal:string,signal:AbortSignal,fetcher:typeof fetch=fetch,bound?:{directory:string}){
  if(!/^[a-f0-9]{40}$/.test(g.revision)||!/^[a-f0-9]{40}$/.test(g.tree))throw Error('Нет закреплённой ревизии.')
  const head={rev:g.revision,tree:g.tree,base:target({githubRepo:g.repo,githubBranch:g.branch})}
  const tree=(await snapshotTree(head,'',signal,fetcher)).filter(f=>f.size<=MAX_FILE&&textFile(f.path))
- const scope=pickedScope(tree,goal)
+ const explicit=fileHint(goal)?.toLowerCase()
+ const scope=bound ? bound.directory||undefined : pickedScope(tree,goal)
  const allowed=tree.filter(f=>!scope||readme(f.path)||f.path.toLowerCase().startsWith(scope.toLowerCase()+'/'))
  const q=searchWords(goal)
  const byName=ranked(allowed.map(row=>({id:row.path,name:searchWords(row.path),body:'',row})),q).map(x=>x.row)
+ const exact=explicit?allowed.filter(x=>x.path.toLowerCase()===explicit||!explicit.includes('/')&&x.path.split('/').at(-1)?.toLowerCase()===explicit):[]
+ const empty=(unavailable:string[]=[])=>({repo:g.repo,branch:g.branch,revision:g.revision,scope,read:[] as string[],unavailable,omitted:allowed.length,sources:[] as {id:string;path:string;kind:string;start:number;end:number;text:string;url:string}[]})
+ if(explicit&&exact.length!==1)return empty()
  const order=new Map<string,BlobEntry>()
  const add=(xs:BlobEntry[])=>{for(const x of xs)if(order.size<MAX_FILES)order.set(x.path,x)}
+ if(explicit)add(exact)
+ else {
  add(allowed.filter(x=>readme(x.path)).slice(0,1))
  add(byName.filter(x=>!proposal(x.path)).slice(0,4))
  if(scope)add(allowed.filter(x=>checklist(x.path)).slice(0,1))
  add(byName.filter(x=>proposal(x.path)).slice(0,2))
  add(byName)
  if(scope)add(allowed)
- if(order.size===0)throw Error('По запросу не найдено доступных документов.')
+ }
+ if(order.size===0)return empty()
  const candidates:{id:string;name:string;body:string;path:string;kind:string;start:number;end:number}[]=[]
  const read:string[]=[],unavailable:string[]=[]
  const documents=await Promise.all([...order.values()].map(async e=>{
@@ -68,7 +83,7 @@ export async function collectEvidence(g:PublicGrant,goal:string,signal:AbortSign
    if(body.trim())candidates.push({id:e.path+'#'+(start+1),path:e.path,name:searchWords(e.path),body,kind:proposal(e.path)?'TASK_NOT_RESULT':checklist(e.path)?'REGISTER':readme(e.path)?'OVERVIEW':/(?:result|execution|dynamic|отчет|испыт)/iu.test(e.path)?'RESULT_CANDIDATE':'DOCUMENT',start:start+1,end:i})
   }
  }
- if(!candidates.length)throw Error('Не удалось получить материалы. Отчёт не создаётся.')
+ if(!candidates.length)return empty(unavailable)
  const selected:typeof candidates=[]
  let budget=MAX_TEXT
  const include=(x:(typeof candidates)[number])=>{
@@ -76,7 +91,7 @@ export async function collectEvidence(g:PublicGrant,goal:string,signal:AbortSign
   budget-=x.body.length+230;selected.push(x)
  }
  const best=ranked(candidates,q)
- if(!best.length&&!scope)throw Error('В источниках не найдено сведений для этого запроса.')
+ if(!best.length&&!explicit)return empty(unavailable)
  const terms=new Set(tokenize(q).map(term).filter(Boolean))
  const score=(s:string)=>new Set(tokenize(s).map(term).filter(w=>terms.has(w))).size
  const evidenceWeight=(x:(typeof candidates)[number])=>score(x.body)+(x.kind==='RESULT_CANDIDATE'?
@@ -85,7 +100,8 @@ export async function collectEvidence(g:PublicGrant,goal:string,signal:AbortSign
  const bySnippet=(a:(typeof candidates)[number],b:(typeof candidates)[number])=>evidenceWeight(b)-evidenceWeight(a)||a.start-b.start
  const bestForFile=(p:string)=>candidates.filter(x=>x.path===p).sort(bySnippet)[0]
  const anchors=[...new Set(byName.map(x=>x.path))].sort((a,b)=>score(searchWords(b))-score(searchWords(a)))
- for(const kind of ['RESULT_CANDIDATE','REGISTER','TASK_NOT_RESULT','OVERVIEW']){
+ if(explicit)for(const x of (best.length?best:candidates).slice(0,6))include(x)
+ else for(const kind of ['RESULT_CANDIDATE','REGISTER','TASK_NOT_RESULT','OVERVIEW']){
   const paths=kind==='RESULT_CANDIDATE'||kind==='TASK_NOT_RESULT'?anchors:read
   for(const p of paths.filter(p=>bestForFile(p)?.kind===kind).slice(0,kind==='RESULT_CANDIDATE'||kind==='TASK_NOT_RESULT'?2:1)){
    const x=bestForFile(p);if(x)include(x)

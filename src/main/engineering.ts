@@ -70,7 +70,7 @@ export async function extractDocument(root:string,args:unknown){
 }
 export async function readPdfBytes(bytes:Buffer,startPage:number,pageCount:number){
  const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs')
- const require=createRequire(import.meta.url)
+ const require=createRequire(typeof __filename==='string'?__filename:import.meta.url)
  const pdfRoot=path.dirname(require.resolve('pdfjs-dist/package.json'))
  const loading=pdfjs.getDocument({standardFontDataUrl:path.join(pdfRoot,'standard_fonts')+path.sep,cMapUrl:path.join(pdfRoot,'cmaps')+path.sep,cMapPacked:true,data:new Uint8Array(bytes),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:true})
  try{
