@@ -122,10 +122,17 @@ async function main(){
   assert.ok(fs.readFileSync(join(evidence,'desktop-process.log'),'utf8').includes('DCH15_NATIVE_CONSENT declined'),'native dialog did not report cancellation');
   assert.equal(requests.filter(body=>JSON.stringify(body.messages).includes(goal)).length,before,'declined evidence was passed to a model');
   const allow=clickDialog('Разрешить чтение репозитория GitHub?','Разрешить чтение');
+  const reports=page.getByText('Открыть отчёт',{exact:true});
+  const reportCount=await reports.count();
   await ask(goal);await allow;
-  const expand=page.getByText('Открыть отчёт',{exact:true}).last();
-  await expand.waitFor({timeout:100000});
-  await expand.click();
+  for(let n=0;n<200;n++){
+   if(fixtureError)throw fixtureError;
+   if(await reports.count()>reportCount)break;
+   await wait(450);
+  }
+  assert.ok(await reports.count()>reportCount,'no new audit report after the approved read');
+  assert.ok(requests.some(r=>JSON.stringify(r.messages).includes('TASK_NOT_RESULT')),'audit evidence did not reach the model');
+  await reports.last().click();
   const prior=requests.length;
   await page.getByRole('button',{name:'Предпросмотр для GitHub'}).last().click();
   const pre=page.locator('details[open] pre').filter({hasText:'[путь скрыт]'}).last();

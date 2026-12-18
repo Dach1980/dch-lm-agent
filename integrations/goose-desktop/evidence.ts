@@ -80,7 +80,8 @@ export async function collectEvidence(g:PublicGrant,goal:string,signal:AbortSign
  const terms=new Set(tokenize(q).map(term).filter(Boolean))
  const score=(s:string)=>new Set(tokenize(s).map(term).filter(w=>terms.has(w))).size
  const evidenceWeight=(x:(typeof candidates)[number])=>score(x.body)+(x.kind==='RESULT_CANDIDATE'?
-  (/(?:actual output|exit [0-9]|реальный результат|фактический результат|tests?\s+\d|pass\s+\d|испытан.*(?:PASS|FAIL))/iu.test(x.body)?5:0):0)
+  (/(?:actual output|фактический результат|tests?\s+\d.{0,60}pass\s+\d|тестов\s+\d.{0,60}прошло\s+\d)/iu.test(x.body)?12:
+   /(?:exit [0-9]|реальный результат|испытан.*(?:PASS|FAIL))/iu.test(x.body)?3:0):0)
  const bySnippet=(a:(typeof candidates)[number],b:(typeof candidates)[number])=>evidenceWeight(b)-evidenceWeight(a)||a.start-b.start
  const bestForFile=(p:string)=>candidates.filter(x=>x.path===p).sort(bySnippet)[0]
  const anchors=[...new Set(byName.map(x=>x.path))].sort((a,b)=>score(searchWords(b))-score(searchWords(a)))
