@@ -1,0 +1,145 @@
+name: DCH Desktop 15 recheck
+on:
+  push:
+    branches: ['integration/goose15-recheck-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Fetch and verify pinned upstream
+        shell: pwsh
+        run: |
+          $cfg = Get-Content integrations/goose-desktop/upstream.json -Raw | ConvertFrom-Json
+          git clone --depth 1 --branch $cfg.tag $cfg.remote upstream
+          if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+          if ((git -C upstream rev-parse HEAD).Trim() -ne $cfg.sha) { throw 'Upstream SHA mismatch' }
+          Invoke-WebRequest "$($cfg.remote)/releases/download/$($cfg.tag)/$($cfg.runtimeAsset)" -OutFile runtime.zip
+          if ((Get-FileHash runtime.zip).Hash.ToLowerInvariant() -ne $cfg.runtimeSha256) { throw 'Runtime SHA mismatch' }
+          Expand-Archive runtime.zip runtime
+          $run = Get-ChildItem runtime -Filter goose.exe -Recurse
+          if (@($run).Count -ne 1) { throw 'Expected one goose.exe' }
+          New-Item upstream/ui/desktop/src/bin -ItemType Directory -Force | Out-Null
+          Copy-Item $run.FullName upstream/ui/desktop/src/bin/goose.exe
+          & $run.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw 'Goose runtime failed' }
+      - name: Prove upstream mode remapping without sending a prompt
+        shell: pwsh
+        run: node integrations/goose-desktop/probe-mode.cjs "upstream/ui/desktop/src/bin/goose.exe"
+      - name: Wait for the pinned source build to produce the runtime
+        shell: pwsh
+        env:
+          ACTIONS_READ_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:ACTIONS_READ_TOKEN"; "X-GitHub-Api-Version" = "2022-11-28" }
+          $base = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/50249953157"
+          for ($i=0; $i -lt 36; $i++) {
+            $run = Invoke-RestMethod $base -Headers $headers
+            if ($run.head_sha -ne '4c3561f75ae5200925cb449166fe2cf8b3684959') { throw 'Unexpected runtime run identity' }
+            $artifacts = Invoke-RestMethod "$base/artifacts" -Headers $headers
+            if ($artifacts.artifacts | Where-Object name -eq 'locked-goose-runtime-internal') { exit 0 }
+            if ($run.status -eq 'completed') { throw 'Pinned run completed without the required runtime' }
+            Start-Sleep -Seconds 15
+          }
+          throw 'Timed out waiting for the runtime'
+      - uses: actions/download-artifact@v4
+        with:
+          name: locked-goose-runtime-internal
+          run-id: 50249953157
+          github-token: ${{ github.token }}
+          path: locked-runtime
+      - name: Verify identical locked runtime from the source build
+        shell: pwsh
+        run: |
+          if ((Get-FileHash integrations/goose-desktop/runtime-overlay.patch).Hash.ToLowerInvariant() -ne '3439b0e46cc73057c622489bf2b935143b0707ae13b1233c53374978cd4d350c') { throw 'Runtime source patch changed' }
+          $exe = Get-ChildItem locked-runtime -Filter goose.exe -Recurse
+          $manifest = Get-ChildItem locked-runtime -Filter runtime-exe.sha256 -Recurse
+          if (@($exe).Count -ne 1 -or @($manifest).Count -ne 1) { throw 'Missing runtime checksums' }
+          $digest = (Get-Content $manifest.FullName -Raw).Trim()
+          if ((Get-FileHash $exe.FullName).Hash.ToLowerInvariant() -ne $digest) { throw 'Runtime artifact digest mismatch' }
+          Copy-Item $exe.FullName upstream/ui/desktop/src/bin/goose.exe -Force
+          Copy-Item $manifest.FullName goose15-dch-evidence/runtime-exe.sha256 -Force
+      - name: Apply minimal DCH overlay and prepare tools
+        shell: pwsh
+        run: |
+          git -C upstream apply --check ../integrations/goose-desktop/dch-overlay.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Patch does not match pinned source' }
+          git -C upstream apply ../integrations/goose-desktop/dch-overlay.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Patch failed' }
+          foreach ($ext in @('ico','png')) {
+            [IO.File]::WriteAllBytes((Join-Path $PWD "upstream/ui/desktop/src/images/icon.$ext"), [Convert]::FromBase64String((Get-Content "integrations/goose-desktop/branding/icon.$ext.b64" -Raw)))
+          }
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'DCH dependencies failed' }
+          node integrations/goose-desktop/build-bridge.cjs upstream/ui/desktop/src/bin
+          if ($LASTEXITCODE -ne 0) { throw 'DCH bridge failed' }
+          node integrations/goose-desktop/smoke-report.cjs upstream/ui/desktop/src/bin/dch-main.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'DCH report contract failed' }
+          Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/win-x64/node.exe" -OutFile upstream/ui/desktop/src/bin/dch-node.exe
+          if ((Get-FileHash upstream/ui/desktop/src/bin/dch-node.exe).Hash.ToLowerInvariant() -ne '48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e') { throw 'Node SHA mismatch' }
+          node scripts/build-connect02.cjs upstream/ui/desktop/src/bin/legacy-dch-agent
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy connector failed' }
+      - name: Build DCH on Goose Desktop
+        shell: bash
+        env:
+          ELECTRON_PLATFORM: win32
+          ELECTRON_ARCH: x64
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.30.3
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git config --global --add url."https://github.com/".insteadOf "git@github.com:"
+          git config --global --add url."https://github.com/".insteadOf "git+ssh://git@github.com/"
+          cd upstream/ui/desktop
+          pnpm install --frozen-lockfile
+          node scripts/build-main.js
+          node scripts/prepare-platform-binaries.js
+          pnpm run package --platform=win32 --arch=x64
+          test -f 'out/DCH Local-win32-x64/DCH Local.exe'
+          test -f 'out/DCH Local-win32-x64/resources/bin/dch-main.cjs'
+      - name: Confirm real Windows chat, public sources, consent and report preview
+        shell: pwsh
+        run: node integrations/goose-desktop/smoke-dch.cjs upstream
+      - name: Compose one verified Windows ZIP (not a release)
+        shell: pwsh
+        run: |
+          $desktop='upstream/ui/desktop/out/DCH Local-win32-x64'
+          Copy-Item integrations/goose-desktop/GOOSE-LICENSE.txt "$desktop/"
+          Copy-Item integrations/goose-desktop/README.md "$desktop/START-HERE-RU.md"
+          Copy-Item integrations/goose-desktop/dch-overlay.patch,integrations/goose-desktop/runtime-overlay.patch "$desktop/"
+          Copy-Item integrations/goose-desktop/upstream.json "$desktop/"
+          Copy-Item goose15-dch-evidence/dch15-windows.png,goose15-dch-evidence/runtime.json "$desktop/"
+          Copy-Item goose15-dch-evidence/acp-mode.json,goose15-dch-evidence/runtime-exe.sha256 "$desktop/"
+          Copy-Item upstream/crates/goose-mcp/licenses "$desktop/goose-mcp-licenses" -Recurse
+          Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/LICENSE" -OutFile "$desktop/NODE-LICENSE.txt"
+          $target="DCH-Local-15-$($env:GITHUB_SHA.Substring(0,7))-Windows-x64.zip"
+          Push-Location $desktop
+          & 7z a -tzip "$env:GITHUB_WORKSPACE/$target" '*'
+          if ($LASTEXITCODE -ne 0) { throw 'ZIP build failed' }
+          Pop-Location
+          & 7z t "$target"
+          if ($LASTEXITCODE -ne 0) { throw 'ZIP invalid' }
+          (Get-FileHash "$target" -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$target.sha256"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dch-15-windows-evidence
+          path: goose15-dch-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dch-local-15-windows-x64
+          path: DCH-Local-15-*-Windows-x64.zip*
+          if-no-files-found: error
+          retention-days: 14

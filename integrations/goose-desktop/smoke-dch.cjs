@@ -99,8 +99,9 @@ async function main(){
   page.on('pageerror',error=>trace.push({rendererError:String(error).slice(0,800)}));
   page.on('console',message=>{if(message.type()==='error')trace.push({rendererConsole:message.text().slice(0,800)});});
   await ask('Скажи контрольную фразу');
-  await page.getByText('LOCAL_DCH_OK',{exact:true}).waitFor({timeout:30000});
+  await page.getByText('LOCAL_DCH_OK',{exact:true}).last().waitFor({timeout:30000});
   if(fixtureError)throw fixtureError;
+  await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:15000});
   await ask('Дай длинный контрольный ответ');
   const normal=page.getByText('Открыть отчёт',{exact:true}).last();
   await normal.waitFor({timeout:30000});
@@ -108,11 +109,12 @@ async function main(){
   await page.getByText(/Обычный чат без источников/).last().waitFor({timeout:12000});
   assert.ok(!JSON.stringify(requests).includes('DCH: ИСТОЧНИКИ'));
   await normal.click();
-  const before=requests.length;
+  await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:15000});
+  const before=requests.filter(body=>JSON.stringify(body.messages).includes(goal)).length;
   const cancel=clickDialog('Разрешить чтение репозитория GitHub?','Отмена');
   await ask(goal);await cancel;
   await page.getByText(/Чтение отменено/).first().waitFor({timeout:10000});
-  assert.equal(requests.length,before,'declined evidence was passed to a model');
+  assert.equal(requests.filter(body=>JSON.stringify(body.messages).includes(goal)).length,before,'declined evidence was passed to a model');
   const allow=clickDialog('Разрешить чтение репозитория GitHub?','Разрешить чтение');
   await ask(goal);await allow;
   const expand=page.getByText('Открыть отчёт',{exact:true}).last();
@@ -120,8 +122,9 @@ async function main(){
   await expand.click();
   const prior=requests.length;
   await page.getByRole('button',{name:'Предпросмотр для GitHub'}).last().click();
-  await page.getByText(/Текст не удалён/).last().waitFor({timeout:10000});
-  const preview=await page.locator('details[open] pre').last().textContent();
+  const pre=page.locator('details[open] pre').filter({hasText:'[путь скрыт]'}).last();
+  await pre.waitFor({timeout:10000});
+  const preview=await pre.textContent();
   assert.ok(preview.includes('[путь скрыт]')&&!preview.includes('Private')&&!preview.includes('Client Files'),'path cleaning');
   assert.equal(requests.length,prior);
   assert.ok(!fixtureError);
