@@ -417,7 +417,7 @@ function projectJobBody(body:HTMLElement,j:LocalJobView){
   label.textContent='Неполные или недоступные материалы';out.textContent=j.project.warnings.join('\n');more.append(label,out);body.append(more)}
  if(['DONE','PARTIAL'].includes(j.status)){
   const save=document.createElement('button');save.type='button';save.textContent='Сохранить черновик…'
-  save.onclick=()=>void project11API('save',{id:j.runId,revision:j.revision}).catch(e=>alert(String(e)))
+  save.onclick=()=>{save.disabled=true;void project11API('save',{id:j.runId,revision:j.revision}).catch(e=>alert(String(e))).finally(()=>{save.disabled=false})}
   body.append(save)
  }
 }

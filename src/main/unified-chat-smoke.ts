@@ -48,7 +48,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   }catch{bad=true;res.writeHead(500).end()}
  })
  const js=<T>(fn:string)=>contents.executeJavaScript(fn) as Promise<T>
- const evaluate=(body:string)=>js<boolean>(`(async()=>{
+ const evaluate=(body:string)=>js<boolean|string>(`(async()=>{
   const el=id=>document.getElementById(id)
   const wait=async(f)=>{for(let n=0;n<200;n++){if(f())return true;await new Promise(r=>setTimeout(r,50))}return false}
   const click=id=>el(id).click()
@@ -63,24 +63,29 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    confirm:async kind=>{if(kind==='save'){saves++;return 1}if(kind==='revoke'){revocations++;return 0}approvals++;return 1}
   })
   await new Promise<void>(resolve=>{contents.once('did-finish-load',()=>resolve());contents.reload()})
-  if(!await evaluate(`
-   if(!await wait(()=>el('newChat')?.onclick&&el('chatList').textContent.includes('Сохранённый чат 69d701b')))return false
-   if(!el('activeSource').hidden||['profile','engine','buildIdentity','autoRoute','openLab'].some(x=>el(x).getClientRects().length))return false
-   if(!document.querySelector('[aria-label="Добавить источник"]'))return false
-   click('newChat')
-   if(!await wait(()=>el('chat').querySelector('.empty')))return false
+  const first=await evaluate(`
+   if(!await wait(()=>el('newChat')?.onclick&&el('chatList').textContent.includes('Сохранённый чат 69d701b')))return "migration-history"
+   if(!el('activeSource').hidden||['profile','engine','buildIdentity','autoRoute','openLab'].some(x=>el(x).getClientRects().length))return "hidden-controls"
+   if(!document.querySelector('[aria-label="Добавить источник"]'))return "add-control"
+   window.alert=()=>{document.body.dataset.smokeAlert='1'}
+   click('newChat');await new Promise(r=>setTimeout(r,150))
+   if(!await wait(()=>el('chat').querySelector('.empty')))return "new-chat"
    el('sourceMenu').open=true;click('addSourceFolder')
-   if(!await wait(()=>el('activeSourceName').textContent==='Музей А'))return false
+   if(!await wait(()=>el('activeSourceName').textContent==='Музей А'&&el('chat').textContent.includes('Задайте вопрос')))return "folder-scope"
    send('По выставке M-18 сравни открытие и доступ. Подготовь письмо с таблицей и источниками.')
-   if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"] table')))return false
+   if(!await wait(()=>el('chat').querySelector('[data-project-state="DONE"] table')))return "first-result"
    const panel=el('chat').querySelector('[data-project-state="DONE"]')
-   if(!panel.textContent.includes('14:00')||!panel.textContent.includes('15:00')||!panel.textContent.includes('13:30'))return false
+   if(!panel.textContent.includes('14:00')||!panel.textContent.includes('15:00')||!panel.textContent.includes('13:30'))return "requested-values"
    const evidence=[...panel.querySelectorAll('details button')].filter(x=>x.textContent.includes('строки'))
-   if(evidence.length!==2)return false
-   evidence[0].click();if(!await wait(()=>[...document.querySelectorAll('dialog[open] h3')].some(x=>x.textContent.includes('строки'))))return false
+   if(evidence.length!==2)return "source-count"
+   evidence[0].click();if(!await wait(()=>[...document.querySelectorAll('dialog[open] h3')].some(x=>x.textContent.includes('строки'))))return "open-source"
    document.querySelector('dialog[open]').close()
    return true
-  `))throw Error('UNIFIED_UI_FIRST_QUESTION')
+  `)
+  if(first!==true){
+   const info=await js<{state:string;alert:string}>(`({state:document.querySelector('[data-project-state]')?.dataset.projectState??'none',alert:document.body.dataset.smokeAlert??'0'})`)
+   throw Error('UNIFIED_UI_FIRST_QUESTION '+first+' posts='+posts+' invalid='+Number(bad)+' state='+info.state+' alert='+info.alert)
+  }
   if(posts!==1||approvals!==0||!sawA||bad)throw Error('UNIFIED_UI_ROUTE_OR_APPROVAL')
   const pic=(await contents.capturePage()).resize({width:1040}).toJPEG(76)
   if(pic.length<1500||pic.length>180000)throw Error('UNIFIED_UI_CAPTURE')
@@ -90,7 +95,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    send('А что из этого нужно уточнить?')
    if(!await wait(()=>el('chat').querySelectorAll('[data-project-state="DONE"]').length===2))return false
    const save=[...el('chat').querySelectorAll('button')].find(x=>x.textContent==='Сохранить черновик…');save.click()
-   return true
+   return await wait(()=>!save.disabled)
   `))throw Error('UNIFIED_UI_FOLLOWUP')
   if(Number(posts)!==2||!followup||saves!==1)throw Error('UNIFIED_UI_FOLLOWUP_OR_SAVE')
   if(!await evaluate(`
