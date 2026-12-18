@@ -149,14 +149,17 @@ function addTool(name: string, args: string) {
 }
 
 type LocalJobView={runId:string;revision:string;status:string;goal:string;text:string;plan:string[];mcp:boolean;shared?:boolean;
+ phase:'plan'|'execute';canStart:boolean;editable:boolean;running:boolean;completed:number;totalSteps:number;
+ budget:{requests:number;outputTokens:number;maxInputCharsPerRequest:number;requestLimit:number};parts:{id:string;title:string;answer:string;unverified:boolean}[];
  answer?:string;quotes?:{source:string;quote:string}[];requests:number;durationMs:number;model:string;tokens:unknown;reason?:string}
-let localEdit:LocalJobView|undefined
+let localEdit:{job:LocalJobView;kind:'edit'|'append'}|undefined
+const isLocalJob=(engine:string)=>engine==='native-job'||engine==='native-single-job'
 let localSelected=''
 let localDraw=0
 const jobApi=(action:string,data?:unknown)=>api.localJob(inp('profile').value,action,data)
 async function drawLocalJob(){
  const gen=++localDraw, box=$('missionState'), engine=inp('engine').value
- if(engine!=='native-job')return
+ if(!isLocalJob(engine))return
  try{
   const rows=await jobApi('list') as {runId:string;label:string;status:string}[]
   if(gen!==localDraw||inp('engine').value!==engine)return
@@ -173,9 +176,10 @@ async function drawLocalJob(){
   p.textContent=[j.goal,j.status+' · '+j.runId+' @ '+j.revision,
    ...j.plan.map((x,i)=>(i+1)+'. '+x),
    'Разрешение: только локальная LM Studio. Без инструментов, публикации или внешней сети.',
-   'Оценка: 1 запрос · данные '+(j.goal.length+j.text.length)+' зн. · предел вывода 2400 токенов',
+   'Выполнено этапов: '+j.completed+'/'+j.totalSteps,
+   'Лимит следующей фазы: '+j.budget.requests+' генераций и столько же проверок модели, до '+j.budget.outputTokens+' токенов ответа; до '+j.budget.maxInputCharsPerRequest+' знаков на запрос. Общий предел: '+j.budget.requestLimit+' генераций.',
    'Модель: '+j.model+' · запросов: '+j.requests+' · вызовов инструментов: 0 · '+j.durationMs+' мс · токены: '+JSON.stringify(j.tokens),
-   ...(j.reason?[j.reason]:[])].join('\n')
+   ...(j.reason?[j.reason==='DISPATCH_NOT_REPLAYED'?'Ответ на отправленный запрос не подтверждён. Автоповтора нет; завершённые этапы доступны ниже.':j.reason]:[])].join('\n')
   box.append(p)
   const button=(label:string,action:()=>Promise<unknown>)=>{
    const b=document.createElement('button');b.type='button';b.textContent=label
@@ -183,18 +187,24 @@ async function drawLocalJob(){
     .catch(e=>alert(String(e))).finally(()=>{b.disabled=false;void drawLocalJob()})};box.append(b)
   }
   const opts={id:j.runId,revision:j.revision}
-  if(j.status==='APPROVAL'||j.status==='MODEL')button('Остановить',()=>jobApi('stop',opts))
-  else if(!j.requests&&['READY','FAILED','DENIED','CANCELLED'].includes(j.status)){
-   button(j.status==='READY'?'Подтвердить и выполнить':'Продолжить',()=>jobApi('start',opts))
-   button('Править план в поле чата',async()=>{
-    localEdit=j
-    inp('input').value=j.plan.join('\n');inp('input').dispatchEvent(new Event('input'));inp('input').focus()
-    $('engineHint').textContent='Отредактируйте шаги по одному на строку и нажмите отправку для сохранения.'
-   })
+  const compose=(kind:'edit'|'append',value:string,hint:string)=>{
+   localEdit={job:j,kind};inp('input').value=value;inp('input').dispatchEvent(new Event('input'))
+   inp('input').focus();$('engineHint').textContent=hint
+  }
+  if(j.running)button('Остановить после текущего этапа',()=>jobApi('stop',opts))
+  else{
+   if(j.canStart)button(j.phase==='plan'?'Составить план в LM Studio':j.completed?'Подтвердить продолжение':'Подтвердить и выполнить',()=>jobApi('start',opts))
+   if(j.editable)button(j.plan.length?'Править план в поле чата':'Задать свой план',async()=>compose('edit',j.plan.join('\n'),'Один шаг на строку. Отправка сохраняет план, но не запускает его.'))
+   if(j.status==='NEEDS_SOURCE')button('Добавить материал в поле чата',async()=>compose('append','','Вставьте запрошенный материал. Отправка создаст новую ревизию без запуска.'))
+  }
+  for(const part of j.parts){
+   const details=document.createElement('details'),title=document.createElement('summary'),out=document.createElement('div')
+   title.textContent='✓ '+part.title+(part.unverified?' · часть цитат не совпала':'')
+   out.style.whiteSpace='pre-wrap';out.textContent=part.answer;details.append(title,out);box.append(details)
   }
   if(j.answer){
    const report=document.createElement('details')
-   const title=document.createElement('summary');title.textContent='Открыть локальный ответ'
+   const title=document.createElement('summary');title.textContent=j.status==='NEEDS_SOURCE'?'Какой источник нужен':'Открыть локальный ответ';report.open=j.status==='NEEDS_SOURCE'
    const body=document.createElement('div');body.style.whiteSpace='pre-wrap';body.textContent=j.answer
    for(const q of j.quotes??[]){const c=document.createElement('blockquote');c.textContent=(q.source==='text'?'Материал: ':'Сообщение: ')+q.quote;body.append(c)}
    report.append(title,body);box.append(report)
@@ -210,8 +220,8 @@ async function sendLocalJob(input:string){
  const edit=localEdit
  setBusy(true)
  try{
-  const r=await (edit?jobApi('edit',{id:edit.runId,revision:edit.revision,plan:input.split(/\r?\n/).filter(x=>x.trim())}):
-   jobApi('create',{goal,text:rest.join('\n\n')})) as {runId:string}
+  const r=await (edit?jobApi(edit.kind,{id:edit.job.runId,revision:edit.job.revision,...(edit.kind==='append'?{text:input}:{plan:input.split(/\r?\n/).filter(x=>x.trim())})}):
+   jobApi('create',{goal,text:rest.join('\n\n'),mode:inp('engine').value==='native-single-job'?'single':'planned'})) as {runId:string}
   localSelected=r.runId;localEdit=undefined
   if(!edit){
    chat.messages.push({role:'user',content:goal},{role:'assistant',content:'Черновик '+r.runId+' создан. План, запуск и отчёт доступны в карточке поручения.'})
@@ -413,7 +423,7 @@ async function refreshMissions(){
  }catch(e){$('missionState').textContent=String(e)}
 }
 pick.onchange=()=>{
- if(inp('engine').value==='native-job'){localSelected=pick.value;localEdit=undefined;void drawLocalJob();return}
+ if(isLocalJob(inp('engine').value)){localSelected=pick.value;localEdit=undefined;void drawLocalJob();return}
  const r=missions.find(x=>x.id===pick.value)
  inp('input').value=r&&!r.finished?r.goal:''
  inp('input').dispatchEvent(new Event('input'))
@@ -421,8 +431,8 @@ pick.onchange=()=>{
 }
 function engineView(){
   const engine=inp('engine').value
-  $('missionBox').hidden=engine!=='plan'&&engine!=='native-job'
-  inp('missionFiles').parentElement!.hidden=engine==='native-job'
+  $('missionBox').hidden=engine!=='plan'&&!isLocalJob(engine)
+  inp('missionFiles').parentElement!.hidden=isLocalJob(engine)
   pick.disabled=busy
   inp('missionFiles').disabled=busy||!!pick.value
   const native=engine==='native'
@@ -436,7 +446,7 @@ function engineView(){
   inp('resetGoose').disabled=busy
   inp('reviewTask').disabled=busy
   $('engineHint').textContent=native?'Центр заданий и чат используют DCH Native · LM Studio':
-    engine==='native-job'?'Локальное поручение: сначала план, затем отдельное подтверждение':engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
+    isLocalJob(engine)?'Локальное поручение: сначала план, затем отдельное подтверждение':engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
     blind?'Встроенный MCP · отдельная сессия без прежнего вердикта':
     engine==='goose'?'Goose помнит текущую сессию до 15 минут бездействия':'Codex · отдельный запрос · чтение'
   inp('engine').disabled=busy
@@ -477,7 +487,7 @@ async function send() {
   const text = (($('input') as HTMLTextAreaElement).value).trim()
   if (!text && !atts.length) return
   const engine=inp('engine').value
-  if(engine==='native-job')return sendLocalJob(text)
+  if(isLocalJob(engine))return sendLocalJob(text)
   if(engine!=='native')return sendExternal(engine,text)
   if(/^\/bionic-report\b/i.test(text)){
     if(atts.length)return alert('Уберите вложения. Отправляется только текст отчёта.')

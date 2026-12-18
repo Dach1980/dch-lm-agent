@@ -1,5 +1,4 @@
-import {localJobs} from './local-job'
-import {localId,localJobId} from '../shared/local-job'
+import {localJobs,withLocalJobs} from './local-job'
 import {SwitchFailure} from './switch-failure'
 import { resources } from './resources'
 import {workbookEngine} from './workbook'
@@ -51,28 +50,7 @@ async function startConnect02(){
    model:()=>{const value=loadSettings().model;return /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,119}$/.test(value)?value:'unknown'},
    list:listDesktopJobs,
   })
-  const running=await serveLocal(pair,__DCH_MAIN_BUILD__,async(op,id,selection,draft)=>{
-   if(op==='dch_create_job')return localTasks.create(draft,true)
-   if(op==='dch_run_job'&&selection){
-    const id=localJobId(selection.jobId)
-    if(id)return localTasks.start(id,selection.revision,true)
-   }
-   if((op==='dch_status'||op==='dch_result')&&localId(id)){
-    const r=localTasks.view(id,false,op==='dch_result')
-    if(r.status!=='NOT_FOUND')return r
-   }
-   const answer=await invoke(op,id,selection)
-   if(op==='dch_list_jobs'){
-    const local=localTasks.list()
-    if(local.length){
-     const old=Array.isArray(answer.jobs)?answer.jobs:[]
-     const jobs=[...local,...old]
-     while(JSON.stringify({jobs}).length>1800&&jobs.length>local.length)jobs.pop()
-     return {status:'OK',jobs,truncated:Boolean(answer.truncated)||jobs.length<local.length+old.length,switchStatus:answer.status}
-    }
-   }
-   return answer
-  })
+  const running=await serveLocal(pair,__DCH_MAIN_BUILD__,withLocalJobs(localTasks,invoke,()=>!!win&&!win.isDestroyed()&&!connectorClosing))
   if(connectorClosing)running.close()
   else connector=running
  }catch(e){if(smokeDir)fs.appendFileSync(path.join(smokeDir,'startup.log'),'DCH_CONNECT02_START_FAILED '+String(e)+'\n')}
@@ -530,8 +508,8 @@ const localTasks=localJobs(()=>{
 },async j=>{
  if(!win||win.isDestroyed())return false
  win.show();win.focus()
- const r=await dialog.showMessageBox(win,{type:'question',message:'Запустить локальное поручение в LM Studio?',detail:
-  [j.goal,...j.plan.map((x,i)=>(i+1)+'. '+x),'Модель: '+j.model,'Переданный текст: '+j.text.length+' зн. Никаких внешних действий. Локальный отчёт не передаётся по MCP.',j.text].join('\n'),
+ const r=await dialog.showMessageBox(win,{type:'question',message:j.phase==='plan'?'Разрешить LM Studio составить план?':'Выполнить оставшиеся этапы в LM Studio?',detail:
+  [j.goal,...j.plan.map((x,i)=>(j.completed+i+1)+'. '+x),'Модель: '+j.model,'Лимит этой фазы: '+j.budget.requests+' генераций, до '+j.budget.outputTokens+' токенов ответа; до '+j.budget.maxInputCharsPerRequest+' знаков на запрос.','Переданный текст: '+j.text.length+' зн. Никаких внешних действий. Локальный отчёт не передаётся по MCP.',j.text].join('\n'),
   buttons:['Запустить локально','Отклонить'],defaultId:1,cancelId:1})
  return r.response===0
 },()=>{if(win&&!win.isDestroyed())win.webContents.send('local-job:update')})
@@ -542,8 +520,9 @@ ipcMain.handle('local-job',async(event,profile:string,action:string,value:any)=>
   case 'list':return localTasks.list(true)
   case 'view':return localTasks.view(value.id,true,true)
   case 'start':return localTasks.start(value.id,value.revision)
-  case 'edit':return localTasks.edit(value.id,value.revision,value.plan,value.content)
-  case 'stop':return localTasks.stop(value.id)
+  case 'edit':return localTasks.edit(value.id,value.revision,value.plan)
+  case 'append':return localTasks.append(value.id,value.revision,value.text)
+  case 'stop':return localTasks.stop(value.id,value.abort===true)
   case 'share':{
    const r=localTasks.view(value.id,true,true)
    if(!('answer' in r)||typeof r.answer!=='string'||!r.mcp||!win||win.isDestroyed())throw Error('Нет локального отчёта')

@@ -51,10 +51,10 @@ async function main(){
   if(rejected?.status!=='BLOCKED'||rejected.reason!=='REFRESH_QUEUE_OR_REVISION_CHANGED')throw Error('Unlisted job must be blocked before consent')
 
   const draft=await call('dch_create_job',{goal:'Сопоставь выдержки, не отправляя письмо',text:'Источник A: срок 12 дней. Источник B: срок 14 дней.'})
-  if(draft?.status!=='READY'||!draft.plan?.length||draft.estimatedRequests!==1||!draft.permissions?.length)throw Error('Local draft preview failed')
+  if(draft?.status!=='DRAFT'||draft.plan?.length||draft.budget?.requests!==1||draft.requests!==0||!draft.permissions?.length)throw Error('Local draft preview failed')
   if((await call('dch_list_jobs')).jobs?.[0]?.jobId!==draft.jobId)throw Error('Draft not present in local queue')
   const view=await call('dch_status',{runId:draft.runId})
-  if(view.status!=='READY'||view.requests!==0||view.revision!==draft.revision||view.goal||view.text)throw Error('Draft unexpectedly dispatched or exposed')
+  if(view.status!=='DRAFT'||view.requests!==0||view.revision!==draft.revision||view.goal||view.text)throw Error('Draft unexpectedly dispatched or exposed')
   if((await call('dch_run_job',{jobId:draft.jobId,revision:'0'.repeat(40)})).status!=='BLOCKED')throw Error('Stale draft accepted')
 
   for(let i=0;i<10;i++){

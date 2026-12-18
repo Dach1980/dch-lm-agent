@@ -61,11 +61,17 @@ export function missionStore(root:string,project:string,existingScope?:string){
 }
 // Derive stable keys for both new and v1 checkpoints without changing their format.
 export const missionStepId=(runId:string,index:number)=>`${runId}:${index+1}`
-// Leave ordinary creative tasks unaffected.
-export function preliminaryMissionPlan(hasMaterials:boolean){
- return [hasMaterials?'Сверить цель с предоставленными материалами; выделить факты, цитаты и пробелы.':'Выделить факты из сообщения; запросить источник, если его не хватает.',
-  'Подготовить ответ по цели; отделить выводы, ограничения и действия, которые не выполнялись.']
+const checkpointState=Annotation.Root({next:Annotation<number>()})
+/** The node records its result before returning the next index. Caller owns the durable checkpoint. */
+export async function checkpointedMissionSteps(next:number,total:number,run:(index:number)=>Promise<boolean>,paused:()=>boolean){
+ const route=({next}:typeof checkpointState.State)=>next<total&&!paused()?'work':END
+ return new StateGraph(checkpointState)
+  .addNode('work',async({next})=>await run(next)?{next:next+1}:{next:total})
+  .addConditionalEdges(START,route)
+  .addConditionalEdges('work',route)
+  .compile().invoke({next},{recursionLimit:12})
 }
+// Leave ordinary creative tasks unaffected.
 function requestsCodeAudit(goal:string){
  return /(?:аудит|экспертиз|ревью|исследован|анализ|проверь|изучи).{0,90}(?:исходник|код(?:а|овой|(?=\s|$))|репозитор|архитектур)|(?:code|source|repository|architecture).{0,50}(?:audit|review|analysis)|(?:audit|review|analy[sz]e).{0,60}(?:code|source|repository|architecture)/iu.test(goal.replace(/\s+/g,' '))
 }
