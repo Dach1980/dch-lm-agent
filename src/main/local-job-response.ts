@@ -3,12 +3,17 @@ import {zodToJsonSchema} from 'zod-to-json-schema'
 import {localStepSchema,planBounds} from '../shared/local-job'
 
 const planner=z.object({steps:z.array(localStepSchema).max(planBounds.steps),question:z.string().trim().max(planBounds.questionChars)}).strict()
+const reference=z.string().min(1).max(64)
 const step=z.object({state:z.enum(['DONE','NEEDS_SOURCE']),answer:z.string().trim().min(1).max(6000),
- quotes:z.array(z.object({source:z.enum(['goal','text']),quote:z.string().min(1).max(1000)}).strict()).max(12)}).strict()
+ claims:z.array(z.object({kind:z.enum(['DIRECT','CONDITIONAL','UNKNOWN','RECOMMENDATION']),
+  statement:z.string().trim().min(1).max(450),assumptions:z.string().trim().max(250),refs:z.array(reference).max(4)}).strict()).max(8),
+ review:z.array(z.object({prior:reference,decision:z.enum(['RETAIN','REVISE','REJECT','UNKNOWN']),
+  refs:z.array(reference).max(4)}).strict()).max(24)}).strict()
 
-export type Claim=z.infer<typeof step>['quotes'][number]
+export type ModelStep=z.infer<typeof step>
+export type LegacyQuote={source:'goal'|'text';quote:string}
 export type ModelPhase='plan'|'execute'
-export type ModelDiagnostic={code:string;field?:'steps'|'question'|'state'|'answer'|'quotes';index?:number}
+export type ModelDiagnostic={code:string;field?:'steps'|'question'|'state'|'answer'|'claims'|'review';index?:number}
 function format(name:string,schema:z.ZodTypeAny){
  const {$schema:version,...shape}=zodToJsonSchema(schema,{$refStrategy:'none',target:'jsonSchema7'})
  // Keep the portable grammar subset. Text/control-character checks remain authoritative in Zod.
@@ -29,8 +34,8 @@ function valid<T>(schema:z.ZodType<T>,raw:string):T{
  if(result.success)return result.data
  const item=result.error.issues[0]
  const path=item?.path??[], root=path[0]
- const field=root==='steps'||root==='question'||root==='state'||root==='answer'||root==='quotes'?root:undefined
- const index=(field==='steps'||field==='quotes')&&typeof path[1]==='number'?path[1]+1:undefined
+ const field=root==='steps'||root==='question'||root==='state'||root==='answer'||root==='claims'||root==='review'?root:undefined
+ const index=(field==='steps'||field==='claims'||field==='review')&&typeof path[1]==='number'?path[1]+1:undefined
  const subtype=item?.code
  // Never persist Zod messages, input values, unknown keys, or arbitrary path segments.
  const code=subtype==='too_big'?'MODEL_FIELD_TOO_LONG':subtype==='too_small'?'MODEL_FIELD_TOO_SHORT':

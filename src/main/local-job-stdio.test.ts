@@ -15,14 +15,15 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('Desktop SDK STDIO through local
  const pair=path.join(root,'pair Ю');fs.mkdirSync(pair)
  const sha='a'.repeat(40),build={sha,version:'4.0.0-alpha.3.2'}
  const model='local-fixture'
- const posts:{goal:string;previous?:{result:string}[]}[]=[]
+ const posts:{goal:string;previous?:{statement:string}[]}[]=[]
  const server=createServer(async(req,res)=>{
   if(req.url==='/v1/models'&&req.method==='GET'){res.end(JSON.stringify({data:[{id:model}]}));return}
   if(req.url!=='/v1/chat/completions'||req.method!=='POST'){res.writeHead(404).end();return}
   let body='';for await(const chunk of req)body+=chunk
   const p=JSON.parse(JSON.parse(body).messages[1].content);posts.push(p)
   const reply=posts.length===1?{steps:['Выделить подтверждение','Составить короткую записку'],question:''}:
-   {state:'DONE',answer:posts.length===2?'Марина приняла расчёт.':'Итоговая записка',quotes:[]}
+   {state:'DONE',answer:'-',claims:[{kind:'DIRECT',statement:'Марина приняла расчёт.',assumptions:'',refs:[p.fragments[0].id]}],
+    review:posts.length===2?[]:[{prior:p.previous[0].id,decision:'RETAIN',refs:[p.fragments[0].id]}]}
   res.end(JSON.stringify({model,usage:{prompt_tokens:20,completion_tokens:10},choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply)}}]}))
  })
  let svc:Awaited<ReturnType<typeof serveLocal>>|undefined
@@ -51,9 +52,10 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('Desktop SDK STDIO through local
   expect(posts).toHaveLength(1)
   expect(await call('dch_run_job',{jobId,revision:String(plan.revision)})).toMatchObject({status:'STARTED',phase:'execute'})
   await vi.waitFor(()=>expect(tasks.view(runId,true)).toMatchObject({status:'DONE',running:false}))
-  expect(posts[2].previous).toEqual([{step:1,result:'Марина приняла расчёт.'}])
+  expect(posts[2].previous).toMatchObject([{step:1,statement:'Марина приняла расчёт.'}])
   expect(phases).toEqual(['plan','execute'])
-  expect(await call('dch_result',{runId})).toMatchObject({completed:2,requests:3,tokens:{inputTokens:60,outputTokens:30},localReport:true})
+  expect(await call('dch_result',{runId})).toMatchObject({completed:2,requests:3,tokens:{inputTokens:60,outputTokens:30},localReport:true,referenceCoverage:{linked:1,required:1},semanticVerification:'NOT_INDEPENDENTLY_VERIFIED'})
+  expect(JSON.stringify(await call('dch_result',{runId}))).not.toContain('Марина')
  }finally{
   await c.close().catch(()=>{});svc?.close();server.closeAllConnections();server.close()
   if(oldHome===undefined)delete process.env.HOME;else process.env.HOME=oldHome

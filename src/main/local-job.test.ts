@@ -5,13 +5,13 @@ import path from 'node:path'
 import {localJobs} from './local-job'
 import {snapshot} from './jobStore'
 import {executeNativeReview} from './llm'
-import {localJobId} from '../shared/local-job'
+import {localJobId,planBounds} from '../shared/local-job'
 
 let root:string, profile:string
 beforeEach(()=>{root=fs.mkdtempSync(path.join(os.tmpdir(),'dch-plan-'));profile='private'})
 afterEach(()=>fs.rmSync(root,{recursive:true,force:true}))
 const context=()=>({root,key:profile,profile,settings:{baseUrl:'http://127.0.0.1:1235/v1',model:'test-qwen',apiKey:''}})
-type Payload={goal:string;material:string;step?:string;last?:boolean;previous?:{step:number;result:string}[]}
+type Payload={goal:string;material?:string;step?:string;last?:boolean;fragments:{id:string;text:string}[];previous:{id:string;step:number;statement:string}[]}
 function fixture(response:(p:Payload,n:number)=>unknown){
  const posts:Payload[]=[],limits:number[]=[]
  const calls=vi.fn<typeof fetch>(async(url,init)=>{
@@ -36,7 +36,9 @@ function value<T extends object>(r:T){
 }
 const status=async(a:Jobs,id:string,state:string)=>vi.waitFor(()=>expect(a.view(id,true)).toMatchObject({status:state,running:false}))
 const planned=(...steps:string[])=>({steps,question:''})
-const done=(answer:string)=>({state:'DONE',answer,quotes:[]})
+const done=(answer:string)=>({state:'DONE',answer,claims:[],review:[]})
+const direct=(statement:string,...refs:string[])=>({kind:'DIRECT',statement,assumptions:'',refs})
+const check=(prior:string,decision:string,...refs:string[])=>({prior,decision,refs})
 
 it('chat and MCP: same material, different goals, different model-generated plans; planning waits for consent and content is scoped',async()=>{
  const goals=['Определи ответственных и сроки для протокола','Сопоставь основания и подготовь вопрос поставщику']
@@ -70,7 +72,10 @@ it('chat and MCP: same material, different goals, different model-generated plan
 })
 it('persist, stop after first result, reopen and send only the first unstarted step with saved result',async()=>{
  const {ask,posts,limits}=fixture((p,n)=>n===1?planned('Выделить условия','Подготовить письмо'):
-  n===2?done('Проверенный артефакт: срок по второй выдержке 12 суток.'):(expect(p.previous).toEqual([{step:1,result:'Проверенный артефакт: срок по второй выдержке 12 суток.'}]),done('Черновик письма готов')))
+  n===2?{...done('-'),claims:[direct('Срок по второй выдержке 12 суток.',p.fragments[0].id)]}:
+  (expect(p.previous).toMatchObject([{step:1,statement:'Срок по второй выдержке 12 суток.'}]),
+   {...done('-'),claims:[{...direct('Черновик письма: уточнить срок.',p.fragments[0].id),kind:'RECOMMENDATION'}],
+    review:[check(p.previous[0].id,'RETAIN',p.fragments[0].id)]}))
  let id=''
  const a=localJobs(context,async()=>true,()=>{
   const v=a.view(id,true)
@@ -88,15 +93,16 @@ it('persist, stop after first result, reopen and send only the first unstarted s
  await status(restarted,id,'DONE')
  expect(posts).toHaveLength(3);expect(limits).toEqual([850,1800,1800])
  expect(restarted.view(id,true)).toMatchObject({requests:3,completed:2,tokens:{inputTokens:243,outputTokens:66}})
- expect(JSON.stringify(restarted.view(id,false,true))).not.toContain('Черновик письма готов')
+ expect(JSON.stringify(restarted.view(id,false,true))).not.toContain('Черновик письма: уточнить срок.')
  restarted.share(id,rev)
- expect(restarted.view(id,false,true)).toMatchObject({summary:'Черновик письма готов'})
+ expect(restarted.view(id,false,true)).toMatchObject({summary:'Рекомендация: Черновик письма: уточнить срок.'})
 })
 it('missing material creates a new revision without discarding completed results; validates citations',async()=>{
  const {ask,posts}=fixture((p,n)=>n===1?planned('Проверить перечень','Сверить с приложением'):
-  n===2?done('Перечислены насосы'):n===3?{state:'NEEDS_SOURCE',answer:'Пришлите спецификацию насосов.',quotes:[]}:
-  (expect(p.previous?.[0].result).toBe('Перечислены насосы'),expect(p.material).toContain('P-21'),
-   {state:'DONE',answer:'Материал добавлен',quotes:[{source:'text',quote:'P-21'},{source:'text',quote:'лишняя цитата'}]}))
+  n===2?done('Перечислены насосы'):n===3?{...done('Пришлите спецификацию насосов.'),state:'NEEDS_SOURCE'}:
+  (expect(p.previous[0].statement).toBe('Перечислены насосы'),expect(p.fragments.at(-1)?.text).toBe('Спецификация насосов: P-21.'),
+   {...done('-'),claims:[direct('Указана позиция P-21',p.fragments.at(-1)!.id,posts[1].fragments[0].id)],
+    review:[check(p.previous[0].id,'UNKNOWN')]}))
  const a=localJobs(context,async()=>true,()=>{},ask)
  const d=value(a.create({goal:'Сверь перечень оборудования с приложением',text:'Позиции насосов'}))
  a.start(d.runId,d.revision);await status(a,d.runId,'READY')
@@ -109,7 +115,10 @@ it('missing material creates a new revision without discarding completed results
  expect(a.start(d.runId,missing.revision).status).toBe('BLOCKED')
  a.start(d.runId,revised.revision);await status(a,d.runId,'PARTIAL')
  expect(posts).toHaveLength(4)
- expect(a.view(d.runId,true)).toMatchObject({completed:2,quotes:[{quote:'P-21'}]})
+ expect(a.view(d.runId,true)).toMatchObject({completed:2,reason:'MODEL_EVIDENCE_INCOMPLETE',
+  referenceCoverage:{linked:0,required:1,invalidRefs:1},semanticVerification:'NOT_INDEPENDENTLY_VERIFIED',
+  parts:[{answer:'Перечислены насосы'},{evidence:{revision:revised.revision,claims:[{sources:[{text:'Спецификация насосов: P-21.'}]}]}}]})
+ expect(JSON.stringify(a.view(d.runId,true))).not.toContain(posts[1].fragments[0].id)
 })
 it('single step survives; an ambiguous dispatch stays locked after restart; request budget is hard',async()=>{
  const bad=fixture(()=>{throw Error('HTTP connection cut after dispatch')})
@@ -151,4 +160,68 @@ it('a 347f855 snapshot with pending dispatch and usage is not upgraded to a know
  expect(()=>reopened.edit(d.runId,d.revision,['Не разрешать обход блокировки'])).toThrow('STALE_OR_ATTEMPTED')
  expect(reopened.start(d.runId,d.revision)).toMatchObject({reason:'DISPATCH_NOT_REPLAYED'})
  expect(posts).toHaveLength(0)
+})
+
+it('two equally long structured steps: flag only the suspicious ending and preserve the editable revision',async()=>{
+ const ending=(s:string)=>'Сверить '+ 'данные '.repeat(30).slice(0,planBounds.stepChars-8-s.length)+s
+ const complete=ending(' отчёт.'),cut=ending(' для')
+ expect(complete.length).toBe(planBounds.stepChars)
+ expect(cut.length).toBe(complete.length)
+ const {ask,posts}=fixture(()=>planned(complete,cut))
+ const ctl=localJobs(context,async()=>true,()=>{},ask)
+ const d=value(ctl.create({goal:'Подготовь отчёт'}))
+ ctl.start(d.runId,d.revision);await status(ctl,d.runId,'READY')
+ const v=value(ctl.view(d.runId,true))
+ expect(v).toMatchObject({plan:[complete,cut],planWarnings:[2],editable:true,requests:1})
+ expect(value(ctl.view(d.runId,true)).revision).toBe(v.revision)
+ const edited=value(ctl.edit(d.runId,v.revision,[complete,'Подготовить отчёт по результатам сверки.']))
+ expect(edited).toMatchObject({planWarnings:[],requests:1})
+ expect(ctl.start(d.runId,v.revision)).toMatchObject({status:'BLOCKED'})
+ expect(posts).toHaveLength(1)
+})
+
+it.each([
+ {name:'логистика',source:'В журнале: отправлено 6 коробок.\nДоставка не подтверждена.',bad:'Доставлено 6 коробок.',
+  fact:'Отправлено 6 коробок.',assumptions:'Если в каждой коробке по 4 предмета.',conditional:'Всего могло быть 24 предмета.',
+  unknown:'Неизвестно, доставлен ли груз.',recommendation:'Запросить подтверждение доставки.'},
+ {name:'музей',source:'В описи: приобретено 3 работы.\nЦены отдельных работ не указаны.',bad:'Каждая работа стоила 15 единиц.',
+  fact:'Приобретено 3 работы.',assumptions:'Если каждая работа стоила 15 единиц.',conditional:'В таком случае общая цена составила бы 45 единиц.',
+  unknown:'Цена каждой работы неизвестна.',recommendation:'Запросить счета.'}
+])('final review checks an erroneous linked prior against primary fragments: $name',async sample=>{
+ const {ask,posts,limits}=fixture((p,n)=>{
+  if(n===1)return planned('Выделить тезис','Подготовить итоговую записку по источнику')
+  const [a,b]=p.fragments
+  if(n===2)return {...done('-'),claims:[direct(sample.bad,a.id)]}
+  expect(p.last).toBe(true)
+  expect(p.previous).toMatchObject([{step:1,kind:'DIRECT',statement:sample.bad}])
+  expect(p.fragments.map(s=>s.text).join('')).toBe(sample.source)
+  return {...done(sample.bad),claims:[
+   direct(sample.fact,a.id),{kind:'CONDITIONAL',statement:sample.conditional,assumptions:sample.assumptions,refs:[a.id]},
+   {kind:'UNKNOWN',statement:sample.unknown,assumptions:'',refs:[b.id]},
+   {kind:'RECOMMENDATION',statement:sample.recommendation,assumptions:'',refs:[]}
+  ],review:[check(p.previous[0].id,'REJECT',b.id)]}
+ })
+ const ctl=localJobs(context,async()=>true,()=>{},ask)
+ const d=value(ctl.create({goal:'Проверь данные и подготовь итоговую записку',text:sample.source},true))
+ ctl.start(d.runId,d.revision,true);await status(ctl,d.runId,'READY')
+ ctl.start(d.runId,value(ctl.view(d.runId,true)).revision,true);await status(ctl,d.runId,'DONE')
+ const v=ctl.view(d.runId,true)
+ expect(v).toMatchObject({completed:2,requests:3,semanticVerification:'NOT_INDEPENDENTLY_VERIFIED',referenceCoverage:{linked:2,required:2},
+  modelReview:{addressed:1,expected:1,rejected:1},parts:[{unverified:false},{evidence:{review:[{statement:sample.bad,decision:'REJECT',sources:[{text:sample.source.split('\n')[1]}]}]}}]})
+ expect('answer' in v?v.answer:'').not.toContain(sample.bad)
+ expect('answer' in v?v.answer:'').toContain(sample.assumptions)
+ expect(JSON.stringify(ctl.view(d.runId,false,true))).not.toContain(sample.source)
+ expect(posts).toHaveLength(3)
+ expect(limits).toEqual([850,1800,1800])
+})
+
+it('stops before dispatch if full primary material and prior claims exceed the existing bound',async()=>{
+ const {ask,posts}=fixture((_p,n)=>n===1?planned('Извлечь сведения','Подготовить итог'):
+  n===2?done('Черновик '.repeat(665)):{...done('unexpected')})
+ const ctl=localJobs(context,async()=>true,()=>{},ask)
+ const d=value(ctl.create({goal:'Подготовь итог',text:'Источник '.repeat(666)}))
+ ctl.start(d.runId,d.revision);await status(ctl,d.runId,'READY')
+ ctl.start(d.runId,value(ctl.view(d.runId,true)).revision);await status(ctl,d.runId,'FAILED')
+ expect(ctl.view(d.runId,true)).toMatchObject({reason:'INPUT_LIMIT',completed:1,requests:2})
+ expect(posts).toHaveLength(2)
 })

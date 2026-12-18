@@ -15,30 +15,33 @@ it('derived LM Studio schemas match the Zod envelope and length limits; invalid 
  expect(responseFormats.plan).toMatchObject({type:'json_schema',json_schema:{strict:true}})
  expect(plan).toMatchObject({type:'object',additionalProperties:false,required:['steps','question'],properties:{
   steps:{maxItems:4,items:{maxLength:180,minLength:1}},question:{maxLength:600}}})
- expect(step).toMatchObject({additionalProperties:false,required:['state','answer','quotes'],properties:{
-  state:{enum:['DONE','NEEDS_SOURCE']},answer:{maxLength:6000},quotes:{maxItems:12}}})
+ expect(step).toMatchObject({additionalProperties:false,required:['state','answer','claims','review'],properties:{
+  state:{enum:['DONE','NEEDS_SOURCE']},answer:{maxLength:6000},claims:{maxItems:8},review:{maxItems:24}}})
  expect(()=>parseModelPlan(planJSON([long]))).toThrow('MODEL_FIELD_TOO_LONG')
  expect(()=>parseModelPlan('not-json')).toThrow('MODEL_CONTENT_INVALID_JSON')
  expect(()=>parseModelPlan('{"steps":["Шаг"]}')).toThrow('MODEL_FIELD_MISSING')
  expect(()=>parseModelPlan(planJSON(['Два','Два']))).toThrow('MODEL_DUPLICATE_STEP')
  expect(()=>parseModelPlan(planJSON([],''))).toThrow('MODEL_PLAN_OR_QUESTION_REQUIRED')
  expect(parseModelPlan(planJSON([],'Какой документ приложить?')).steps).toEqual([])
- expect(parseModelStep('{"state":"DONE","answer":"Результат","quotes":[]}').answer).toBe('Результат')
+ expect(parseModelStep('{"state":"DONE","answer":"Результат","claims":[],"review":[]}').answer).toBe('Результат')
 })
 
 it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('HTTP: complete invalid replies persist safe rejection; explicit recovery; interruption never replays',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'dch-model-response-'))
  const model='local-fixture'
  const posts:{response_format:unknown;max_tokens:number;messages:{content:string}[]}[]=[]
- let answer='',breaking=false,results: string[]=[]
+ let answer='',breaking=false,results: string[]=[],reviewIncoming=false
  const server=createServer(async(req,res)=>{
   if(req.url==='/v1/models'&&req.method==='GET'){res.end(JSON.stringify({data:[{id:model}]}));return}
   if(req.url!=='/v1/chat/completions'||req.method!=='POST'){res.writeHead(404).end();return}
   let body='';for await(const chunk of req)body+=chunk
   posts.push(JSON.parse(body))
   if(breaking){res.writeHead(200,{'Content-Length':12000});res.write('{');res.socket!.destroy();return}
+  const reply=reviewIncoming?JSON.stringify({state:'DONE',answer:'Записка готова',claims:[],
+   review:[{prior:JSON.parse(posts.at(-1)!.messages[1].content).previous[0].id,decision:'UNKNOWN',refs:[]}]}):
+   results.length?results.shift():answer
   res.end(JSON.stringify({model,usage:{prompt_tokens:418,completion_tokens:274},
-   choices:[{finish_reason:'stop',message:{role:'assistant',content:results.length?results.shift():answer}}]}))
+   choices:[{finish_reason:'stop',message:{role:'assistant',content:reply}}]}))
  })
  try{
   await new Promise<void>((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok)})
@@ -74,7 +77,7 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('HTTP: complete invalid replies 
   const corrected=value(c.edit(d.runId,d.revision,['Выделить существенные различия']))
   expect(corrected.revision).not.toBe(d.revision)
   expect(posts).toHaveLength(3)
-  answer='{"state":"DONE","answer":"Сравнение готово","quotes":[]}'
+  answer='{"state":"DONE","answer":"Сравнение готово","claims":[],"review":[]}'
   c.start(d.runId,corrected.revision);await wait(d,'DONE')
   expect(posts.at(-1)).toMatchObject({max_tokens:1800,response_format:responseFormats.execute})
 
@@ -82,18 +85,19 @@ it.skipIf(process.env.DCH_TEST_NO_SOCKET==='1')('HTTP: complete invalid replies 
   answer=planJSON(['Сверить утверждения','Подготовить записку'])
   c.start(v.runId,v.revision);await wait(v,'READY')
   const ready=value(c.view(v.runId,true))
-  results=['{"state":"DONE","answer":"Подтверждена разница 12 и 15 суток","quotes":[]}',JSON.stringify({state:'DONE',answer:long})]
+  results=['{"state":"DONE","answer":"Подтверждена разница 12 и 15 суток","claims":[],"review":[]}',JSON.stringify({state:'DONE',answer:long})]
   const before=posts.length
   c.start(v.runId,ready.revision);await wait(v,'RESPONSE_REJECTED')
   const mid=value(controller().view(v.runId,true))
-  expect(mid).toMatchObject({completed:1,response:{step:2,diagnostic:{code:'MODEL_FIELD_MISSING',field:'quotes'}}})
+  expect(mid).toMatchObject({completed:1,response:{step:2,diagnostic:{code:'MODEL_FIELD_MISSING',field:'claims'}}})
   expect(JSON.stringify(c.view(v.runId,false,true))).not.toContain('PRIVATE-LINE')
   expect(posts.length).toBe(before+2)
-  answer='{"state":"DONE","answer":"Записка готова","quotes":[]}'
+  reviewIncoming=true
   c.start(v.runId,mid.revision);await wait(v,'DONE')
   expect(posts.length).toBe(before+3)
-  expect(JSON.parse(posts.at(-1)!.messages[1].content).previous).toEqual([{step:1,result:'Подтверждена разница 12 и 15 суток'}])
+  expect(JSON.parse(posts.at(-1)!.messages[1].content).previous).toEqual([{id:expect.stringMatching(/^p_/),step:1,statement:'Подтверждена разница 12 и 15 суток'}])
 
+  reviewIncoming=false
   const q=value(c.create({goal:'Прочитай приложение'}))
   answer=planJSON([],'Пришлите приложение.')
   c.start(q.runId,q.revision);await wait(q,'NEEDS_SOURCE')

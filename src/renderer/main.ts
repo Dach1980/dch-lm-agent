@@ -148,9 +148,37 @@ function addTool(name: string, args: string) {
   }
 }
 
-type LocalJobView={runId:string;revision:string;status:string;goal:string;text:string;plan:string[];mcp:boolean;shared?:boolean;
+type LocalEvidence={
+ claims:{kind:string;statement:string;sources:{id:string;start:number;text:string}[];invalidRefs:number}[];
+ referenceCoverage:{linked:number;required:number;invalidRefs:number;assumptionsMissing:number};
+ review:{decision:string;statement:string;sources:{id:string;start:number;text:string}[]}[];
+ modelReview:{addressed:number;expected:number;retained:number;revised:number;rejected:number;unknown:number;invalidReviews:number}
+}
+function drawLocalEvidence(e:LocalEvidence){
+ const details=document.createElement('details'),title=document.createElement('summary'),status=document.createElement('div')
+ const c=e.referenceCoverage,r=e.modelReview
+ title.textContent='Источники: '+c.linked+'/'+c.required+' тезисов, требующих ссылок'
+ status.textContent='Чужих/устаревших ссылок отклонено: '+c.invalidRefs+' · расчётов без предпосылок: '+c.assumptionsMissing+
+  '\nСамопроверка модели: '+r.addressed+'/'+r.expected+' прежних тезисов · оставлено '+r.retained+' · исправлено '+r.revised+' · отклонено '+r.rejected+' · неизвестно '+r.unknown+
+  (r.invalidReviews?' · некорректных записей: '+r.invalidReviews:'')+'\nТочный текст источника извлечён приложением. Смысл выводов независимо не проверен.'
+ status.style.whiteSpace='pre-wrap';details.append(title,status)
+ const sourceList=(label:string,sources:LocalEvidence['claims'][number]['sources'])=>{
+  const item=document.createElement('div');item.textContent=label
+  for(const source of sources){
+   const q=document.createElement('blockquote');q.style.whiteSpace='pre-wrap'
+   q.textContent=source.id+' · материал, позиция '+(source.start+1)+'\n'+source.text;item.append(q)
+  }
+  details.append(item)
+ }
+ for(const claim of e.claims)sourceList(claim.statement+(claim.invalidRefs?' · есть отклонённые ссылки':''),claim.sources)
+ const decisions:Record<string,string>={RETAIN:'оставлено',REVISE:'исправлено',REJECT:'отклонено',UNKNOWN:'не установлено'}
+ for(const row of e.review)sourceList('Предыдущий тезис ('+decisions[row.decision]+'): '+row.statement,row.sources)
+ return details
+}
+
+type LocalJobView={runId:string;revision:string;status:string;goal:string;text:string;plan:string[];planWarnings?:number[];mcp:boolean;shared?:boolean;
  phase:'plan'|'execute';canStart:boolean;editable:boolean;running:boolean;completed:number;totalSteps:number;
- budget:{requests:number;outputTokens:number;maxInputCharsPerRequest:number;requestLimit:number};parts:{id:string;title:string;answer:string;unverified:boolean}[];
+ budget:{requests:number;outputTokens:number;maxInputCharsPerRequest:number;requestLimit:number};parts:{id:string;title:string;answer:string;unverified:boolean;evidence?:LocalEvidence}[];
  response?:{diagnostic?:{code:string;field?:string;index?:number};step?:number};
  answer?:string;quotes?:{source:string;quote:string}[];requests:number;durationMs:number;model:string;tokens:unknown;reason?:string}
 let localEdit:{job:LocalJobView;kind:'edit'|'append'}|undefined
@@ -176,6 +204,7 @@ async function drawLocalJob(){
   p.style.whiteSpace='pre-wrap'
   p.textContent=[j.goal,j.status+' · '+j.runId+' @ '+j.revision,
    ...j.plan.map((x,i)=>(i+1)+'. '+x),
+   ...(j.planWarnings?.length?['Возможен обрыв в шагах '+j.planWarnings.join(', ')+'. Проверьте и при необходимости поправьте план до запуска.']:[]),
    'Разрешение: только локальная LM Studio. Без инструментов, публикации или внешней сети.',
    'Выполнено этапов: '+j.completed+'/'+j.totalSteps,
    'Лимит следующей фазы: '+j.budget.requests+' генераций и столько же проверок модели, до '+j.budget.outputTokens+' токенов ответа; до '+j.budget.maxInputCharsPerRequest+' знаков на запрос. Общий предел: '+j.budget.requestLimit+' генераций.',
@@ -200,15 +229,17 @@ async function drawLocalJob(){
   }
   for(const part of j.parts){
    const details=document.createElement('details'),title=document.createElement('summary'),out=document.createElement('div')
-   title.textContent='✓ '+part.title+(part.unverified?' · часть цитат не совпала':'')
-   out.style.whiteSpace='pre-wrap';out.textContent=part.answer;details.append(title,out);box.append(details)
+   title.textContent='✓ '+part.title+(part.unverified?' · неполная доказательная база':'')
+   out.style.whiteSpace='pre-wrap';out.textContent=part.answer;details.append(title,out);if(part.evidence)details.append(drawLocalEvidence(part.evidence));box.append(details)
   }
   if(j.answer){
    const report=document.createElement('details')
    const title=document.createElement('summary');title.textContent=j.status==='NEEDS_SOURCE'?'Какой источник нужен':'Открыть локальный ответ';report.open=j.status==='NEEDS_SOURCE'
    const body=document.createElement('div');body.style.whiteSpace='pre-wrap';body.textContent=j.answer
    for(const q of j.quotes??[]){const c=document.createElement('blockquote');c.textContent=(q.source==='text'?'Материал: ':'Сообщение: ')+q.quote;body.append(c)}
-   report.append(title,body);box.append(report)
+   report.append(title,body);const evidence=j.parts.at(-1)?.evidence
+   if(evidence&&j.status!=='NEEDS_SOURCE')report.append(drawLocalEvidence(evidence))
+   box.append(report)
    if(j.mcp&&!j.shared)button('Разрешить MCP видеть начало ответа',()=>jobApi('share',opts))
   }
  }catch(e){if(gen===localDraw)box.textContent=String(e)}
