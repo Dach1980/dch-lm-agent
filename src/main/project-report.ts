@@ -93,9 +93,42 @@ export function reportMarkdown(r:ProjectReport){
  return out.join('\n')+'\n'
 }
 
+// Work on the whole path, before URL/credential replacements can erase its prefix.
+// A space is legal inside a path. Never redact just the first word of a candidate.
+function hideLocalPaths(text:string){
+ const quotes:Record<string,string>={'"':'"',"'":"'",'«':'»','“':'”','‘':'’','\x60':'\x60','<':'>'}
+ const ambiguous=()=>{throw Error('Публикация заблокирована: не удалось определить границы локального пути. Уберите путь из материала или заключите его в кавычки. Локальный отчёт не изменён.')}
+ return text.split(/(\r?\n)/).map(line=>{
+  const start=/(?<![\p{L}\p{N}_])(?:[a-z]:[\\/]|file:\/{2}(?:\/?[a-z]:[\\/])?|smb:\/{2})|\\\\|(?<![:\p{L}\p{N}_/])\/\/(?=[^/\s])|(?<![:\p{L}\p{N}_/])\/(?:home|Users|mnt|var|tmp|workspace)\//giu
+  let out='',cursor=0
+  for(let m=start.exec(line);m;m=start.exec(line)){
+   const from=m.index,after=start.lastIndex,closer=quotes[line[from-1]]
+   let to=after
+   if(closer){
+    to=line.indexOf(closer,after)
+    while(to>=0&&line[to+1]&&!/[\s.,!?;:|)\]}]/u.test(line[to+1]))to=line.indexOf(closer,to+1)
+    if(to<0)ambiguous()
+   }else{
+    // Pipe and tab are not legal in Windows names and delimit table cells.
+    // Other punctuation can occur in a name: do not split at commas or spaces.
+    const edge=line.slice(after).search(/[|\t]/)
+    const segment=line.slice(after,edge<0?undefined:after+edge).trimEnd()
+    const candidate=segment.replace(/[.,!?;:)\]}]+$/u,'')
+    if(/[<>"«»“”‘’\x60]/u.test(candidate)||/[\p{L}]:[\\/]/u.test(candidate)||
+       /(?:\.[\p{L}\p{M}\p{N}_-]+)[,.!?;:]?\s+\S/u.test(candidate)||
+       (/\s/u.test(candidate)&&!/(?:[\\/]|[^\s.]\.[\p{L}\p{M}\p{N}_-]+)$/u.test(candidate)))ambiguous()
+    to=after+candidate.length
+   }
+   out+=line.slice(cursor,from)+'[путь скрыт]'
+   cursor=to
+   start.lastIndex=to
+  }
+  return out+line.slice(cursor)
+ }).join('')
+}
 // No raw paths, source URLs, attachment macros or credentials can enter a remote preview.
 function redact(s:string,knownSecrets:string[]){
- let out=s
+ let out=hideLocalPaths(s.replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,''))
  for(const x of knownSecrets.filter(x=>x&&x.length>=4))out=out.split(x).join('[скрыто]')
  out=out.replace(/-----BEGIN [^-]+-----[\s\S]*?-----END [^-]+-----/gi,'[ключ скрыт]')
   .replace(/-----BEGIN [^-]+-----[\s\S]*$/gi,'[ключ скрыт]')
@@ -105,9 +138,7 @@ function redact(s:string,knownSecrets:string[]){
   .replace(/!\[([^\]]*)\]\([^\n]*?\)/g,'[изображение скрыто]')
   .replace(/\[([^\]\n]+)\]\([^\n]*?\)/g,'$1')
   .replace(/(?:https?:\/\/|ftp:\/\/|file:\/\/|smb:\/\/|mailto:|www\.)[^\s<>"'\]]+/gi,'[ссылка скрыта]')
-  .replace(/(?:[A-Za-z]:\\|\\\\|\/(?:home|Users|mnt|var|tmp|workspace)\/)[^\s<>"'\]]+/g,'[путь скрыт]')
   .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[адрес скрыт]')
-  .replace(/[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'')
  return literal(out)
 }
 export function cleanReport(r:ProjectReport,kind:DeliveryKind,secrets:string[]){

@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type {WebContents} from 'electron'
 import mammoth from 'mammoth'
-import {longReport,reportQuestion} from './project-report-fixtures'
-import {exhibitA,exhibitB,naturalQuestion,followupQuestion,unrelatedQuestion,largeCorpus,largeQuestion} from './project-retrieval-fixtures'
+import {longReport,reportQuestion,quotePathFixture} from './project-report-fixtures'
+import {exhibitA as plainExhibitA,exhibitB,naturalQuestion,followupQuestion,unrelatedQuestion,largeCorpus,largeQuestion} from './project-retrieval-fixtures'
 
 type Hooks={
  pick:(kind:'file'|'folder')=>Promise<{canceled:boolean;filePaths:string[]}>
@@ -13,6 +13,7 @@ type Hooks={
 }
 export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(url:string,hooks:Hooks)=>void,checks:()=>boolean){
  const a=path.join(dir,'Музей А'),b=path.join(dir,'Музей Б'),large=path.join(dir,'Большая папка')
+ const exhibitA={...plainExhibitA,'notice.md':plainExhibitA['notice.md']+quotePathFixture+'\n'}
  const fixtures=[exhibitA,exhibitB,largeCorpus]
  const dirs=[a,b,large]
  dirs.forEach((root,i)=>{
@@ -158,12 +159,18 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   if(!await evaluate(`
    const dialog=document.querySelector('dialog.project-report-dialog[open]')
    const action=(label)=>[...dialog.querySelectorAll('button')].find(x=>x.textContent===label)
-   action('Подготовить независимую проверку').click()
-   if(!await wait(()=>document.querySelector('dialog[open] .project-report-preview')))return false
-   const preview=document.querySelector('dialog[open] .project-report-preview').closest('dialog')
-   if(!preview.textContent.includes('public opening')||preview.textContent.includes('Конец локального отчёта')||
-      !preview.textContent.includes('Публикация отключена настройками.')||[...preview.querySelectorAll('button')].some(b=>!b.hidden&&b.textContent.includes('Подтвердить публикацию')))return false
-   preview.close()
+   for(const [label,ordinary] of [['Предпросмотр для GitHub',true],['Подготовить независимую проверку',false]]){
+    action(label).click()
+    if(!await wait(()=>document.querySelector('dialog[open] .project-report-preview')))return false
+    const body=document.querySelector('dialog[open] .project-report-preview')
+    const preview=body.closest('dialog')
+    if(!body.textContent.includes('public opening')||body.textContent.includes('Конец локального отчёта')!==ordinary||
+       !body.textContent.includes('Цитата: [путь скрыт] | «[путь скрыт]» — обычный текст.')||
+       /Private|Client Files|demo[.]txt|Отдел Проектов|смета[.]docx|Сервер|Общий Архив|план[.]xlsx|Часть А|акт сверки[.]pdf/.test(body.textContent)||
+       !preview.textContent.includes('Публикация отключена настройками.')||[...preview.querySelectorAll('button')].some(b=>!b.hidden&&b.textContent.includes('Подтвердить публикацию')))return false
+    if(ordinary&&!body.textContent.includes('Пути ответа: [путь скрыт] | [путь скрыт] | [путь скрыт] | Итог без изменений.'))return false
+    preview.close()
+   }
    const md=action('Сохранить Markdown');md.click();if(!await wait(()=>!md.disabled&&dialog.textContent.includes('Сохранено.')))return false
    const docx=action('Сохранить DOCX');docx.click();if(!await wait(()=>!docx.disabled&&dialog.textContent.includes('Сохранено.')))return false
    dialog.close()
@@ -174,7 +181,7 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   `))throw Error('REPORT12_EXPORT_OR_VOLATILE')
   const md=fs.readFileSync(path.join(exportFolder,'DCH-Synthetic.md'),'utf8')
   const rendered=await mammoth.convertToHtml({buffer:fs.readFileSync(path.join(exportFolder,'DCH-Synthetic.docx'))})
-  if(!md.includes('Конец локального отчёта')||!rendered.value.includes('Конец локального отчёта')||!rendered.value.includes('<table>')||
+  if(!md.includes('Конец локального отчёта')||!md.includes(quotePathFixture)||!md.includes('D:/Private/demo.txt')||!rendered.value.includes('Конец локального отчёта')||!rendered.value.includes('<table>')||
      !rendered.value.includes('https://example.org/review')||Number(posts)!==5||Number(saves)!==3)throw Error('REPORT12_FORMAT_BYTES')
   if(!await evaluate(`
    click('addSourceFolder')
@@ -208,5 +215,6 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
   if(Number(posts)!==7||approvals||revocations!==1||JSON.stringify(files())!==originals||!checks())throw Error('UNIFIED_UI_INVARIANTS')
   fs.appendFileSync(path.join(dir,'startup.log'),'DCH_UNIFIED_UI_PASS natural_post=1 exact_english_fragments=2 followup_post=1 unrelated_unknown_post=1 second_project_post=1 large_ranked_post=1 unavailable_post=0 intermediate_confirmations=0 canceled_save=1 revoke=1 source_files_unchanged=1 migration_fixture=1 native_picker_and_model_fixture=1\n')
   fs.appendFileSync(path.join(dir,'startup.log'),'DCH_REPORT12_UI_PASS short_inline=1 long_compact=1 full_dialog=1 markdown_roundtrip=1 docx_table_cyrillic_link=1 no_save_request=1 denied_save=1 blind_preview=1 github_not_sent=1 model_fixture=1\n')
+  fs.appendFileSync(path.join(dir,'startup.log'),'DCH_REPORT12_PATH_UI_PASS ordinary_preview=1 blind_preview=1 original_export_unchanged=1 github_not_sent=1\n')
  }finally{server.closeAllConnections();server.close()}
 }
