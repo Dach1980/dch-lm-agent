@@ -19,14 +19,14 @@ function fixture(response:(p:Payload,n:number)=>unknown){
   if(String(url).endsWith('/models'))return Response.json({data:[{id:'test-qwen'}]})
   expect(String(url)).toBe('http://127.0.0.1:1235/v1/chat/completions')
   const body=JSON.parse(String(init?.body))
-  expect(Object.keys(body).sort()).toEqual(['max_tokens','messages','model','stream','temperature'])
+  expect(Object.keys(body).sort()).toEqual(['max_tokens','messages','model','response_format','stream','temperature'])
   expect(body.messages.map((x:{role:string})=>x.role)).toEqual(['system','user'])
   const payload=JSON.parse(body.messages[1].content)
   posts.push(payload);limits.push(body.max_tokens)
   return Response.json({model:'test-qwen',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(response(payload,posts.length))}}],
     usage:{prompt_tokens:81,completion_tokens:22}})
  })
- const ask:typeof executeNativeReview=(s,p,pr,signal,before,onPost,_fetch,role,limit)=>executeNativeReview(s,p,pr,signal,before,onPost,calls,role,limit)
+ const ask:typeof executeNativeReview=(s,p,pr,signal,before,onPost,_fetch,role,limit,structured)=>executeNativeReview(s,p,pr,signal,before,onPost,calls,role,limit,structured)
  return {ask,posts,limits}
 }
 type Jobs=ReturnType<typeof localJobs>
@@ -137,4 +137,18 @@ it('rejects optional external LangSmith tracing before any checkpointed work or 
   expect(a.view(d.runId,true)).toMatchObject({reason:'LOCAL_TRACING_MUST_BE_DISABLED',requests:0})
   expect(posts).toHaveLength(0)
  }finally{vi.unstubAllEnvs()}
+})
+
+it('a 347f855 snapshot with pending dispatch and usage is not upgraded to a known rejection',()=>{
+ const {ask,posts}=fixture(()=>done('do not send'))
+ const a=localJobs(context,async()=>true,()=>{},ask)
+ const d=value(a.create({goal:'Сопоставить документы'}))
+ const [entry]=JSON.parse(snapshot(root,'local-job-10:'+profile)!)
+ snapshot(root,'local-job-10:'+profile,JSON.stringify([{...entry,state:'INTERRUPTED',requests:1,knownUsage:1,
+  usage:{inputTokens:418,outputTokens:274},pending:{phase:'plan',index:0,revision:d.revision}}]))
+ const reopened=localJobs(context,async()=>true,()=>{},ask)
+ expect(reopened.view(d.runId,true)).toMatchObject({status:'INTERRUPTED',reason:'DISPATCH_NOT_REPLAYED'})
+ expect(()=>reopened.edit(d.runId,d.revision,['Не разрешать обход блокировки'])).toThrow('STALE_OR_ATTEMPTED')
+ expect(reopened.start(d.runId,d.revision)).toMatchObject({reason:'DISPATCH_NOT_REPLAYED'})
+ expect(posts).toHaveLength(0)
 })

@@ -151,6 +151,7 @@ function addTool(name: string, args: string) {
 type LocalJobView={runId:string;revision:string;status:string;goal:string;text:string;plan:string[];mcp:boolean;shared?:boolean;
  phase:'plan'|'execute';canStart:boolean;editable:boolean;running:boolean;completed:number;totalSteps:number;
  budget:{requests:number;outputTokens:number;maxInputCharsPerRequest:number;requestLimit:number};parts:{id:string;title:string;answer:string;unverified:boolean}[];
+ response?:{diagnostic?:{code:string;field?:string;index?:number};step?:number};
  answer?:string;quotes?:{source:string;quote:string}[];requests:number;durationMs:number;model:string;tokens:unknown;reason?:string}
 let localEdit:{job:LocalJobView;kind:'edit'|'append'}|undefined
 const isLocalJob=(engine:string)=>engine==='native-job'||engine==='native-single-job'
@@ -179,7 +180,7 @@ async function drawLocalJob(){
    'Выполнено этапов: '+j.completed+'/'+j.totalSteps,
    'Лимит следующей фазы: '+j.budget.requests+' генераций и столько же проверок модели, до '+j.budget.outputTokens+' токенов ответа; до '+j.budget.maxInputCharsPerRequest+' знаков на запрос. Общий предел: '+j.budget.requestLimit+' генераций.',
    'Модель: '+j.model+' · запросов: '+j.requests+' · вызовов инструментов: 0 · '+j.durationMs+' мс · токены: '+JSON.stringify(j.tokens),
-   ...(j.reason?[j.reason==='DISPATCH_NOT_REPLAYED'?'Ответ на отправленный запрос не подтверждён. Автоповтора нет; завершённые этапы доступны ниже.':j.reason]:[])].join('\n')
+   ...(j.reason?[j.status==='RESPONSE_REJECTED'?'Ответ модели получен, но отклонён: '+j.reason+(j.response?.diagnostic?.field?' · поле '+j.response.diagnostic.field:'')+(j.response?.diagnostic?.index?' №'+j.response.diagnostic.index:'')+'. Автоповтора нет.':j.reason==='DISPATCH_NOT_REPLAYED'?'Ответ на отправленный запрос не подтверждён. Автоповтора нет; завершённые этапы доступны ниже.':j.reason]:[])].join('\n')
   box.append(p)
   const button=(label:string,action:()=>Promise<unknown>)=>{
    const b=document.createElement('button');b.type='button';b.textContent=label
@@ -193,7 +194,7 @@ async function drawLocalJob(){
   }
   if(j.running)button('Остановить после текущего этапа',()=>jobApi('stop',opts))
   else{
-   if(j.canStart)button(j.phase==='plan'?'Составить план в LM Studio':j.completed?'Подтвердить продолжение':'Подтвердить и выполнить',()=>jobApi('start',opts))
+   if(j.canStart)button(j.status==='RESPONSE_REJECTED'?'Явно разрешить новую попытку':j.phase==='plan'?'Составить план в LM Studio':j.completed?'Подтвердить продолжение':'Подтвердить и выполнить',()=>jobApi('start',opts))
    if(j.editable)button(j.plan.length?'Править план в поле чата':'Задать свой план',async()=>compose('edit',j.plan.join('\n'),'Один шаг на строку. Отправка сохраняет план, но не запускает его.'))
    if(j.status==='NEEDS_SOURCE')button('Добавить материал в поле чата',async()=>compose('append','','Вставьте запрошенный материал. Отправка создаст новую ревизию без запуска.'))
   }

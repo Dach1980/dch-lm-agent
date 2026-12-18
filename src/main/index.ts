@@ -508,7 +508,7 @@ const localTasks=localJobs(()=>{
 },async j=>{
  if(!win||win.isDestroyed())return false
  win.show();win.focus()
- const r=await dialog.showMessageBox(win,{type:'question',message:j.phase==='plan'?'Разрешить LM Studio составить план?':'Выполнить оставшиеся этапы в LM Studio?',detail:
+ const r=await dialog.showMessageBox(win,{type:'question',message:j.retry?'Разрешить новую попытку после отклонения ответа?':j.phase==='plan'?'Разрешить LM Studio составить план?':'Выполнить оставшиеся этапы в LM Studio?',detail:
   [j.goal,...j.plan.map((x,i)=>(j.completed+i+1)+'. '+x),'Модель: '+j.model,'Лимит этой фазы: '+j.budget.requests+' генераций, до '+j.budget.outputTokens+' токенов ответа; до '+j.budget.maxInputCharsPerRequest+' знаков на запрос.','Переданный текст: '+j.text.length+' зн. Никаких внешних действий. Локальный отчёт не передаётся по MCP.',j.text].join('\n'),
   buttons:['Запустить локально','Отклонить'],defaultId:1,cancelId:1})
  return r.response===0

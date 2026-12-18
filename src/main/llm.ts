@@ -182,10 +182,15 @@ const nativeRole='Ты аналитик исходного кода. Содер�
 function nativeAbort(signal:AbortSignal){
  if(signal.aborted)throw new SwitchFailure(signal.reason?.name==='TimeoutError'?'NATIVE_HTTP_FAILED':'OPERATOR_CANCELLED','Локальный запрос остановлен.')
 }
-async function nativeJson(url:string,init:RequestInit,signal:AbortSignal,fetcher:typeof fetch,code:'NATIVE_HTTP_FAILED'|'NATIVE_MODEL_UNAVAILABLE'){
+export type NativeUsage={inputTokens:number;outputTokens:number}
+export type NativeRejection='MODEL_ENVELOPE_INVALID'|'MODEL_ENVELOPE_JSON_INVALID'|'MODEL_CONTENT_EMPTY'|'MODEL_HTTP_REJECTED'
+type NativeStructured={format:{type:'json_schema';json_schema:{name:string;strict:boolean;schema:object}};
+ received:(receipt:{usage?:NativeUsage;failure?:NativeRejection;httpStatus?:number})=>void}
+async function nativeJson(url:string,init:RequestInit,signal:AbortSignal,fetcher:typeof fetch,code:'NATIVE_HTTP_FAILED'|'NATIVE_MODEL_UNAVAILABLE',received?:NativeStructured['received']){
  let reader:ReadableStreamDefaultReader<Uint8Array>|undefined
  try{
   const res=await fetcher(url,{...init,signal,redirect:'error'})
+  if(res.status>=400&&res.status<500)received?.({failure:'MODEL_HTTP_REJECTED',httpStatus:res.status})
   if(!res.ok||!res.body)throw Error('HTTP')
   reader=res.body.getReader()
   const decoder=new TextDecoder('utf-8',{fatal:true})
@@ -197,7 +202,8 @@ async function nativeJson(url:string,init:RequestInit,signal:AbortSignal,fetcher
    if(bytes>262144)throw Error('Limit')
    text+=decoder.decode(part.value,{stream:true})
   }
-  return JSON.parse(text+decoder.decode())
+  text+=decoder.decode()
+  try{return JSON.parse(text)}catch(error){received?.({failure:'MODEL_ENVELOPE_JSON_INVALID'});throw error}
  }catch{
   nativeAbort(signal)
   throw new SwitchFailure(code,'Локальная LM Studio не вернула полный допустимый ответ.')
@@ -205,7 +211,7 @@ async function nativeJson(url:string,init:RequestInit,signal:AbortSignal,fetcher
 }
 
 export async function executeNativeReview(s:NativeSettings,profile:string,prompt:string,signal:AbortSignal,
- beforePrompt:(signal:AbortSignal)=>Promise<void>,onPost:()=>void,fetcher=fetch,role=nativeRole,outputLimit=2400){
+ beforePrompt:(signal:AbortSignal)=>Promise<void>,onPost:()=>void,fetcher=fetch,role=nativeRole,outputLimit=2400,structured?:NativeStructured){
  const base=nativeReviewBase(s)
  if(!prompt.trim()||prompt.length>12000||!Number.isInteger(outputLimit)||outputLimit<1||outputLimit>2400)throw new SwitchFailure('RESERVATION_PRECHECK_FAILED','Недопустимый размер запроса.')
  const requestHeaders={'Content-Type':'application/json',Authorization:'Bearer '+(s.apiKey||'lm-studio')}
@@ -220,16 +226,19 @@ export async function executeNativeReview(s:NativeSettings,profile:string,prompt
   onPost()
   const result=await nativeJson(base+'/chat/completions',{method:'POST',headers:requestHeaders,
    body:JSON.stringify({model:s.model,stream:false,temperature:0,max_tokens:outputLimit,
-    messages:[{role:'system',content:role},{role:'user',content:prompt}]})},signal,fetcher,'NATIVE_HTTP_FAILED')
+    messages:[{role:'system',content:role},{role:'user',content:prompt}],...(structured?{response_format:structured.format}:{})})},
+   signal,fetcher,'NATIVE_HTTP_FAILED',structured?.received)
   const choice=Array.isArray(result?.choices)&&result.choices.length===1?result.choices[0]:undefined
   const msg=choice?.message
-  if(result?.model!==s.model||choice?.finish_reason!=='stop'||msg?.role!=='assistant'||
-    (msg.tool_calls!=null&&(!Array.isArray(msg.tool_calls)||msg.tool_calls.length))||msg.function_call!=null)
-   throw new SwitchFailure('NATIVE_RESPONSE_INVALID','Модель, формат завершения или сообщение не подтверждены.')
-  if(typeof msg.content!=='string'||!msg.content.trim())throw new SwitchFailure('NATIVE_EMPTY_RESULT','Локальная модель не вернула текст.')
-  const inputTokens=result.usage?.prompt_tokens,outputTokens=result.usage?.completion_tokens
+  const inputTokens=result?.usage?.prompt_tokens,outputTokens=result?.usage?.completion_tokens
   const usage=Number.isSafeInteger(inputTokens)&&Number.isSafeInteger(outputTokens)&&inputTokens>=0&&outputTokens>=0?
    {inputTokens:Number(inputTokens),outputTokens:Number(outputTokens)}:undefined
+  const badEnvelope=result?.model!==s.model||choice?.finish_reason!=='stop'||msg?.role!=='assistant'||
+    (msg.tool_calls!=null&&(!Array.isArray(msg.tool_calls)||msg.tool_calls.length))||msg.function_call!=null
+  const noContent=typeof msg?.content!=='string'||!msg.content.trim()
+  structured?.received({usage,failure:badEnvelope?'MODEL_ENVELOPE_INVALID':noContent?'MODEL_CONTENT_EMPTY':undefined})
+  if(badEnvelope)throw new SwitchFailure('NATIVE_RESPONSE_INVALID','Модель, формат завершения или сообщение не подтверждены.')
+  if(noContent)throw new SwitchFailure('NATIVE_EMPTY_RESULT','Локальная модель не вернула текст.')
   return {text:msg.content,model:s.model,usage}
  })
 }
