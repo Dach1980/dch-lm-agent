@@ -84,10 +84,21 @@
 <label><input type="checkbox" id="missionFiles"> Выбрать материалы</label></div>
 <div id="missionState" aria-live="polite"></div>
 </section>
+<section id="project11Panel" hidden aria-label="Источники проекта">
+<div class="missionTop"><strong>Проект</strong><select id="project11Pick" aria-label="Выбрать источники проекта"></select>
+<button type="button" id="project11AddFolder">＋ Папка</button><button type="button" id="project11AddRepo">＋ GitHub</button><button type="button" id="project11Combine">Объединить…</button>
+<button type="button" id="project11Revoke">Отозвать доступ</button></div>
+<details><summary>Память проекта</summary>
+<label><input type="checkbox" id="project11UseNotes"> Использовать заметки в следующем запросе</label>
+<div id="project11Notes"></div>
+<button type="button" id="project11AddNote">＋ Заметка</button></details>
+<p id="project11State" role="status"></p>
+</section>
 <textarea id="input" rows="1" placeholder="Чем могу помочь?"></textarea>
 <div class="bar" style="flex-wrap:wrap">
 <select id="engine" aria-label="Движок чата" style="color:var(--accent);font-weight:600;max-width:48%">
 <option value="native">DCH Native</option>
+<option value="project11">Чат проекта · DCH Native</option>
 <option value="native-job">Поручение с планом · DCH Native</option>
 <option value="native-single-job">Одношаговое поручение · DCH Native</option>
 <option value="goose">Goose · ACP</option> <option value="plan">План · Goose</option>

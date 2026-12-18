@@ -185,3 +185,7 @@ label.check{display:flex;gap:8px;color:var(--text)}
 .planReport[open]{display:flex;flex-direction:column}
 .planReport strong{margin-right:auto}
 .planReport pre{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;line-height:1.55;padding:12px;background:color-mix(in srgb,var(--accent) 4%,transparent);font-size:14px}
+#project11Panel{max-height:22vh;overflow:auto;padding:6px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px}
+#project11State{font-size:12px;margin:4px 0;overflow-wrap:anywhere}
+#missionState:has(+ #project11Panel:not([hidden])){max-height:32vh}
+#project11Panel[hidden]{display:none}

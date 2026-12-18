@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto'
+import type {ProjectContext,SourceLocator} from '../shared/project-context'
 import type {ModelStep} from './local-job-response'
 
-export type Fragment={id:string;start:number;text:string}
+export type Fragment={id:string;start:number;text:string;locator?:SourceLocator}
 export type PriorClaim={id:string;step:number;statement:string;kind?:ModelStep['claims'][number]['kind'];assumptions?:string}
 export type EvidenceClaim=Omit<ModelStep['claims'][number],'refs'>&{sources:Fragment[];invalidRefs:number}
 export type EvidenceReview=Omit<ModelStep['review'][number],'refs'>&{sources:Fragment[];statement:string}
@@ -30,6 +31,13 @@ export function fragmentsFor(job:string,revision:string,material:string):Fragmen
   offset+=block.length
  }
  return out
+}
+
+export function projectFragments(job:string,revision:string,context:ProjectContext):Fragment[]{
+ return context.excerpts.map((e,i)=>({
+  id:'s_'+createHash('sha256').update(JSON.stringify([job,revision,i,e])).digest('hex').slice(0,20),
+  start:i,text:e.text,locator:e.locator
+ }))
 }
 
 export function assessEvidence(result:ModelStep,fragments:Fragment[],priors:PriorClaim[],revision:string){

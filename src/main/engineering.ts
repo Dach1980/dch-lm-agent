@@ -66,15 +66,18 @@ export async function extractDocument(root:string,args:unknown){
  const ext=path.extname(a.path).toLowerCase()
  if(ext!=='.pdf')throw Error('Only digital PDF supported; OCR not performed')
  const bytes=readBounded(root,a.path,10_000_000)
+ return readPdfBytes(bytes,a.startPage,a.pageCount)
+}
+export async function readPdfBytes(bytes:Buffer,startPage:number,pageCount:number){
  const pdfjs=await import('pdfjs-dist/legacy/build/pdf.mjs')
  const require=createRequire(import.meta.url)
  const pdfRoot=path.dirname(require.resolve('pdfjs-dist/package.json'))
  const loading=pdfjs.getDocument({standardFontDataUrl:path.join(pdfRoot,'standard_fonts')+path.sep,cMapUrl:path.join(pdfRoot,'cmaps')+path.sep,cMapPacked:true,data:new Uint8Array(bytes),isEvalSupported:false,disableFontFace:true,useSystemFonts:false,stopAtErrors:true})
  try{
   const doc=await loading.promise
-  if(a.startPage>doc.numPages)throw Error('Page outside document')
+  if(startPage>doc.numPages)throw Error('Page outside document')
   const pages:{page:number;text:string;truncated:boolean}[]=[]
-  for(let n=a.startPage;n<=Math.min(doc.numPages,a.startPage+a.pageCount-1);n++){
+  for(let n=startPage;n<=Math.min(doc.numPages,startPage+pageCount-1);n++){
    const page=await doc.getPage(n)
    const items=await page.getTextContent()
    const text=items.items.map(i=>'str' in i?i.str+(i.hasEOL?'\n':' '):'').join('').trim()

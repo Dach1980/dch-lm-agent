@@ -148,13 +148,93 @@ function addTool(name: string, args: string) {
   }
 }
 
+import type {ProjectContext,ProjectInfo,SourceLocator} from '../shared/project-context'
+let project11Selected=''
+let project11Draw=0
+const isProject11=()=>inp('engine').value==='project11'
+const project11API=(action:string,data:Record<string,unknown>={})=>api.project11(inp('profile').value,action,{...data,projectId:project11Selected})
+const locationLabel=(x:SourceLocator)=>(x.sourceTitle?x.sourceTitle+' / ':'')+x.path+' · '+(x.kind==='lines'?'строки '+x.start+'–'+(x.end??x.start)+(x.section?' · '+x.section:''):
+ x.kind==='page'?'страница '+x.start:x.kind==='paragraphs'?'абзац '+x.start:'лист «'+x.sheet+'», '+x.cell)+' · '+x.revision
+function projectInput(label:string,value='',max=600):Promise<string|null>{
+ return new Promise(resolve=>{
+  const box=document.createElement('dialog'),form=document.createElement('form'),line=document.createElement('label'),input=document.createElement('input')
+  form.method='dialog';line.append(label+' ',input);input.value=value;input.maxLength=max;input.required=true
+  const ok=document.createElement('button'),cancel=document.createElement('button')
+  ok.textContent='Продолжить';ok.value='ok';cancel.textContent='Отмена';cancel.type='button';cancel.onclick=()=>box.close()
+  form.append(line,ok,cancel);box.append(form);document.body.append(box)
+  box.onclose=()=>{const result=box.returnValue==='ok'?input.value:null;box.remove();resolve(result)}
+  box.showModal();input.select()
+ })
+}
+async function renderProject11(){
+ const ticket=++project11Draw
+ if(!isProject11())return
+ try{
+  const result=await project11API('list') as {projects:ProjectInfo[];selected:string}
+  if(ticket!==project11Draw||!isProject11())return
+  const picker=$('project11Pick') as HTMLSelectElement
+  const updated=project11Selected!==result.selected
+  project11Selected=result.selected
+  picker.replaceChildren(new Option('Без проекта',''),...result.projects.map(p=>new Option(p.title,p.id)))
+  picker.value=result.selected
+  if(updated){localSelected='';inp('project11UseNotes').checked=false}
+  const row=result.projects.find(x=>x.id===result.selected)
+  const list=$('project11Notes');list.replaceChildren()
+  $('project11State').textContent=row?row.location+' · доступ только на чтение':'Подключите папку или разрешённый репозиторий.'
+  for(const item of row?.notes??[]){
+   const d=document.createElement('div'),b=document.createElement('button'),remove=document.createElement('button')
+   const text=document.createElement('span');text.textContent=item.text+' ';d.append(text)
+   b.type=remove.type='button';b.textContent='Исправить';remove.textContent='Удалить'
+   b.onclick=()=>void project11Action(async()=>{const v=await projectInput('Заметка проекта',item.text);if(v?.trim())await project11API('note',{noteId:item.id,text:v})})
+   remove.onclick=()=>void project11Action(async()=>{if(confirm('Удалить заметку?'))await project11API('note',{noteId:item.id,text:null})})
+   d.append(b,remove);list.append(d)
+  }
+  for(const id of ['project11AddNote','project11Revoke','project11UseNotes'])inp(id).disabled=!row
+  void drawLocalJob()
+ }catch(e){if(ticket===project11Draw)$('project11State').textContent=String(e)}
+}
+async function project11Action(f:()=>Promise<unknown>){
+ try{await f()}catch(e){alert(String(e))}finally{void renderProject11()}
+}
+$('project11Pick').onchange=()=>{
+ $('missionState').replaceChildren();++localDraw
+ inp('input').value='';inp('input').dispatchEvent(new Event('input'))
+ void project11Action(()=>project11API('select',{id:inp('project11Pick').value}))
+}
+$('project11AddFolder').onclick=()=>void project11Action(async()=>{const title=await projectInput('Название проекта','',100);if(title?.trim())await project11API('folder',{title})})
+$('project11AddRepo').onclick=()=>void project11Action(async()=>{
+ const repo=await projectInput('Разрешённый репозиторий: владелец/репозиторий','',140);if(!repo?.trim())return
+ const branch=await projectInput('Ветка','main',180);if(!branch?.trim())return
+ const title=await projectInput('Название проекта',repo,100);if(title?.trim())await project11API('github',{title,repo,branch})
+})
+$('project11Combine').onclick=()=>void project11Action(async()=>{
+ const result=await project11API('list') as {projects:ProjectInfo[]}
+ const candidates=result.projects.filter(x=>x.kind!=='combined')
+ if(candidates.length<2)throw Error('Подключите два исходных проекта')
+ const ids=await new Promise<string[]|null>(resolve=>{
+  const d=document.createElement('dialog'),f=document.createElement('form'),a=document.createElement('select'),b=document.createElement('select')
+  f.method='dialog';a.setAttribute('aria-label','Первый проект');b.setAttribute('aria-label','Второй проект')
+  for(const p of candidates){a.add(new Option(p.title,p.id));b.add(new Option(p.title,p.id))}
+  a.value=candidates.some(p=>p.id===project11Selected)?project11Selected:candidates[0].id;b.selectedIndex=(a.selectedIndex+1)%candidates.length
+  const ok=document.createElement('button'),cancel=document.createElement('button')
+  ok.textContent='Выбрать';ok.value='ok';cancel.textContent='Отмена';cancel.type='button';cancel.onclick=()=>d.close()
+  f.append(a,b,ok,cancel);d.append(f);document.body.append(d)
+  d.onclose=()=>{resolve(d.returnValue==='ok'?[a.value,b.value]:null);d.remove()};d.showModal()
+ })
+ if(!ids)return
+ if(ids[0]===ids[1])throw Error('Выберите два разных проекта')
+ const title=await projectInput('Название объединённого проекта','',100)
+ if(title?.trim())await project11API('combine',{title,ids})
+})
+$('project11Revoke').onclick=()=>void project11Action(()=>project11API('revoke'))
+$('project11AddNote').onclick=()=>void project11Action(async()=>{const text=await projectInput('Заметка для этого проекта (до 600 знаков)');if(text?.trim())await project11API('note',{text})})
 type LocalEvidence={
- claims:{kind:string;statement:string;sources:{id:string;start:number;text:string}[];invalidRefs:number}[];
+ claims:{kind:string;statement:string;sources:{id:string;start:number;text:string;locator?:SourceLocator}[];invalidRefs:number}[];
  referenceCoverage:{linked:number;required:number;invalidRefs:number;assumptionsMissing:number};
- review:{decision:string;statement:string;sources:{id:string;start:number;text:string}[]}[];
+ review:{decision:string;statement:string;sources:{id:string;start:number;text:string;locator?:SourceLocator}[]}[];
  modelReview:{addressed:number;expected:number;retained:number;revised:number;rejected:number;unknown:number;invalidReviews:number}
 }
-function drawLocalEvidence(e:LocalEvidence){
+function drawLocalEvidence(e:LocalEvidence,job?:LocalJobView){
  const details=document.createElement('details'),title=document.createElement('summary'),status=document.createElement('div')
  const c=e.referenceCoverage,r=e.modelReview
  title.textContent='Источники: '+c.linked+'/'+c.required+' тезисов, требующих ссылок'
@@ -166,7 +246,20 @@ function drawLocalEvidence(e:LocalEvidence){
   const item=document.createElement('div');item.textContent=label
   for(const source of sources){
    const q=document.createElement('blockquote');q.style.whiteSpace='pre-wrap'
-   q.textContent=source.id+' · материал, позиция '+(source.start+1)+'\n'+source.text;item.append(q)
+   if(source.locator&&job?.project){
+    const button=document.createElement('button')
+    button.type='button';button.textContent=locationLabel(source.locator)
+    const open=(external=false)=>project11API('excerpt',{id:job.runId,revision:job.revision,source:source.id,external})
+    button.onclick=()=>void open().then(f=>{
+     const x=f as {text:string;locator:SourceLocator};if(!x)return
+     const panel=document.createElement('dialog'),title=document.createElement('h3'),pre=document.createElement('pre'),close=document.createElement('button')
+     title.textContent=locationLabel(x.locator);pre.textContent=x.text;pre.style.whiteSpace='pre-wrap';close.textContent='Закрыть'
+     close.onclick=()=>panel.close();panel.onclose=()=>panel.remove();panel.append(title,pre,close)
+     if(x.locator.url){const gh=document.createElement('button');gh.textContent='Открыть в GitHub';gh.onclick=()=>void open(true).catch(e=>alert(String(e)));panel.append(gh)}
+     document.body.append(panel);panel.showModal()
+    }).catch(e=>alert(String(e)))
+    item.append(button)
+   }else{q.textContent=source.id+' · материал, позиция '+(source.start+1)+'\n'+source.text;item.append(q)}
   }
   details.append(item)
  }
@@ -180,16 +273,17 @@ type LocalJobView={runId:string;revision:string;status:string;goal:string;text:s
  phase:'plan'|'execute';canStart:boolean;editable:boolean;running:boolean;completed:number;totalSteps:number;
  budget:{requests:number;outputTokens:number;maxInputCharsPerRequest:number;requestLimit:number};parts:{id:string;title:string;answer:string;unverified:boolean;evidence?:LocalEvidence}[];
  response?:{diagnostic?:{code:string;field?:string;index?:number};step?:number};
- answer?:string;quotes?:{source:string;quote:string}[];requests:number;durationMs:number;model:string;tokens:unknown;reason?:string}
+ project?:ProjectContext;deliverable?:string;answer?:string;quotes?:{source:string;quote:string}[];requests:number;durationMs:number;model:string;tokens:unknown;reason?:string}
 let localEdit:{job:LocalJobView;kind:'edit'|'append'}|undefined
-const isLocalJob=(engine:string)=>engine==='native-job'||engine==='native-single-job'
+const isLocalJob=(engine:string)=>engine==='native-job'||engine==='native-single-job'||engine==='project11'
 let localSelected=''
 let localDraw=0
-const jobApi=(action:string,data?:unknown)=>api.localJob(inp('profile').value,action,data)
+const jobApi=(action:string,data?:Record<string,unknown>)=>isProject11()?project11API(action==='list'?'jobs':action,data):api.localJob(inp('profile').value,action,data)
 async function drawLocalJob(){
  const gen=++localDraw, box=$('missionState'), engine=inp('engine').value
  if(!isLocalJob(engine))return
  try{
+  if(isProject11()&&!project11Selected){pick.replaceChildren(new Option('Выберите проект',''));box.textContent='Подключите источники в панели проекта.';return}
   const rows=await jobApi('list') as {runId:string;label:string;status:string}[]
   if(gen!==localDraw||inp('engine').value!==engine)return
   pick.replaceChildren(new Option('Новое поручение',''))
@@ -197,7 +291,7 @@ async function drawLocalJob(){
   if(!rows.some(row=>row.runId===localSelected))localSelected=''
   pick.value=localSelected
   box.replaceChildren()
-  if(!localSelected){box.textContent='Напишите цель обычным текстом. Исходные данные можно вставить после пустой строки.';return}
+  if(!localSelected){box.textContent=isProject11()?'Задайте вопрос по проекту в поле чата. DCH сам подберёт выдержки.':'Напишите цель обычным текстом. Исходные данные можно вставить после пустой строки.';return}
   const j=await jobApi('view',{id:localSelected}) as LocalJobView
   if(gen!==localDraw||inp('engine').value!==engine)return
   const p=document.createElement('div')
@@ -206,11 +300,16 @@ async function drawLocalJob(){
    ...j.plan.map((x,i)=>(i+1)+'. '+x),
    ...(j.planWarnings?.length?['Возможен обрыв в шагах '+j.planWarnings.join(', ')+'. Проверьте и при необходимости поправьте план до запуска.']:[]),
    'Разрешение: только локальная LM Studio. Без инструментов, публикации или внешней сети.',
+   ...(j.project?['Проект: '+j.project.title+' · отобрано фрагментов: '+j.project.excerpts.length+(j.project.warnings.length?' · предупреждений: '+j.project.warnings.length:'')]:[]),
    'Выполнено этапов: '+j.completed+'/'+j.totalSteps,
    'Лимит следующей фазы: '+j.budget.requests+' генераций и столько же проверок модели, до '+j.budget.outputTokens+' токенов ответа; до '+j.budget.maxInputCharsPerRequest+' знаков на запрос. Общий предел: '+j.budget.requestLimit+' генераций.',
    'Модель: '+j.model+' · запросов: '+j.requests+' · вызовов инструментов: 0 · '+j.durationMs+' мс · токены: '+JSON.stringify(j.tokens),
    ...(j.reason?[j.status==='RESPONSE_REJECTED'?'Ответ модели получен, но отклонён: '+j.reason+(j.response?.diagnostic?.field?' · поле '+j.response.diagnostic.field:'')+(j.response?.diagnostic?.index?' №'+j.response.diagnostic.index:'')+'. Автоповтора нет.':j.reason==='DISPATCH_NOT_REPLAYED'?'Ответ на отправленный запрос не подтверждён. Автоповтора нет; завершённые этапы доступны ниже.':j.reason]:[])].join('\n')
   box.append(p)
+  if(j.project?.warnings.length){
+   const warning=document.createElement('details'),headline=document.createElement('summary'),text=document.createElement('pre')
+   headline.textContent='Недоступные или неполные материалы';text.textContent=j.project.warnings.join('\n');text.style.whiteSpace='pre-wrap';warning.append(headline,text);box.append(warning)
+  }
   const button=(label:string,action:()=>Promise<unknown>)=>{
    const b=document.createElement('button');b.type='button';b.textContent=label
    b.onclick=()=>{b.disabled=true;void action().then(r=>{if((r as {status?:string}|undefined)?.status==='BLOCKED')alert(JSON.stringify(r))})
@@ -224,22 +323,33 @@ async function drawLocalJob(){
   if(j.running)button('Остановить после текущего этапа',()=>jobApi('stop',opts))
   else{
    if(j.canStart)button(j.status==='RESPONSE_REJECTED'?'Явно разрешить новую попытку':j.phase==='plan'?'Составить план в LM Studio':j.completed?'Подтвердить продолжение':'Подтвердить и выполнить',()=>jobApi('start',opts))
-   if(j.editable)button(j.plan.length?'Править план в поле чата':'Задать свой план',async()=>compose('edit',j.plan.join('\n'),'Один шаг на строку. Отправка сохраняет план, но не запускает его.'))
-   if(j.status==='NEEDS_SOURCE')button('Добавить материал в поле чата',async()=>compose('append','','Вставьте запрошенный материал. Отправка создаст новую ревизию без запуска.'))
+   if(j.editable&&!j.project)button(j.plan.length?'Править план в поле чата':'Задать свой план',async()=>compose('edit',j.plan.join('\n'),'Один шаг на строку. Отправка сохраняет план, но не запускает его.'))
+   if(j.status==='NEEDS_SOURCE'&&!j.project)button('Добавить материал в поле чата',async()=>compose('append','','Вставьте запрошенный материал. Отправка создаст новую ревизию без запуска.'))
   }
   for(const part of j.parts){
    const details=document.createElement('details'),title=document.createElement('summary'),out=document.createElement('div')
    title.textContent='✓ '+part.title+(part.unverified?' · неполная доказательная база':'')
-   out.style.whiteSpace='pre-wrap';out.textContent=part.answer;details.append(title,out);if(part.evidence)details.append(drawLocalEvidence(part.evidence));box.append(details)
+   out.style.whiteSpace='pre-wrap';out.textContent=part.answer;details.append(title,out);if(part.evidence)details.append(drawLocalEvidence(part.evidence,j));box.append(details)
   }
   if(j.answer){
    const report=document.createElement('details')
-   const title=document.createElement('summary');title.textContent=j.status==='NEEDS_SOURCE'?'Какой источник нужен':'Открыть локальный ответ';report.open=j.status==='NEEDS_SOURCE'
+   const title=document.createElement('summary');title.textContent=j.status==='NEEDS_SOURCE'?'Какой источник нужен':'Открыть локальный ответ';report.open=!!j.project||j.status==='NEEDS_SOURCE'
    const body=document.createElement('div');body.style.whiteSpace='pre-wrap';body.textContent=j.answer
    for(const q of j.quotes??[]){const c=document.createElement('blockquote');c.textContent=(q.source==='text'?'Материал: ':'Сообщение: ')+q.quote;body.append(c)}
-   report.append(title,body);const evidence=j.parts.at(-1)?.evidence
-   if(evidence&&j.status!=='NEEDS_SOURCE')report.append(drawLocalEvidence(evidence))
+   report.append(title,body)
+   const draft=j.deliverable??(j.project&&['DONE','PARTIAL'].includes(j.status)?j.answer:undefined)
+   if(draft){
+    const d=document.createElement('div'),heading=document.createElement('h4'),safe=document.createElement('template')
+    heading.textContent='Запрошенный формат · черновик, не проверенные факты'
+    safe.innerHTML=renderMd(draft)
+    safe.content.querySelectorAll('img,iframe,video,audio,source,object,embed,svg').forEach(n=>n.remove())
+    safe.content.querySelectorAll('a').forEach(n=>n.replaceWith(document.createTextNode(n.textContent??'')))
+    d.append(heading,safe.content);body.before(d);if(!j.deliverable)body.hidden=true
+   }
+   const evidence=j.parts.at(-1)?.evidence
+   if(evidence&&j.status!=='NEEDS_SOURCE')report.append(drawLocalEvidence(evidence,j))
    box.append(report)
+   if(j.project&&['DONE','PARTIAL'].includes(j.status))button('Сохранить черновик .md',()=>project11API('save',opts))
    if(j.mcp&&!j.shared)button('Разрешить MCP видеть начало ответа',()=>jobApi('share',opts))
   }
  }catch(e){if(gen===localDraw)box.textContent=String(e)}
@@ -253,9 +363,9 @@ async function sendLocalJob(input:string){
  setBusy(true)
  try{
   const r=await (edit?jobApi(edit.kind,{id:edit.job.runId,revision:edit.job.revision,...(edit.kind==='append'?{text:input}:{plan:input.split(/\r?\n/).filter(x=>x.trim())})}):
-   jobApi('create',{goal,text:rest.join('\n\n'),mode:inp('engine').value==='native-single-job'?'single':'planned'})) as {runId:string}
+   isProject11()?project11API('question',{goal:input,includeNotes:inp('project11UseNotes').checked}):jobApi('create',{goal,text:rest.join('\n\n'),mode:inp('engine').value==='native-single-job'?'single':'planned'})) as {runId:string}
   localSelected=r.runId;localEdit=undefined
-  if(!edit){
+  if(!edit&&!isProject11()){
    chat.messages.push({role:'user',content:goal},{role:'assistant',content:'Черновик '+r.runId+' создан. План, запуск и отчёт доступны в карточке поручения.'})
    renderChat();await persist()
   }
@@ -463,6 +573,8 @@ pick.onchange=()=>{
 }
 function engineView(){
   const engine=inp('engine').value
+  $('project11Panel').hidden=engine!=='project11'
+  if(engine==='project11')void renderProject11()
   $('missionBox').hidden=engine!=='plan'&&!isLocalJob(engine)
   inp('missionFiles').parentElement!.hidden=isLocalJob(engine)
   pick.disabled=busy
@@ -478,7 +590,7 @@ function engineView(){
   inp('resetGoose').disabled=busy
   inp('reviewTask').disabled=busy
   $('engineHint').textContent=native?'Центр заданий и чат используют DCH Native · LM Studio':
-    isLocalJob(engine)?'Локальное поручение: сначала план, затем отдельное подтверждение':engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
+    engine==='project11'?'Локальный поиск по выбранному проекту и подтверждение запроса':isLocalJob(engine)?'Локальное поручение: сначала план, затем отдельное подтверждение':engine==='plan'?'LangGraph · контрольные точки сохраняются на этом ПК':     engine==='chatgpt'?'Запрос копируется вручную в ChatGPT. MCP подключается отдельно в браузере.':
     blind?'Встроенный MCP · отдельная сессия без прежнего вердикта':
     engine==='goose'?'Goose помнит текущую сессию до 15 минут бездействия':'Codex · отдельный запрос · чтение'
   inp('engine').disabled=busy

@@ -184,6 +184,7 @@ ipcMain.handle('profile:current',()=>active())
 ipcMain.handle('profile:switch',(event,id:string)=>{
  if(aborts.size)throw Error('Дождитесь завершения запросов')
  endSession()
+ selectProject('')
  selectProfile(id)
  profileEpoch++
  event.sender.reload()
@@ -708,3 +709,125 @@ async function runSwitchQueue(sender:Electron.WebContents,profile:string,action:
   return answer
  }finally{externalBusy=false;aborts.delete(rid)}
 }
+
+import {projectStore} from './project-search'
+import {budget as contextBudget} from './contextBudget'
+import {projectFragments} from './local-job-evidence'
+import type {LocalApproval} from './local-job'
+import {z} from 'zod'
+const projectIdInput=z.string().uuid()
+const projectQuestion=z.object({goal:z.string().trim().min(1).max(2400),includeNotes:z.boolean()}).strict()
+let selectedProject='',selectedProjectEpoch=-1,projectScope=0
+let searchOperation:AbortController|undefined
+const projectService=()=>projectStore(profileDir(),()=>{
+ if(!loadSettings().githubEnabled)throw Error('Разрешите чтение GitHub в настройках')
+ return githubToken()
+})
+const projectSelection=()=>{
+ if(!selectedProject||selectedProjectEpoch!==profileEpoch)throw Error('Выберите проект')
+ const p=projectService()
+ if(!p.exists(selectedProject))throw Error('Доступ к проекту отозван')
+ return {p,id:selectedProject}
+}
+function selectProject(id:string){
+ searchOperation?.abort()
+ projectTasks.cancelAll()
+ selectedProject=id;selectedProjectEpoch=profileEpoch;projectScope++
+}
+const projectTasks=localJobs(()=>{
+ const {p,id}=projectSelection(),s=loadSettings(),state=profileEpoch,scope=projectScope
+ return {epoch:scope,root:p.folder(id),key:id,profile:active(),settings:{baseUrl:s.baseUrl,model:s.model,apiKey:s.apiKey},
+  writeAllowed:()=>p.exists(id),
+  verify:async (ctx,signal,remote)=>{
+   if(profileEpoch!==state||projectScope!==scope)throw Error('PROJECT_CHANGED')
+   await p.validate(id,ctx,signal,remote)
+  },
+  outputLimit:async(text,requested)=>{
+   nativeReviewBase(s)
+   try{return contextBudget(text,await probeWindow(s,s.model)??4096,requested)}
+   catch{throw Error('PROJECT_CONTEXT_LIMIT')}
+  }}
+},async(j:LocalApproval)=>{
+ if(!win||win.isDestroyed())return false
+ const {p,id}=projectSelection(),project=p.info(p.get(id))
+ const r=await dialog.showMessageBox(win,{message:'Разрешить один запрос в локальную LM Studio?',detail:
+  project.title+'\n'+j.goal+'\nБудут переданы только найденные фрагменты и выбранные заметки. Модель не получит доступ к файлам, сети или GitHub. Лимит: '+j.budget.outputTokens+' токенов ответа.',
+  buttons:['Запустить локально','Отмена'],defaultId:1,cancelId:1})
+ return r.response===0
+},()=>{if(win&&!win.isDestroyed())win.webContents.send('local-job:update')})
+ipcMain.handle('project11',async(event,profile:string,action:string,value:any)=>{
+ if(event.sender!==win?.webContents||profile!==active()||!win||win.isDestroyed())throw Error('Профиль изменён')
+ const epoch=profileEpoch,p=projectService()
+ const assertProfile=()=>{if(epoch!==profileEpoch||profile!==active())throw Error('Профиль изменён')}
+ if(action==='list')return {projects:p.list(),selected:selectedProjectEpoch===epoch&&p.exists(selectedProject)?selectedProject:''}
+ if(action==='folder'){
+  const title=z.string().trim().min(1).max(100).parse(value.title)
+  const r=await dialog.showOpenDialog(win,{title:'Разрешить чтение выбранной папки проекта',properties:['openDirectory']})
+  assertProfile()
+  if(r.canceled||!r.filePaths[0])return
+  const created=p.add(title,{kind:'folder',root:r.filePaths[0]});selectProject(created.id);return created
+ }
+ if(action==='github'){
+  const g=z.object({title:z.string().trim().min(1).max(100),repo:z.string().trim().min(3).max(140),branch:z.string().trim().min(1).max(180)}).strict().parse(value)
+  if(!loadSettings().githubEnabled||!hasGithubToken())throw Error('Включите чтение GitHub и настройте PAT только для разрешённых репозиториев.')
+  const r=await dialog.showMessageBox(win,{message:'Разрешить чтение указанного репозитория?',detail:g.repo+' @ '+g.branch+'\nИндекс и выдержки сохраняются только на ПК. Записи в GitHub нет.',buttons:['Разрешить','Отмена'],defaultId:1,cancelId:1})
+  assertProfile();if(r.response!==0)return
+  const created=p.add(g.title,{kind:'github',repo:g.repo,branch:g.branch});selectProject(created.id);return created
+ }
+ if(action==='combine'){
+  const c=z.object({title:z.string().trim().min(1).max(100),ids:z.tuple([projectIdInput,projectIdInput])}).strict().parse(value)
+  const names=c.ids.map(id=>p.info(p.get(id)).title)
+  const r=await dialog.showMessageBox(win,{message:'Разрешить совместный поиск по двум проектам?',detail:names.join(' + ')+'\nБудут объединяться только источники. Заметки исходных проектов не передаются. При отзыве исходного доступа объединённая история и кэш удаляются.',
+   buttons:['Объединить для поиска','Отмена'],defaultId:1,cancelId:1})
+  assertProfile();if(r.response!==0)return
+  const created=p.add(c.title,{kind:'combined',ids:c.ids});selectProject(created.id);return created
+ }
+ if(action==='select'){
+  if(value?.id===''){selectProject('');return}
+  const id=projectIdInput.parse(value?.id);p.get(id);selectProject(id);return
+ }
+ const {id}=projectSelection(),scope=projectScope
+ if(value?.projectId!==id)throw Error('Другой проект выбран')
+ const current=()=>{assertProfile();if(scope!==projectScope||!p.exists(id))throw Error('Проект изменился')}
+ if(action==='revoke'){
+  const r=await dialog.showMessageBox(win,{message:'Отозвать доступ и удалить проект с этого ПК?',detail:'Локальный индекс, заметки и история DCH будут удалены. Исходные файлы и GitHub не изменятся.',
+   buttons:['Отозвать и удалить','Отмена'],defaultId:1,cancelId:1})
+  current();if(r.response===0){selectProject('');p.revoke(id)}return
+ }
+ if(action==='note')return p.note(id,value.noteId,value.text)
+ if(action==='jobs')return projectTasks.list(true)
+ if(action==='question'){
+  const q=projectQuestion.parse({goal:value.goal,includeNotes:value.includeNotes})
+  searchOperation?.abort()
+  const operation=new AbortController();searchOperation=operation
+  try{
+   const ctx=await p.search(id,q.goal,q.includeNotes,AbortSignal.any([operation.signal,AbortSignal.timeout(180000)]))
+   current();operation.signal.throwIfAborted()
+   return projectTasks.create({goal:q.goal,mode:'single'},false,ctx)
+  }finally{if(searchOperation===operation)searchOperation=undefined}
+ }
+ const job=projectTasks.view(value?.id,true)
+ if(!('project' in job)||!job.project||!('revision' in job))throw Error('Поручение не найдено в выбранном проекте')
+ if(action==='view')return job
+ if(action==='stop')return projectTasks.stop(value.id,true)
+ if(job.revision!==value.revision)throw Error('Ревизия изменилась')
+ if(action==='start')return projectTasks.start(value.id,value.revision)
+ if(action==='excerpt'){
+  await p.validate(id,job.project,undefined,true);current()
+  const f=projectFragments(value.id,job.revision,job.project).find(x=>x.id===value.source)
+  if(!f?.locator)throw Error('Нет подтверждённого источника в этом поручении')
+  if(value.external===true&&f.locator.url){await shell.openExternal(f.locator.url);return}
+  return f
+ }
+ if(action==='save'){
+  const answer=job.deliverable??job.answer
+  if(!answer||!['DONE','PARTIAL'].includes(job.status))throw Error('Нет итогового документа')
+  await p.validate(id,job.project,undefined,true);current()
+  const r=await dialog.showSaveDialog(win,{title:'Сохранить непроверенный черновик как Markdown',defaultPath:'DCH-project-draft.md',filters:[{name:'Markdown',extensions:['md']}]})
+  current();if(r.canceled||!r.filePath)return
+  if(path.extname(r.filePath).toLowerCase()!=='.md')throw Error('Выберите файл .md')
+  fs.writeFileSync(r.filePath,answer,{encoding:'utf8',flag:'wx'})
+  return true
+ }
+ throw Error('Недоступная операция')
+})
