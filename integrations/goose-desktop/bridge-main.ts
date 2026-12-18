@@ -37,6 +37,17 @@ export function installDch(profile:string){
   return read<Scope>(path.join(home,'source.json'))
  }
  const pending=new Set<string>()
+ ipcMain.handle('dch:scope-switch',async(event,raw:unknown)=>{
+  const win=BrowserWindow.fromWebContents(event.sender)
+  if(!win||!event.senderFrame||event.senderFrame!==event.sender.mainFrame||!event.senderFrame.url.startsWith('file:'))throw Error('Источник доступен только в чате DCH.')
+  const {key,text}=z.object({key:keys,text:z.string().max(40_000)}).strict().parse(raw)
+  const urls=repoUrls(text)
+  if(urls.length!==1)return false
+  const wanted=projectLink(urls[0]),home=sessionDir(key)
+  if(fs.existsSync(path.join(home,'revoked')))return true
+  const current=scope(key)
+  return Boolean(current&&(current.bundle.repo.toLowerCase()!==wanted.repo.toLowerCase()||wanted.branch&&current.bundle.branch!==wanted.branch))
+ })
  ipcMain.handle('dch:evidence',async(event,raw:unknown)=>{
   const win=BrowserWindow.fromWebContents(event.sender)
   if(!win||!event.senderFrame||event.senderFrame!==event.sender.mainFrame||!event.senderFrame.url.startsWith('file:'))throw Error('Источник доступен только в чате DCH.')
@@ -92,7 +103,7 @@ export function installDch(profile:string){
    locator:{kind:'lines',path:x.path,revision:s!.bundle.revision,start:x.start,end:x.end,url:x.url}}))
   const storage=localReports(home,key,()=>!fs.existsSync(path.join(home,'revoked')))
   const report:ProjectReport=storage.read(id)??storage.save({id,revision:digest(text),createdAt:new Date().toISOString(),
-   goal:s?.goal??'Ответ в чате',answer:text,status:'PARTIAL',model,requests:1,durationMs:0,evidence:[],sources,
+   goal:s?.goal??'Ответ в чате',answer:text,status:'PARTIAL',model,evidence:[],sources,
    warnings:['Цитаты из источника закреплены; смысл утверждений модели не проверен независимо.']},s?.bundle.repo??'DCH',__GOOSE_DCH_BUILD__)
   if(action==='persist')return null
   if(action==='report'||action==='blind')return cleanReport(report,action,[]).body

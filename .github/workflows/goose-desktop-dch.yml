@@ -68,6 +68,9 @@ jobs:
           pnpm run package --platform=win32 --arch=x64
           test -f 'out/DCH Local-win32-x64/DCH Local.exe'
           test -f 'out/DCH Local-win32-x64/resources/bin/dch-main.cjs'
+      - name: Reproduce upstream Chat to Approve behaviour (no prompts)
+        shell: pwsh
+        run: node integrations/goose-desktop/probe-mode.cjs "upstream/ui/desktop/src/bin/goose.exe"
       - name: Confirm real Windows chat, public sources, consent and report preview
         shell: pwsh
         run: node integrations/goose-desktop/smoke-dch.cjs upstream
@@ -80,6 +83,8 @@ jobs:
           Copy-Item integrations/goose-desktop/dch-overlay.patch "$desktop/"
           Copy-Item integrations/goose-desktop/upstream.json "$desktop/"
           Copy-Item goose15-dch-evidence/dch15-windows.png,goose15-dch-evidence/runtime.json "$desktop/"
+          Copy-Item goose15-dch-evidence/acp-mode.json "$desktop/"
+          Copy-Item upstream/crates/goose-mcp/licenses "$desktop/goose-mcp-licenses" -Recurse
           Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/LICENSE" -OutFile "$desktop/NODE-LICENSE.txt"
           $target="DCH-Local-15-$($env:GITHUB_SHA.Substring(0,7))-Windows-x64.zip"
           Push-Location $desktop

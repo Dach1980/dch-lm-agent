@@ -7,7 +7,7 @@ import type {DeliveryKind} from '../shared/project-report'
 
 export type ReportDraft={
  id:string;revision:string;createdAt:string;goal:string;answer:string;status:'DONE'|'PARTIAL';
- model:string;requests:number;durationMs:number;usage?:{inputTokens:number;outputTokens:number};
+ model:string;requests?:number;durationMs?:number;usage?:{inputTokens:number;outputTokens:number};
  evidence:EvidenceClaim[];sources:Fragment[];warnings:string[];reason?:string
 }
 export type ProjectReport=ReportDraft&{schema:1;projectId:string;projectTitle:string;build:{sha:string;version:string;builtAt?:string}}
@@ -87,7 +87,7 @@ export function reportMarkdown(r:ProjectReport){
   ...(r.warnings.map(x=>'- '+literal(safeLine(x)))),'','## Версия и расход','',
   '- ID: '+r.id,'- Дата UTC: '+r.createdAt,'- Ревизия задания: '+r.revision,
   '- Версия: '+r.build.version,'- SHA приложения: '+r.build.sha,'- Модель: '+r.model,
-  '- Запросов: '+r.requests,'- Длительность: '+r.durationMs+' мс',
+  '- Запросов: '+(r.requests??'не измерялось'),'- Длительность: '+(r.durationMs===undefined?'не измерялась':r.durationMs+' мс'),
   '- Токены: '+(r.usage?r.usage.inputTokens+' входных, '+r.usage.outputTokens+' выходных':'неизвестно'))
  if(r.reason)out.push('- Код ограничения: '+r.reason)
  return out.join('\n')+'\n'

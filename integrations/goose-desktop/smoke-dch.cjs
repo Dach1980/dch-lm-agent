@@ -8,6 +8,7 @@ const {createServer}=require('node:http');
 const assert=require('node:assert/strict');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const bionic='https://github.com/Dach1980/bionic-personal-expert-ai';
+const second='https://github.com/jgm/pandoc';
 const goal='Изучи '+bionic+', проверь по docs/audit, что реально испытано по RAG и CAD, и подготовь отчёт с источниками.';
 const detail='Кириллица в проверке экспорта. Не выдаём план за выполненное испытание. '.repeat(27);
 const report='# Контрольный отчёт\n\n'+detail+'\n\n| Параметр | Статус |\n|---|---|\n| Тест | Стенд |\n\nПуть в синтетическом ответе: D:/Private/demo.txt | D:\\Client Files\\demo.txt | Текст не удалён.';
@@ -43,8 +44,9 @@ async function main(){
  const {chromium}=createRequire(join(desktop,'package.json'))('@playwright/test');
  const root=fs.mkdtempSync(join(os.tmpdir(),'dch-goose15-'));
  const evidence=resolve('goose15-dch-evidence');fs.mkdirSync(evidence,{recursive:true});
- const requests=[];let fixtureError=null;
+ const requests=[],trace=[];let fixtureError=null,page;
  const model=createServer(async(req,res)=>{
+  trace.push({method:req.method,url:req.url});
   if(req.method==='GET'){
    res.setHeader('content-type','application/json');return res.end(JSON.stringify({object:'list',data:[{id:'dch-fixture',object:'model',owned_by:'fixture'}]}));
   }
@@ -53,7 +55,8 @@ async function main(){
    let bytes='';for await(const chunk of req)bytes+=chunk;
    const body=JSON.parse(bytes);requests.push(body);
    assert.equal(body.model,'dch-fixture');assert.ok(!body.tools||body.tools.length===0,'model must not receive tools');
-   const input=JSON.stringify(body.messages);const audit=input.includes(bionic);
+   const input=JSON.stringify(body.messages);const audit=input.includes(bionic), switched=input.includes(second);
+   if(switched)assert.ok(input.includes('jgm/pandoc')&&!input.includes(bionic),'session evidence must not mix');
    if(audit){
     assert.ok(input.includes('REMAINING_RESEARCH_CHECKLIST.md')&&input.includes('11_RAG_CAD_DATA_MCP_EXECUTION')&&input.includes('16_RAG_CAD_DATA_MCP_EXECUTION')&&input.includes('TASK_NOT_RESULT'));
     assert.ok(!input.includes('dch-git-fixture-secret'));
@@ -81,7 +84,6 @@ async function main(){
    try{browser=await chromium.connectOverCDP('http://127.0.0.1:'+debug,{timeout:850});}catch{await wait(300);}
   }
   assert.ok(browser,'Desktop CDP not ready');
-  let page;
   for(let i=0;i<80&&!page;i++){
    for(const c of browser.contexts())for(const p of c.pages()){
     if(await p.locator('#dynamic-textarea').count().catch(()=>0)){page=p;break;}
@@ -89,10 +91,23 @@ async function main(){
    if(!page)await wait(400);
   }
   assert.ok(page,'Chat composer not present');
-  const ask=async text=>{const input=page.locator('#dynamic-textarea');await input.fill(text);await input.press('Enter');};
+  const ask=async text=>{
+   const input=page.locator('#dynamic-textarea:visible');
+   await input.fill(text);
+   await page.getByRole('button',{name:/^(Send|Отправить)$/}).last().click({timeout:15000});
+  };
+  page.on('pageerror',error=>trace.push({rendererError:String(error).slice(0,800)}));
+  page.on('console',message=>{if(message.type()==='error')trace.push({rendererConsole:message.text().slice(0,800)});});
   await ask('Скажи контрольную фразу');
   await page.getByText('LOCAL_DCH_OK',{exact:true}).waitFor({timeout:30000});
   if(fixtureError)throw fixtureError;
+  await ask('Дай длинный контрольный ответ');
+  const normal=page.getByText('Открыть отчёт',{exact:true}).last();
+  await normal.waitFor({timeout:30000});
+  await normal.click();
+  await page.getByText(/Обычный чат без источников/).last().waitFor({timeout:12000});
+  assert.ok(!JSON.stringify(requests).includes('DCH: ИСТОЧНИКИ'));
+  await normal.click();
   const before=requests.length;
   const cancel=clickDialog('Разрешить чтение репозитория GitHub?','Отмена');
   await ask(goal);await cancel;
@@ -125,9 +140,27 @@ async function main(){
    assert.equal((await raw.text()).replace(/\r\n?/g,'\n').split('\n').slice(s.start-1,s.end).join('\n'),s.text);
   }
   await page.screenshot({path:join(evidence,'dch15-windows.png')});
+  const old=page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')});
+  const previousSession=await old.getAttribute('data-session-id');
+  const goSecond=clickDialog('Разрешить чтение репозитория GitHub?','Разрешить чтение');
+  await ask('Изучи '+second+' и объясни конвертацию Markdown в DOCX; приведи источники.');
+  await goSecond;
+  for(let i=0;i<100&&!JSON.stringify(requests.at(-1)).includes(second);i++)await wait(300);
+  assert.ok(JSON.stringify(requests.at(-1)).includes(second),'second repository not requested');
+  assert.notEqual(await page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')}).getAttribute('data-session-id'),previousSession);
+  if(fixtureError)throw fixtureError;
   fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scopes[0].revision,branch:scopes[0].branch,
    read:scopes[0].read,omitted:scopes[0].omitted,quotes:chosen.map(({path,start,end,url})=>({path,start,end,url})),modelFixtureRequests:requests.length},null,2));
-  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 model_fixture=1');
+  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1');
+ }catch(error){
+  if(page){
+   const dom=await page.locator('body').innerText({timeout:3000}).catch(()=>null);
+   fs.writeFileSync(join(evidence,'failure.json'),JSON.stringify({error:String(error),fixtureError:String(fixtureError),
+    trace:trace.slice(0,80),requests:requests.map(b=>({model:b.model,stream:b.stream,tools:b.tools?.length??0})),dom:dom?.slice(-3500)},null,2));
+   console.error(JSON.stringify({fixtureError:String(fixtureError),trace:trace.slice(0,25),dom:dom?.slice(-1200)}));
+   await page.screenshot({path:join(evidence,'failure-window.png'),timeout:3500}).catch(()=>{});
+  }
+  throw error;
  }finally{
   if(browser)await browser.close().catch(()=>{});
   if(child.pid)try{execFileSync('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});}catch{}

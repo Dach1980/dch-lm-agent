@@ -127,6 +127,51 @@ index febd1ce..1000efa 100644
    const request: NewSessionRequest = { cwd, mcpServers: [], _meta: meta };
    const response = await client.connection.agent.request(methods.agent.session.new, request);
    const sessionId = String(response.sessionId);
+diff --git a/ui/desktop/src/components/BaseChat.tsx b/ui/desktop/src/components/BaseChat.tsx
+index 5281924..341255a 100644
+--- a/ui/desktop/src/components/BaseChat.tsx
++++ b/ui/desktop/src/components/BaseChat.tsx
+@@ -19,6 +19,8 @@ import { useNavigationContextSafe } from './Layout/NavigationContext';
+ import { cn } from '../utils';
+ import { useChatSession } from '../hooks/useChatSession';
+ import { acpUpdateWorkingDir } from '../acp/sessions';
++import { acpChatSessionController } from '../acp/chatSessionController';
++import { toastError } from '../toasts';
+ import { useNavigation } from '../hooks/useNavigation';
+ import { RecipeHeader } from './RecipeHeader';
+ import type { Recipe } from '../recipe';
+@@ -300,11 +302,26 @@ export default function BaseChat({
+       .reverse();
+   }, [messages]);
+ 
+-  const chatInputSubmit = (input: UserInput) => {
+-    if (recipe && input.msg.trim()) {
+-      setHasStartedUsingRecipe(true);
+-    }
+-    handleSubmit(input);
++  const openingProject = useRef(false);
++  const chatInputSubmit = async (input: UserInput) => {
++    if (openingProject.current) return;
++    if (recipe && input.msg.trim()) setHasStartedUsingRecipe(true);
++    openingProject.current = true;
++    try {
++      if (session && /https:\/\/github\.com\//i.test(input.msg) && window.electron?.dchScopeSwitch &&
++          await window.electron.dchScopeSwitch({key: sessionId, text: input.msg})) {
++        const next = await acpChatSessionController.createSession(session.working_dir, []);
++        window.dispatchEvent(new CustomEvent(AppEvents.SESSION_CREATED));
++        window.dispatchEvent(new CustomEvent(AppEvents.ADD_ACTIVE_SESSION, {
++          detail: {sessionId: next.id, initialMessage: input},
++        }));
++        setView('pair', {disableAnimation: true, resumeSessionId: next.id, initialMessage: input});
++        return;
++      }
++      await handleSubmit(input);
++    } catch (error) {
++      toastError({title: 'Не удалось открыть источник', msg: String(error)});
++    } finally { openingProject.current = false; }
+   };
+ 
+   const sessionModel = session?.model_config?.model_name ?? null;
 diff --git a/ui/desktop/src/components/GooseMessage.tsx b/ui/desktop/src/components/GooseMessage.tsx
 index 0de588c..93f8367 100644
 --- a/ui/desktop/src/components/GooseMessage.tsx
@@ -239,10 +284,10 @@ index 28a88a4..9775651 100644
      '127.0.0.1',
      '--port',
 diff --git a/ui/desktop/src/main.ts b/ui/desktop/src/main.ts
-index 6ee6ff8..5d10e2b 100644
+index 6ee6ff8..6750a57 100644
 --- a/ui/desktop/src/main.ts
 +++ b/ui/desktop/src/main.ts
-@@ -180,6 +180,39 @@ function translateMenuLabels(items: MenuItem[]): void {
+@@ -180,6 +180,40 @@ function translateMenuLabels(items: MenuItem[]): void {
    }
  }
  
@@ -255,7 +300,8 @@ index 6ee6ff8..5d10e2b 100644
 +fsSync.mkdirSync(app.getPath('userData'), { recursive: true });
 +process.env.GOOSE_PATH_ROOT = path.join(dchData, 'goose');
 +process.env.GOOSE_PROVIDER = 'lmstudio';
-+process.env.GOOSE_MODE = 'chat';
++// This upstream maps chat to approve; the DCH resource guard uses an empty extension set.
++process.env.GOOSE_MODE = 'approve';
 +process.env.GOOSE_MODEL = smokeRoot ? 'dch-fixture' : 'qwen/qwen3.5-9b';
 +process.env.LMSTUDIO_HOST = smokeRoot && /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.DCH_CI_LMSTUDIO ?? '')
 +  ? process.env.DCH_CI_LMSTUDIO : 'http://127.0.0.1:1234';
@@ -282,7 +328,7 @@ index 6ee6ff8..5d10e2b 100644
  // Settings management
  const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
  const STARTUP_LOGS_DIR = path.join(app.getPath('userData'), 'logs', 'startup');
-@@ -302,7 +335,7 @@ if (started) app.quit();
+@@ -302,7 +336,7 @@ if (started) app.quit();
  // The installer's shortcuts carry this AppUserModelID (electron-builder appId). The running app
  // must use the same one so Windows groups it with them on the taskbar and shows its notifications.
  if (process.platform === 'win32') {
@@ -291,7 +337,7 @@ index 6ee6ff8..5d10e2b 100644
  }
  
  // Certificate trust for active backend leases. Renderer requests and
-@@ -421,7 +454,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
+@@ -421,7 +455,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
    // Development mode - force registration
    console.log('[Main] Development mode: Forcing protocol registration for goose://');
@@ -300,7 +346,7 @@ index 6ee6ff8..5d10e2b 100644
  
    if (process.platform === 'darwin') {
      try {
-@@ -436,7 +469,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+@@ -436,7 +470,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
    }
  } else {
    // Production mode - normal registration
@@ -309,7 +355,7 @@ index 6ee6ff8..5d10e2b 100644
  }
  
  // Apply single instance lock on Windows and Linux where it's needed for deep links
-@@ -848,81 +881,8 @@ interface ExternalBackend {
+@@ -848,81 +882,8 @@ interface ExternalBackend {
    workingDir?: string;
  }
  
@@ -393,7 +439,7 @@ index 6ee6ff8..5d10e2b 100644
  
  let appConfig = {
    GOOSE_DEFAULT_PROVIDER: defaultProvider,
-@@ -1057,7 +1017,7 @@ const createChat = async (
+@@ -1057,7 +1018,7 @@ const createChat = async (
    }
  
    const serverSecret = externalBackend ? externalBackend.secret : GENERATED_SECRET;
@@ -403,22 +449,24 @@ index 6ee6ff8..5d10e2b 100644
  
    if (externalBackend) {
 diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
-index efa7a5d..8c0b28c 100644
+index efa7a5d..04a2bc9 100644
 --- a/ui/desktop/src/preload.ts
 +++ b/ui/desktop/src/preload.ts
-@@ -100,6 +100,8 @@ export interface CreateChatWindowOptions {
+@@ -100,6 +100,9 @@ export interface CreateChatWindowOptions {
  
  // Define the API types in a single place
  type ElectronAPI = {
++  dchScopeSwitch: (data: { key: string; text: string }) => Promise<boolean>;
 +  dchEvidence: (data: { key: string; text: string }) => Promise<string | null>;
 +  dchReport: (data: { key: string; message: string; model: string; text: string; action: 'persist'|'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
    platform: string;
    arch: string;
    reactReady: () => void;
-@@ -195,6 +197,8 @@ type AppConfigAPI = {
+@@ -195,6 +198,9 @@ type AppConfigAPI = {
  };
  
  const electronAPI: ElectronAPI = {
++  dchScopeSwitch: (data) => ipcRenderer.invoke('dch:scope-switch', data),
 +  dchEvidence: (data) => ipcRenderer.invoke('dch:evidence', data),
 +  dchReport: (data) => ipcRenderer.invoke('dch:report', data),
    platform: process.platform,
