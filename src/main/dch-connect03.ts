@@ -65,18 +65,30 @@ export function compactResult(receipt:string,sources:PinnedSource[],m:{repo:stri
  const visible:Reply={status,revision:m.revision,model:safeText(m.model)||'unknown',tokens:m.usage??'unknown',
   summary:[],limitations:['Проверено совпадение цитат, не истинность вывода. Испытания не выполнялись.']}
  const notes=visible.limitations as string[]
- if(x.modelLimitationsAndValidation.length)notes.push('Часть выводов не подтверждена или ограничена; см. локальный отчёт.')
+ const legacyCount=x.modelLimitationsAndValidation?.length??0
+ const evidence={matched:x.modelClaimsWithMatchedQuotes.length,modelLimitations:x.modelLimitations?.length??0,
+   rejected:x.rejectedClaims?.length??0,hiddenText:0,omittedLinks:0,omittedClaims:0,
+   reasons:[...new Set<string>([...(x.validationCodes??[]),...(x.rejectedClaims??[]).map((c:{reason:string})=>c.reason)])]}
+ visible.evidence=evidence
+ if(evidence.modelLimitations||evidence.rejected||evidence.reasons.length||legacyCount)
+  notes.push('Подробности проверки и ограничения модели в локальном отчёте.')
  const entries=visible.summary as {text:string;references:string[]}[]
- for(const claim of x.modelClaimsWithMatchedQuotes){
+ const candidates=x.modelClaimsWithMatchedQuotes.map((claim:{modelClaim:string;references:{path:string;start:number;end:number}[]})=>{
   const screened=safeText(claim.modelClaim)
-  const references=claim.references.slice(0,2).flatMap((c:{path:string;start:number;end:number})=>
-   sources.some(s=>s.path===c.path&&s.start<=c.start&&c.end<=s.end&&c.start<=c.end)?
-   ['https://github.com/'+m.repo+'/blob/'+m.revision+'/'+c.path+'#L'+c.start+'-L'+c.end]:[])
-  if(!references.length)continue
-  if(!screened&&!notes.includes('Часть формулировок оставлена только в локальном отчёте.'))notes.push('Часть формулировок оставлена только в локальном отчёте.')
-  entries.push({text:screened||'Точная цитата подтверждена; формулировка в локальном отчёте.',references})
-  // Reserve room for run metadata added by the controller.
-  if(JSON.stringify(visible).length>maxToolOutput-280){entries.pop();break}
+  if(!screened)evidence.hiddenText++
+  const references=claim.references.filter(c=>sources.some(s=>s.path===c.path&&s.start<=c.start&&c.end<=s.end&&c.start<=c.end))
+   .map(c=>'https://github.com/'+m.repo+'/blob/'+m.revision+'/'+c.path+'#L'+c.start+'-L'+c.end)
+  return {text:screened||'Точная цитата подтверждена; формулировка в локальном отчёте.',references,linkCount:claim.references.length}
+ })
+ for(const c of candidates){
+  const references=c.references.slice(0,2)
+  if(references.length){
+   entries.push({text:c.text,references})
+   if(JSON.stringify(visible).length<=maxToolOutput-340){evidence.omittedLinks+=c.linkCount-references.length;continue}
+   entries.pop()
+  }
+  evidence.omittedClaims++
+  evidence.omittedLinks+=c.linkCount
  }
  return visible
 }

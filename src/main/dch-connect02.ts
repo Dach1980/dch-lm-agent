@@ -33,7 +33,7 @@ export async function selftest():Promise<Reply>{
  if(!quote(111).includes('compact')||!quote(142).includes('plan'))throw Error('Fixture line identity')
  const claim=(n:number,q:string)=>({text:'fixture assertion',citations:[{path:s.path,start:n,end:n,quote:q}]})
  const got=resultData(connectResult(JSON.stringify({claims:[...checks.map(n=>claim(n,quote(n))),claim(111,'intentionally false')],limitations:[]}),task,sources,{repo:demoRepo,taskPath:demoPath,taskSha:demoBlob,version:'fixture'}))
- if(got.status!=='PARTIAL'||got.modelClaimsWithMatchedQuotes.length!==2||got.modelLimitationsAndValidation.length!==1)throw Error('Fixture validation')
+ if(got.status!=='PARTIAL'||got.modelClaimsWithMatchedQuotes.length!==2||got.rejectedClaims.length!==1)throw Error('Fixture validation')
  return {status:'PASS',kind:'fixture',checks:['pinned_git_blob','exact_lines','false_quote_rejected'],source,lines:checks,durationMs:Date.now()-started}
 }
 

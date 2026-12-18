@@ -62,6 +62,7 @@ it('keeps the compact result bounded, omits secret/source/path/false claims, ret
  const summary=compactResult(receipt,sources,{repo,revision:job.revision,model:'local-qwen',token:'TOPSECRET9876',apiKey:'',usage})
  expect(summary).toMatchObject({status:'PARTIAL',revision:job.revision,model:'local-qwen',tokens:{inputTokens:17,outputTokens:4}})
  expect(summary.summary).toEqual(expect.arrayContaining([expect.objectContaining({text:'Есть ограничение подписи'})]))
+ expect(summary.evidence).toMatchObject({matched:4,modelLimitations:1,rejected:1,hiddenText:3,reasons:['QUOTE_MISMATCH']})
  const payload=JSON.stringify(summary)
  expect(payload).toContain('#L111-L111')
  for(const v of [cite.quote,'operator','TOPSECRET','false assertion','raw private note'])expect(payload).not.toContain(v)
