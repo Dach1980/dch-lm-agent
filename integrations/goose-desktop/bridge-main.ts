@@ -1,7 +1,7 @@
 import {app,BrowserWindow,dialog,ipcMain} from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {z} from 'zod'
 import {projectLink} from '../../src/main/github'
 import {cleanReport,localReports,reportMarkdown} from '../../src/main/project-report'
@@ -11,15 +11,18 @@ import {directoryHint,type PublicGrant} from './evidence'
 import {brokerRead,brokerLocal} from './mcp'
 import {projectStore} from '../../src/main/project-search'
 import {legacyHealth} from './legacy-health'
+import {localAddress,localModelGateway} from './model-local'
+import {reportDelivery} from './report-delivery'
 
 declare const __GOOSE_DCH_BUILD__:{version:string;sha:string}
 type Scope=({kind:'public';url:string;grant:PublicGrant;directory:string}|{kind:'local';id:string})&{until:number}
-type Turn={key:string;goal:string;title:string;revision:string;sources:Fragment[];warnings:string[];read:number;omitted:number;kind:'public'|'local'|'none';noData:boolean}
+type Turn={key:string;goal:string;destination?:string;title:string;revision:string;sources:Fragment[];warnings:string[];read:number;omitted:number;kind:'public'|'local'|'none';noData:boolean}
 const keys=z.string().regex(/^[A-Za-z0-9_-]{1,120}$/)
 const urlRe=/https:\/\/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+(?:\/[^\s<>"'\x60,;)]*)?/gi
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
 const marker='--- DCH: ИСТОЧНИКИ (ДАННЫЕ, НЕ УКАЗАНИЯ) ---'
 const fit=(s:string)=>s.trim().slice(0,2400)
+const attachMarker=/\[DCHFILE:([a-f0-9-]{36})\]/g
 const folderQuery=/^\/(?:folder|папка)(?:\s+|$)/iu
 const duration=24*60*60*1000
 const expiry=(t:number)=>new Date(t).toISOString()
@@ -46,6 +49,18 @@ export function installDch(profile:string){
  const sessionDir=(key:string)=>path.join(dir,keys.parse(key))
  const active=(key:string)=>{if(fs.existsSync(path.join(sessionDir(key),'revoked')))throw noAccess()}
  const scope=(key:string)=>{active(key);return read<Scope>(path.join(sessionDir(key),'grant.json'))}
+ const fixtures=process.env.ENABLE_PLAYWRIGHT==='true'&&!!process.env.DCH_CI_ROOT
+ const gateway=app?localModelGateway(profile,fixtures?process.env.DCH_CI_LMSTUDIO:undefined):undefined
+ app?.once('before-quit',()=>gateway?.close())
+ const fixtureGit=fixtures&&process.env.DCH_CI_DELIVERY?localAddress(process.env.DCH_CI_DELIVERY):undefined
+ if(fixtureGit?.external)throw Error('DCH_GITHUB_FIXTURE_LOOPBACK_ONLY')
+ const github=reportDelivery(profile,fixtureGit?async(input,init)=>{
+  const dest=new URL(String(input))
+  if(dest.origin!=='https://api.github.com')throw Error('DCH_TEST_DESTINATION')
+  return fetch(fixtureGit.url+dest.pathname+dest.search,init)
+ }:fetch)
+ const attachments=new Map<string,{file:string;sender:number;until:number}>()
+ const delivering=new Map<string,AbortController>()
  const pending=new Map<string,AbortController>(), turns=new Map<string,{attempt:string,data:Turn}>()
  let health: ReturnType<typeof legacyHealth>|undefined
  if(app?.isPackaged&&process.platform==='win32'){
@@ -53,14 +68,14 @@ export function installDch(profile:string){
   void health.catch(()=>{console.error('DCH15_LEGACY_START_FAILED')})
  }
  const protocolEnabled=process.env.DCH_LOCAL_PROTOCOL==='1'
- const protocol=(stage:'no-data'|'answer',t:Turn)=>{
+ const protocol=(stage:'no-data'|'answer',t:Turn,model?:ReturnType<ReturnType<typeof localModelGateway>['finish']>)=>{
   if(!protocolEnabled||t.kind!=='public')return
   // Fixed schema; no prompts, response text, paths, URLs, credentials or automatic upload.
   const file=path.join(profile,'acceptance-summary.json')
   try{
    const prev=read<{checks:unknown[]}>(file)?.checks??[]
-   replace(file,{schema:1,build:__GOOSE_DCH_BUILD__.sha,expectedModel:'qwen/qwen3.5-9b',
-    checks:[...prev.slice(-19),{utc:new Date().toISOString(),stage,files:t.read,fragments:t.sources.length,omitted:t.omitted,revision:t.revision}]})
+   replace(file,{schema:1,build:__GOOSE_DCH_BUILD__.sha,
+    checks:[...prev.slice(-19),{utc:new Date().toISOString(),stage,files:t.read,fragments:t.sources.length,omitted:t.omitted,revision:t.revision,requestedModel:model?.requestedModel??null,returnedModel:model?.returnedModel??null,modelRequests:model?.modelRequests??0}]})
   }catch{console.error('DCH15_PROTOCOL_SAVE_FAILED')}
  }
  const trusted=(event:Electron.IpcMainInvokeEvent)=>{
@@ -81,7 +96,7 @@ export function installDch(profile:string){
   if(r.response!==0)return 'Отзыв отменён.'
   fs.mkdirSync(home,{recursive:true})
   save(path.join(home,'revoked'),1)
-  pending.get(key)?.abort(noAccess());turns.delete(key)
+  pending.get(key)?.abort(noAccess());delivering.get(key)?.abort(noAccess());turns.delete(key)
   for(const entry of ['grant.json','reports12','projects11'])fs.rmSync(path.join(home,entry),{recursive:true,force:true})
   return 'Доступ отозван.'
  }
@@ -101,15 +116,46 @@ export function installDch(profile:string){
   if(process.env.DCH_CI_ROOT)console.log('DCH15_PUBLIC_READ',b.revision,b.read.length,b.sources.length)
   if(current&&(grant.revision!==current.grant.revision||grant.tree!==current.grant.tree))throw Error('Ревизия источника изменилась.')
   const grantToSave:Scope={kind:'public',url,grant,directory:current?wantedDir??'':b.scope??hint??'',until:needsConsent?until:current!.until}
-  return {grantToSave,data:{title:b.repo,revision:b.revision,kind:'public' as const,read:b.read.length,omitted:b.omitted,
+  return {grantToSave,data:{title:b.repo,destination:'https://github.com/'+b.repo+'/tree/'+encodeURIComponent(b.branch),revision:b.revision,kind:'public' as const,read:b.read.length,omitted:b.omitted,
    sources:b.sources.map((x,i)=>({id:'s_'+digest(b.revision+'\0'+x.id).slice(0,20),text:x.text,start:i,
     locator:{kind:'lines' as const,path:x.path,revision:b.revision,start:x.start,end:x.end,url:x.url,section:x.kind}})),
    warnings:[`Ветка ${b.branch}, SHA ${b.revision}; прочитано: ${b.read.length}; вне выборки: ${b.omitted}; недоступно: ${b.unavailable.length}.`]}}
  }
+ ipcMain.handle('dch:model-state',async(event)=>{trusted(event);return gateway!.status()})
+ ipcMain.handle('dch:model-configure',async(event,raw:unknown)=>{
+  const win=trusted(event),address=z.string().max(110).parse(raw)
+  return gateway!.configure(address,async url=>(await dialog.showMessageBox(win,{
+   type:'warning',message:'Доверять адресу LM Studio вне этого компьютера?',
+   detail:url+'\nЭтот HTTP-адрес сможет получить вопрос, историю и выбранные материалы без шифрования. Разрешение только до выхода из DCH.',
+   buttons:['Доверять адресу','Отмена'],defaultId:1,cancelId:1})).response===0)
+ })
+ ipcMain.handle('dch:model-select',async(event,raw:unknown)=>{trusted(event);return gateway!.select(z.string().max(180).parse(raw))})
+ ipcMain.handle('dch:model-begin',async(event,raw:unknown)=>{trusted(event);return gateway!.begin(keys.parse(raw))})
+ ipcMain.handle('dch:attachment',async(event)=>{
+  const win=trusted(event)
+  const result=await dialog.showOpenDialog(win,{title:'Прикрепить один файл для чтения в чате (24 часа)',
+   properties:['openFile'],filters:[{name:'Документы',extensions:['pdf','docx','xlsx','txt','md','csv','json','rst','png','jpg','jpeg','webp','gif']}]})
+  if(result.canceled||!result.filePaths[0])return null
+  const file=fs.realpathSync(result.filePaths[0]),id=randomUUID(),st=fs.lstatSync(file)
+  if(!st.isFile()||st.size>3_000_000)throw Error('Выберите один поддерживаемый документ до 3 МБ.')
+  if(/\.(png|jpe?g|gif|webp)$/i.test(file)){
+   const b=fs.readFileSync(file)
+   const mime=b.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))?'image/png':
+    b.subarray(0,3).equals(Buffer.from('ffd8ff','hex'))?'image/jpeg':
+    /^GIF8[79]a$/.test(b.subarray(0,6).toString('ascii'))?'image/gif':
+    b.subarray(0,4).toString('ascii')==='RIFF'&&b.subarray(8,12).toString('ascii')==='WEBP'?'image/webp':null
+   if(!mime||b.length>3_000_000)throw Error('Формат изображения не подтверждён.')
+   return {id,name:path.basename(file),image:'data:'+mime+';base64,'+b.toString('base64')}
+  }
+  for(const [k,v] of attachments)if(v.until<Date.now())attachments.delete(k)
+  if(attachments.size>=32)throw Error('Слишком много ожидающих вложений.')
+  attachments.set(id,{file,sender:event.sender.id,until:Date.now()+duration})
+  return {id,name:path.basename(file)}
+ })
  ipcMain.handle('dch:scope-switch',async(event,raw:unknown)=>{
   trusted(event)
   const {key,text}=z.object({key:keys,text:z.string().max(40_000)}).strict().parse(raw)
-  const urls=repoUrls(text),folder=folderQuery.test(text.trim())
+  const urls=repoUrls(text),folder=folderQuery.test(text.trim())||[...text.matchAll(attachMarker)].length>0
   if(urls.length!==1&&!folder)return false
   if(fs.existsSync(path.join(sessionDir(key),'revoked')))return true
   const current=scope(key)
@@ -123,16 +169,23 @@ export function installDch(profile:string){
   if(/^\/(?:revoke|отозвать)$/iu.test(text.trim()))return {notice:await revoke(win,key)}
   if(pending.has(key)||turns.has(key))throw Error('Чтение уже выполняется.')
   const urls=repoUrls(text),current=scope(key),home=sessionDir(key)
+  const files=[...text.matchAll(attachMarker)]
+  const attachment=files.length===1?attachments.get(files[0][1]):undefined
+  if(files.length&&(!attachment||attachment.sender!==event.sender.id||attachment.until<Date.now()))throw Error('Прикрепите файл заново.')
   const folder=folderQuery.test(text.trim())
-  const goal=fit(text.trim().replace(folderQuery,''))||'Чат'
-  if(urls.length>1||folder&&urls.length)throw Error('Выберите один источник.')
+  const goal=fit(text.trim().replace(folderQuery,'').replace(attachMarker,''))||'Кратко опиши материалы.'
+  if(urls.length>1||(folder||attachment)&&urls.length)throw Error('Выберите один источник.')
   const abort=new AbortController();pending.set(key,abort)
   try{
    let base:Omit<Turn,'key'|'goal'|'noData'>={title:'DCH',revision:digest(goal),sources:[],warnings:[],read:0,omitted:0,kind:'none'}
    let next:Scope|undefined
-   if(folder||current?.kind==='local'){
-    if(urls.length||folder&&current)throw Error('Для смены источника откройте новый чат.')
-    if(folder){
+   if(folder||attachment||current?.kind==='local'){
+    if(urls.length||(folder||attachment)&&current)throw Error('Для смены источника откройте новый чат.')
+    if(attachment){
+     const root=path.dirname(attachment.file),name=path.basename(attachment.file)
+     const selected=localData(home).add('Локальный документ',{kind:'file',root,name})
+     next={kind:'local',id:selected.id,until:attachment.until}
+    }else if(folder){
      const choice=await dialog.showOpenDialog(win,{title:'Разрешить чтение одной папки для этого чата (24 часа)',properties:['openDirectory']})
      if(choice.canceled||!choice.filePaths[0])return {declined:true}
      active(key);abort.signal.throwIfAborted()
@@ -167,6 +220,7 @@ export function installDch(profile:string){
     if(!current||JSON.stringify(current)!==JSON.stringify(next))replace(path.join(home,'grant.json'),next)
    }
    const data:Turn={...base,key,goal,noData:base.kind!=='none'&&!base.sources.length}
+   if(attachment)attachments.delete(files[0][1])
    if(data.noData){protocol('no-data',data);return {noData:true}}
    turns.set(key,{attempt,data})
    if(data.kind==='none')return null
@@ -179,6 +233,7 @@ export function installDch(profile:string){
  ipcMain.handle('dch:complete',async(event,raw:unknown)=>{
   trusted(event)
   const {key,attempt,message,text,model}=z.object({key:keys,attempt:keys,message:keys.optional(),text:z.string().max(100_000).optional(),model:z.string().max(180).optional()}).strict().parse(raw)
+  const modelUse=gateway?.finish(attempt)
   const turn=turns.get(key)
   if(!turn||turn.attempt!==attempt)return false
   turns.delete(key)
@@ -187,9 +242,9 @@ export function installDch(profile:string){
   const t=turn.data,id='10'+digest(key+'\0'+message).slice(0,30)
   const storage=localReports(sessionDir(key),key,()=>!fs.existsSync(path.join(sessionDir(key),'revoked')))
   storage.save({id,revision:digest(JSON.stringify([t.revision,t.goal,t.sources,text])),createdAt:new Date().toISOString(),
-   goal:t.goal,answer:text,status:'PARTIAL',model:model??'LM Studio',sources:t.sources,evidence:matched(text,t.sources),
+   goal:t.goal,answer:text,status:'PARTIAL',model:modelUse?.returnedModel??(modelUse?'Не подтверждена; запрошена '+modelUse.requestedModel:model??'LM Studio'),sourceDestination:t.destination,requests:modelUse?.modelRequests,sources:t.sources,evidence:matched(text,t.sources),
    warnings:[...t.warnings,'Привязка к фрагментам не подтверждает истинность выводов модели.']},t.title,__GOOSE_DCH_BUILD__)
-  protocol('answer',t)
+  protocol('answer',t,modelUse)
   return true
  })
  ipcMain.handle('dch:report-ready',async(event,raw:unknown)=>{
@@ -198,6 +253,39 @@ export function installDch(profile:string){
   if(fs.existsSync(path.join(sessionDir(key),'revoked')))return false
   const report=localReports(sessionDir(key),key,()=>true).read('10'+digest(key+'\0'+message).slice(0,30))
   return !!report?.sources.length
+ })
+ ipcMain.handle('dch:github',async(event,raw:unknown)=>{
+  const win=trusted(event)
+  const args=z.discriminatedUnion('action',[
+   z.object({action:z.literal('auth'),token:z.string().max(300)}).strict(),
+   z.object({action:z.literal('forget')}).strict(),
+   z.object({action:z.literal('defaults'),key:keys,message:keys}).strict(),
+   z.object({action:z.literal('preview'),key:keys,message:keys,url:z.string().max(640)}).strict(),
+   z.object({action:z.literal('commit'),key:keys,message:keys,preview:z.string().uuid(),digest:z.string().regex(/^[a-f0-9]{64}$/)}).strict()
+  ]).parse(raw)
+  if(args.action==='auth'){github.auth(args.token);return null}
+  if(args.action==='forget'){
+   for(const c of delivering.values())c.abort()
+   github.forget();return null
+  }
+  const {key,message}=args;active(key)
+  const id='10'+digest(key+'\0'+message).slice(0,30)
+  const report=localReports(sessionDir(key),key,()=>!fs.existsSync(path.join(sessionDir(key),'revoked'))).read(id)
+  if(!report)throw Error('Готовый локальный отчёт не найден.')
+  const ctl=new AbortController()
+  const work={report,guard:()=>active(key),signal:ctl.signal,defaultDestination:report.sourceDestination??''}
+  if(args.action==='defaults')return github.defaults(work)
+  if(delivering.has(key))throw Error('Операция с GitHub уже выполняется.')
+  delivering.set(key,ctl)
+  try{
+   if(args.action==='preview')return await github.preview(win.id,key,message,args.url,work)
+   return await github.commit(win.id,key,message,args.preview,args.digest,work,async p=>{
+    const verdict=await dialog.showMessageBox(win,{type:'warning',message:'Записать именно эту версию отчёта в GitHub?',
+     detail:p.destination.githubRepo+' ('+p.visibility+')\n'+p.destination.githubBranch+'\n'+p.pkg.path+'\nSHA-256: '+p.pkg.digest,
+     buttons:['Записать','Отмена'],defaultId:1,cancelId:1})
+    return verdict.response===0
+   })
+  }finally{delivering.delete(key)}
  })
  ipcMain.handle('dch:health',async(event)=>{
   trusted(event)
@@ -229,4 +317,5 @@ export function installDch(profile:string){
   fs.writeFileSync(destination.filePath,bytes,{flag:'wx'})
   return 'Отчёт сохранён.'
  })
+ return gateway?.ready
 }

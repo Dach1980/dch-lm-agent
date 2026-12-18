@@ -111,7 +111,7 @@ jobs:
           $desktop='upstream/ui/desktop/out/DCH Local-win32-x64'
           Copy-Item integrations/goose-desktop/GOOSE-LICENSE.txt "$desktop/"
           Copy-Item integrations/goose-desktop/README.md "$desktop/START-HERE-RU.md"
-          Copy-Item integrations/goose-desktop/Live-Bionic.cmd "$desktop/"
+          Copy-Item integrations/goose-desktop/Live-Bionic.cmd,integrations/goose-desktop/GOOSE-DESKTOP-AUDIT.md "$desktop/"
           Copy-Item integrations/goose-desktop/dch-overlay.patch,integrations/goose-desktop/runtime-overlay.patch "$desktop/"
           Copy-Item integrations/goose-desktop/upstream.json "$desktop/"
           Copy-Item goose15-dch-evidence/dch15-windows.png,goose15-dch-evidence/runtime.json "$desktop/"

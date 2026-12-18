@@ -38,8 +38,32 @@ index b1049b8..9e2bbbd 100644
    "desktopName": "Goose.desktop",
    "version": "1.63.0",
    "description": "Goose App",
+diff --git a/ui/desktop/src/App.tsx b/ui/desktop/src/App.tsx
+index f0762c0..dc7305d 100644
+--- a/ui/desktop/src/App.tsx
++++ b/ui/desktop/src/App.tsx
+@@ -13,7 +13,6 @@ import {
+ import { toast, ToastContainer } from 'react-toastify';
+ import AnnouncementModal from './components/AnnouncementModal';
+ import TelemetryConsentPrompt from './components/TelemetryConsentPrompt';
+-import OnboardingGuard from './components/onboarding/OnboardingGuard';
+ import { createSession } from './sessions';
+ import { acpListSessions, acpDeleteSession, acpGetSessionListItem } from './acp/sessions';
+ import { acpChatSessionStore } from './acp/chatSessionStore';
+@@ -684,11 +683,9 @@ export function AppInner() {
+             <Route
+               path="/"
+               element={
+-                <OnboardingGuard>
+                   <ChatProvider chat={chat} setChat={setChat} contextKey="hub">
+                     <AppLayout activeSessions={activeSessions} liveVoice={liveVoice} />
+                   </ChatProvider>
+-                </OnboardingGuard>
+               }
+             >
+               <Route
 diff --git a/ui/desktop/src/acp/chatSessionController.ts b/ui/desktop/src/acp/chatSessionController.ts
-index 9d6bbaf..ad0e133 100644
+index 9d6bbaf..ec6d473 100644
 --- a/ui/desktop/src/acp/chatSessionController.ts
 +++ b/ui/desktop/src/acp/chatSessionController.ts
 @@ -7,6 +7,7 @@ import { showExtensionLoadResults } from '../utils/extensionErrorUtils';
@@ -78,11 +102,22 @@ index 9d6bbaf..ad0e133 100644
      if (acpChatSessionActions.clearPromptCancellation(sessionId, promptAttemptId)) {
        return;
      }
+@@ -218,6 +230,10 @@ async function submitMessage(
+     }
+ 
+     const message = isAcpTurnError(error) ? undefined : formatAcpError(error);
++    if(message&&/(?:LM Studio|модел(?:ь|и)|лока[ль]+н)/iu.test(message)&&!/Запрос к модели не отправлен|Доступ.*отозван/iu.test(message)){
++      window.dispatchEvent(new CustomEvent('dch-model-retry',{detail:{sessionId,text:getTextAndImageContent(userMessage).textContent}}));
++    }
++
+     if (acpChatSessionActions.finishPromptAttemptIfCurrent(sessionId, promptAttemptId)) {
+       void options.onFinish({ status: 'failed', message });
+     }
 diff --git a/ui/desktop/src/acp/prompt.ts b/ui/desktop/src/acp/prompt.ts
-index a35afb2..35b3cee 100644
+index a35afb2..79202a9 100644
 --- a/ui/desktop/src/acp/prompt.ts
 +++ b/ui/desktop/src/acp/prompt.ts
-@@ -1,20 +1,39 @@
+@@ -1,20 +1,51 @@
  import { methods, type ContentBlock, type PromptResponse } from '@agentclientprotocol/sdk/unstable';
  import type {
 -  SteerSessionRequest_unstable,
@@ -114,13 +149,25 @@ index a35afb2..35b3cee 100644
 +  await assertLocal();
 +  const prompt = messageToAcpPromptContent(message);
 +  const text = prompt.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
++  if(/^\/(?:revoke|отозвать)$/iu.test(text.trim())){
++    const result=await window.electron.dchEvidence({key:sessionId,attempt,text});
++    throw new Error(result&&typeof result==='object'&&'notice' in result?result.notice:'Действие завершено.');
++  }
++  const selection=await window.electron.dchModelBegin(attempt);
++  const current=await client.goose.sessionInfo_unstable({sessionId});
++  if(sessionInfoToSession(current.session).model_config?.model_name!==selection){
++    await client.connection.agent.request(methods.agent.session.setConfigOption,{sessionId,configId:'model',value:selection});
++    const updated=await client.goose.sessionInfo_unstable({sessionId});
++    if(sessionInfoToSession(updated.session).model_config?.model_name!==selection)
++      throw new Error('Goose не подтвердил выбранную модель. Вопрос сохранён в чате.');
++  }
 +  const context = await window.electron.dchEvidence({ key: sessionId, attempt, text });
 +  if (context && typeof context !== 'string') throw new Error('notice' in context ? context.notice : 'noData' in context ? 'В разрешённой области не найдено подтверждающих данных. Запрос к модели не отправлен.' : 'Чтение отменено. Запрос к модели не отправлен.');
 +  await assertLocal();
 +  if (context) {
 +    const first = prompt.find((block) => block.type === 'text');
 +    if (first?.type === 'text') {
-+      first.text = first.text.replace(/^\s*\/(?:folder|папка)(?:\s+|$)/iu, '') || 'Кратко опиши материалы.';
++      first.text = first.text.replace(/^\s*\/(?:folder|папка)(?:\s+|$)/iu, '').replace(/\[DCHFILE:[a-f0-9-]{36}\]/g,'').trim() || 'Кратко опиши материалы.';
 +    }
 +    prompt.push({ type: 'text', text: context });
 +  }
@@ -128,7 +175,7 @@ index a35afb2..35b3cee 100644
  }
  
  export async function acpCancelPrompt(sessionId: string): Promise<void> {
-@@ -27,12 +46,9 @@ export async function acpSteerSession(
+@@ -27,12 +58,9 @@ export async function acpSteerSession(
    message: Message,
    expectedRunId: string
  ): Promise<SteerSessionResponse_unstable> {
@@ -175,7 +222,7 @@ index febd1ce..7a00e4b 100644
    const response = await client.connection.agent.request(methods.agent.session.new, request);
    const sessionId = String(response.sessionId);
 diff --git a/ui/desktop/src/components/BaseChat.tsx b/ui/desktop/src/components/BaseChat.tsx
-index 5281924..697bf1e 100644
+index 5281924..a53ff50 100644
 --- a/ui/desktop/src/components/BaseChat.tsx
 +++ b/ui/desktop/src/components/BaseChat.tsx
 @@ -19,6 +19,8 @@ import { useNavigationContextSafe } from './Layout/NavigationContext';
@@ -202,7 +249,7 @@ index 5281924..697bf1e 100644
 +    if (recipe && input.msg.trim()) setHasStartedUsingRecipe(true);
 +    openingProject.current = true;
 +    try {
-+      if (session && /(?:https:\/\/github\.com\/|^\/(?:folder|папка)(?:\s|$))/iu.test(input.msg.trim()) && window.electron?.dchScopeSwitch &&
++      if (session && /(?:https:\/\/github\.com\/|\[DCHFILE:|^\/(?:folder|папка)(?:\s|$))/iu.test(input.msg.trim()) && window.electron?.dchScopeSwitch &&
 +          await window.electron.dchScopeSwitch({key: sessionId, text: input.msg})) {
 +        const next = await acpChatSessionController.createSession(session.working_dir, []);
 +        window.dispatchEvent(new CustomEvent(AppEvents.SESSION_CREATED));
@@ -219,17 +266,427 @@ index 5281924..697bf1e 100644
    };
  
    const sessionModel = session?.model_config?.model_name ?? null;
+diff --git a/ui/desktop/src/components/ChatInput.tsx b/ui/desktop/src/components/ChatInput.tsx
+index b466e51..5ed80c7 100644
+--- a/ui/desktop/src/components/ChatInput.tsx
++++ b/ui/desktop/src/components/ChatInput.tsx
+@@ -1,17 +1,14 @@
+ import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
+-import { ArrowUp, Bug } from 'lucide-react';
++import type {DchModelState} from '../preload';
++import { ArrowUp } from 'lucide-react';
+ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/Tooltip';
+ import { Button } from './ui/button';
+ import type { View } from '../utils/navigationUtils';
+ import Stop from './ui/Stop';
+-import { Attach, Close, Microphone } from './icons';
++import { Close, Microphone } from './icons';
+ import { ChatState } from '../types/chatState';
+ import debounce from 'lodash/debounce';
+ import { LocalMessageStorage } from '../utils/localMessageStorage';
+-import { DirSwitcher } from './bottom_menu/DirSwitcher';
+-import { GitBranchIndicator } from './GitBranchIndicator';
+-import ModelsBottomBar from './settings/models/bottom_bar/ModelsBottomBar';
+-import { BottomMenuExtensionSelection } from './bottom_menu/BottomMenuExtensionSelection';
+ import { cn } from '../utils';
+ import { useModelAndProvider } from './ModelAndProviderContext';
+ import { acpGetProviderDetails } from '../acp/providers';
+@@ -19,9 +16,6 @@ import { useAudioRecorder } from '../hooks/useAudioRecorder';
+ import { useFocusOnTyping } from '../hooks/useFocusOnTyping';
+ import { toastError } from '../toasts';
+ import MentionPopover, { DisplayItemWithMatch } from './MentionPopover';
+-import { COST_TRACKING_ENABLED } from '../updates';
+-import { CostTracker } from './bottom_menu/CostTracker';
+-import { ContextWindowIndicator } from './bottom_menu/ContextWindowIndicator';
+ import { ContextXrayDialog } from './context_xray/ContextXrayDialog';
+ import { DroppedFile, useFileDrop } from '../hooks/useFileDrop';
+ import { Recipe } from '../recipe';
+@@ -31,7 +25,7 @@ import { DiagnosticsModal } from './ui/Diagnostics';
+ import type { Message } from '../types/message';
+ import { getInitialWorkingDir } from '../utils/workingDir';
+ import { getPredefinedModelsFromEnv } from './settings/models/predefinedModelsUtils';
+-import { trackFileAttached, trackVoiceDictation, trackDiagnosticsOpened } from '../utils/analytics';
++import { trackFileAttached, trackVoiceDictation } from '../utils/analytics';
+ import { getNavigationShortcutText } from '../utils/keyboardShortcuts';
+ import { UserInput, ImageData } from '../types/message';
+ import { compressImageDataUrl } from '../utils/conversionUtils';
+@@ -217,27 +211,18 @@ export default function ChatInput({
+   draftRef,
+   droppedFiles = [],
+   onFilesProcessed,
+-  setView,
+   totalTokens,
+   contextLimit,
+-  accumulatedInputTokens,
+-  accumulatedOutputTokens,
+-  accumulatedCost,
+   messages = [],
+   disableAnimation = false,
+   recipe: _recipe,
+   recipeId: _recipeId,
+   initialPrompt,
+   append: _append,
+-  onWorkingDirChange,
+   inputRef,
+   sessionModel,
+   sessionProvider,
+-  sessionLoaded,
+   workingDir,
+-  latestInference,
+-  nextChatExtensionDraft,
+-  onNextChatExtensionDraftChange,
+   liveVoice,
+   appendQuote,
+   onAppendQuoteConsumed,
+@@ -343,7 +328,7 @@ export default function ChatInput({
+       setModelOverride(null);
+     }
+   }, [sessionModel, sessionProvider, configModel, configProvider, sessionId, modelOverride]);
+-  const [tokenLimit, setTokenLimit] = useState<number>(TOKEN_LIMIT_DEFAULT);
++  const [, setTokenLimit] = useState<number>(TOKEN_LIMIT_DEFAULT);
+   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+   const [contextXrayOpen, setContextXrayOpen] = useState(false);
+   const [workingDirOverride, setWorkingDirOverride] = useState<string | null>(null);
+@@ -352,7 +337,7 @@ export default function ChatInput({
+   // Hide non-essential bottom-bar controls when the chat input is narrow.
+   // Only the model selector, mic, and send button remain visible.
+   const bottomBarRef = useRef<HTMLDivElement>(null);
+-  const [isBottomBarNarrow, setIsBottomBarNarrow] = useState(false);
++  const [, setIsBottomBarNarrow] = useState(false);
+   useEffect(() => {
+     const el = bottomBarRef.current;
+     if (!el) return;
+@@ -542,6 +527,29 @@ export default function ChatInput({
+   });
+   const internalTextAreaRef = useRef<HTMLTextAreaElement>(null);
+   const textAreaRef = inputRef || internalTextAreaRef;
++  const [dchModel,setDchModel]=useState<DchModelState|null>(null);
++  const [modelOpen,setModelOpen]=useState(false);
++  const [modelAddress,setModelAddress]=useState('');
++  const [modelNotice,setModelNotice]=useState('');
++  const [dchAttachment,setDchAttachment]=useState<{id:string;name:string}|null>(null);
++  const preparingModel=useRef(false);
++  const updateModel=async(action:()=>Promise<DchModelState>)=>{
++    try{const state=await action();setDchModel(state);setModelAddress(state.url);setModelNotice(state.reason??'');}
++    catch(e){setModelNotice(e instanceof Error?e.message:String(e));}
++  };
++  useEffect(()=>{
++    const restore=(event:Event)=>{
++      const data=(event as CustomEvent<{sessionId:string;text:string}>).detail;
++      if(data?.sessionId!==sessionId)return;
++      setModelNotice('Вопрос сохранён. Проверьте подключение и отправьте его снова.');
++      setModelOpen(true);
++      const text=data.text.replace(/\[DCHFILE:[a-f0-9-]{36}\]/g,'').trim();
++      setDisplayValue(prior=>prior||text);setValue(prior=>prior||text);
++    };
++    window.addEventListener('dch-model-retry',restore);
++    return ()=>window.removeEventListener('dch-model-retry',restore);
++  },[sessionId]);
++
+   const timeoutRefsRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+ 
+   useEffect(() => {
+@@ -843,6 +851,7 @@ export default function ChatInput({
+     setDisplayValue('');
+     setValue('');
+     setPastedImages([]);
++    setDchAttachment(null);
+     if (draftRef) {
+       draftRef.current = '';
+     }
+@@ -1104,14 +1113,25 @@ export default function ChatInput({
+   const canSubmit =
+     !isSubmissionBusy &&
+     !queueProcessingBlocked &&
+-    (displayValue.trim() ||
++    (displayValue.trim() || dchAttachment ||
+       pastedImages.some((img) => img.dataUrl && !img.error && !img.isLoading) ||
+       allDroppedFiles.some((file) => !file.error && !file.isLoading));
+ 
+   const performSubmit = useCallback(
+-    (text?: string) => {
++    async (text?: string) => {
++      if(preparingModel.current)return;
+       const imageData = convertImagesToImageData();
+-      const textToSend = appendDroppedFilePaths(text ?? displayValue.trim());
++      const entered=appendDroppedFilePaths(text ?? displayValue.trim());
++      const textToSend=dchAttachment?entered+' [DCHFILE:'+dchAttachment.id+']':entered;
++      if((textToSend||imageData.length)&&!/^\/(?:revoke|отозвать)$/iu.test(textToSend.trim())){
++        preparingModel.current=true;
++        try{
++          const state=await window.electron.dchModelState();
++          setDchModel(state);setModelAddress(state.url);setModelNotice(state.reason??'');
++          if(!state.selected){setModelOpen(true);return;}
++        }catch(e){setModelNotice(String(e));setModelOpen(true);return;}
++        finally{preparingModel.current=false;}
++      }
+ 
+       if (textToSend || imageData.length > 0) {
+         // Store original message in history
+@@ -1151,6 +1171,7 @@ export default function ChatInput({
+     [
+       convertImagesToImageData,
+       appendDroppedFilePaths,
++      dchAttachment,
+       displayValue,
+       allDroppedFiles,
+       handleSubmit,
+@@ -1241,11 +1262,18 @@ export default function ChatInput({
+ 
+   const fileInputRef = React.useRef<HTMLInputElement>(null);
+ 
+-  const handleFileSelect = () => {
+-    if (isFilePickerOpen) return;
+-    fileInputRef.current?.click();
++  const handleFileSelect = async () => {
++    if(isFilePickerOpen)return;
++    setIsFilePickerOpen(true);
++    try{
++      const attachment=await window.electron.dchAttachment();
++      if(attachment?.image)setPastedImages(prev=>[...prev.slice(0,MAX_IMAGES_PER_MESSAGE-1),{id:attachment.id,dataUrl:attachment.image!,isLoading:false}]);
++      else if(attachment)setDchAttachment({id:attachment.id,name:attachment.name});
++    }catch(error){toastError({title:'Не удалось прикрепить файл',msg:String(error)});}
++    finally{setIsFilePickerOpen(false);}
+   };
+ 
++
+   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+     const files = e.target.files;
+     if (!files || files.length === 0) return;
+@@ -1665,121 +1693,34 @@ export default function ChatInput({
+         </div>
+       )}
+ 
+-      {/* Bottom action bar. Single flat row; no dividers. Left side: model
+-          + working dir. Right side (after spacer): context indicator,
+-          extensions, diagnostics, attach, mic, send. When the bar is narrow
+-          (e.g. on a small window), the secondary controls drop out so the
+-          model selector + send button always stay visible. */}
+-      <div ref={bottomBarRef} className="flex flex-row items-center gap-2 px-3 py-2 relative">
+-        {/* Left: model selector */}
+-        <Tooltip>
+-          <div>
+-            <ModelsBottomBar
+-              sessionId={sessionId}
+-              dropdownRef={dropdownRef}
+-              setView={setView}
+-              sessionModel={effectiveModel}
+-              sessionProvider={effectiveProvider}
+-              latestInference={latestInference}
+-              onModelChanged={setModelOverride}
+-              sessionLoaded={sessionLoaded}
+-              disabled={isSubmissionBusy || queueProcessingBlocked}
+-            />
++      {dchAttachment&&<div className="px-3 py-1 text-sm">
++        {dchAttachment.name} <button type="button" aria-label="Удалить вложение" onClick={()=>setDchAttachment(null)}>×</button>
++      </div>}
++      {modelOpen&&<div className="border-t px-3 py-2 grid gap-2 text-sm" role="region" aria-label="Настройки LM Studio">
++        {modelNotice&&<p role="status">{modelNotice}</p>}
++        {dchModel?.models.length ? <label>Загруженная чат-модель
++          <select aria-label="Загруженная чат-модель" value={dchModel.selected??''}
++            onChange={event=>void updateModel(()=>window.electron.dchModelSelect(event.target.value))}>
++            <option value="" disabled>Выберите модель</option>
++            {dchModel.models.map(model=><option key={model.id} value={model.id}>{model.label} · {model.id}</option>)}
++          </select>
++        </label>:null}
++        <details><summary>Адрес сервера</summary>
++          <div className="flex flex-wrap gap-2 py-1">
++            <input aria-label="Адрес LM Studio" value={modelAddress} onChange={event=>setModelAddress(event.target.value)}/>
++            <Button type="button" onClick={()=>void updateModel(()=>window.electron.dchModelConfigure(modelAddress))}>Использовать адрес</Button>
++            <Button type="button" variant="ghost" onClick={()=>void updateModel(()=>window.electron.dchModelConfigure(''))}>Авто</Button>
+           </div>
+-        </Tooltip>
+-
+-        {/* Left: working directory (leaf folder name only) */}
+-        {!isBottomBarNarrow && (
+-          <DirSwitcher
+-            className=""
+-            sessionId={sessionId ?? undefined}
+-            workingDir={currentWorkingDir}
+-            onWorkingDirChange={async (newDir) => {
+-              await onWorkingDirChange(newDir);
+-              setWorkingDirOverride(newDir);
+-            }}
+-          />
+-        )}
+-
+-        {!isBottomBarNarrow && currentWorkingDir && (
+-          <GitBranchIndicator dir={currentWorkingDir} className="ml-1" />
+-        )}
+-
+-        {/* Spacer */}
++        </details>
++        <Button type="button" variant="ghost" onClick={()=>void updateModel(()=>window.electron.dchModelState())}>Проверить подключение</Button>
++      </div>}
++      <div ref={bottomBarRef} className="flex flex-row items-center gap-2 px-3 py-2 relative">
++        <Button type="button" variant="ghost" shape="round" size="sm" aria-label="Прикрепить файл" onClick={()=>void handleFileSelect()} disabled={isFilePickerOpen}>+</Button>
++        <Button type="button" variant="ghost" size="sm" aria-label="LM Studio" aria-expanded={modelOpen} onClick={()=>{
++          setModelOpen(!modelOpen);if(!modelOpen)void updateModel(()=>window.electron.dchModelState());
++        }}>LM Studio{dchModel?.selected?' · '+dchModel.selected:''}</Button>
+         <div className="flex-1" />
+ 
+-        {!isBottomBarNarrow && (
+-          <>
+-            {/* Right: cost tracker (when enabled) */}
+-            {COST_TRACKING_ENABLED && (
+-              <CostTracker
+-                inputTokens={accumulatedInputTokens}
+-                outputTokens={accumulatedOutputTokens}
+-                accumulatedCost={accumulatedCost}
+-                model={effectiveModel}
+-                provider={effectiveProvider}
+-              />
+-            )}
+-
+-            {/* Right: context window indicator */}
+-            <ContextWindowIndicator
+-              totalTokens={totalTokens || 0}
+-              tokenLimit={tokenLimit}
+-              onOpen={sessionId ? () => setContextXrayOpen(true) : undefined}
+-            />
+-
+-            {/* Right: extension selector */}
+-            <BottomMenuExtensionSelection
+-              sessionId={sessionId}
+-              nextChatExtensionDraft={nextChatExtensionDraft}
+-              onNextChatExtensionDraftChange={onNextChatExtensionDraftChange}
+-            />
+-
+-            {/* Right: diagnostics */}
+-            {sessionId && (
+-              <Tooltip>
+-                <TooltipTrigger asChild>
+-                  <Button
+-                    type="button"
+-                    onClick={() => {
+-                      trackDiagnosticsOpened();
+-                      setDiagnosticsOpen(true);
+-                    }}
+-                    variant="ghost"
+-                    size="sm"
+-                    shape="round"
+-                    className="text-text-primary/70 hover:text-text-primary cursor-pointer transition-colors"
+-                  >
+-                    <Bug className="w-4 h-4" />
+-                  </Button>
+-                </TooltipTrigger>
+-                <TooltipContent>Generate diagnostics bundle</TooltipContent>
+-              </Tooltip>
+-            )}
+-
+-            {/* Right: attach */}
+-            <Tooltip>
+-              <TooltipTrigger asChild>
+-                <Button
+-                  type="button"
+-                  onClick={handleFileSelect}
+-                  disabled={isFilePickerOpen}
+-                  variant="ghost"
+-                  size="sm"
+-                  shape="round"
+-                  className={cn(
+-                    'text-text-primary/70 hover:text-text-primary transition-colors',
+-                    isFilePickerOpen ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+-                  )}
+-                >
+-                  <Attach className="w-4 h-4" />
+-                </Button>
+-              </TooltipTrigger>
+-              <TooltipContent>Attach file</TooltipContent>
+-            </Tooltip>
+-          </>
+-        )}
+-
+         {liveVoice && (
+           <LiveVoiceButton
+             availability={liveVoice.availability}
+diff --git a/ui/desktop/src/components/DchGitHubDelivery.tsx b/ui/desktop/src/components/DchGitHubDelivery.tsx
+new file mode 100644
+index 0000000..711f138
+--- /dev/null
++++ b/ui/desktop/src/components/DchGitHubDelivery.tsx
+@@ -0,0 +1,68 @@
++import {useState,useRef} from 'react';
++import {Button} from './ui/button';
++import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
++import type {DchDeliveryAction,DchDeliveryDefaults,DchDeliveryPreview,DchDeliveryResult} from '../preload';
++
++export function DchGitHubDelivery({sessionId,messageId}:{sessionId:string;messageId:string}){
++ const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[destination,setDestination]=useState('');
++ const [authorized,setAuthorized]=useState(false),[preview,setPreview]=useState<DchDeliveryPreview|null>(null);
++ const [result,setResult]=useState<DchDeliveryResult|null>(null),[error,setError]=useState('');
++ const secret=useRef<HTMLInputElement>(null);
++ const main=window.electron;
++ const key={key:sessionId,message:messageId};
++ const call=async<T,>(action:DchDeliveryAction)=>await main.dchGitHub(action) as T;
++ const run=async(fn:()=>Promise<void>)=>{
++  if(busy)return;
++  setBusy(true);setError('');
++  try{await fn();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
++ };
++ return <>
++  <button type="button" onClick={()=>void run(async()=>{
++   const saved=await call<DchDeliveryDefaults>({...key,action:'defaults'});
++   setDestination(saved.destination);setAuthorized(saved.authorized);setPreview(null);setResult(null);setOpen(true);
++  })}>Сохранить в GitHub</button>
++  {!open&&error&&<p role="status">{error}</p>}
++  <Dialog open={open} onOpenChange={show=>{if(!busy){setOpen(show);setPreview(null);if(secret.current)secret.current.value='';}}}>
++   <DialogContent className="max-w-3xl max-h-[86vh] overflow-auto">
++    <DialogHeader><DialogTitle>Сохранить отчёт в GitHub</DialogTitle>
++      <DialogDescription>Исходный отчёт не меняется. Запись только после проверки текста и отдельного подтверждения.</DialogDescription>
++    </DialogHeader>
++    <label className="grid gap-1">Ссылка на репозиторий или ветку GitHub
++      <input type="url" aria-label="Назначение GitHub" className="rounded border bg-background-primary p-2" value={destination}
++        disabled={busy} onChange={event=>{setDestination(event.target.value);setPreview(null);setResult(null);}}
++        placeholder="https://github.com/owner/repo/tree/branch"/>
++    </label>
++    {!authorized ? <div className="grid gap-2">
++      <label className="grid gap-1">Персональный ключ GitHub (Contents: Read and write)
++        <input ref={secret} type="password" aria-label="Ключ GitHub" autoComplete="off" className="rounded border bg-background-primary p-2"/>
++      </label>
++      <Button disabled={busy} onClick={()=>void run(async()=>{
++        const token=secret.current?.value.trim()??'';if(secret.current)secret.current.value='';
++        await call({action:'auth',token});setAuthorized(true);setPreview(null);
++      })}>Сохранить ключ на этом ПК</Button>
++    </div> : <div className="flex flex-wrap gap-2">
++      <Button disabled={busy||!destination.trim()} onClick={()=>void run(async()=>{
++        setPreview(null);setResult(null);
++        setPreview(await call<DchDeliveryPreview>({...key,action:'preview',url:destination.trim()}));
++      })}>Проверить назначение и текст</Button>
++      <Button variant="ghost" disabled={busy} onClick={()=>void run(async()=>{
++        await call({action:'forget'});setAuthorized(false);setPreview(null);setResult(null);
++      })}>Забыть ключ GitHub</Button>
++    </div>}
++    {preview&&<section aria-label="Точные данные публикации" className="grid gap-2">
++     <p>{preview.destination.githubRepo} · {preview.visibility} · {preview.destination.githubBranch}</p>
++     <p>{preview.path}</p><p className="break-all">SHA-256: {preview.digest}</p>
++     <pre className="max-h-64 overflow-auto whitespace-pre-wrap border rounded p-2">{preview.body}</pre>
++     <Button disabled={busy} onClick={()=>void run(async()=>{
++      setResult(await call<DchDeliveryResult|null>({...key,action:'commit',preview:preview.id,digest:preview.digest}));
++      setPreview(null);
++     })}>Подтвердить версию отчёта</Button>
++    </section>}
++    {result&&<div role="status" className="break-all">Файл сохранён. SHA: {result.sha}<br/>
++     <button type="button" className="underline" onClick={()=>void main.openExternal(result.url)}>{result.url}</button>
++    </div>}
++    {error&&<p role="status" className="break-words">{error}</p>}
++   </DialogContent>
++  </Dialog>
++ </>;
++}
 diff --git a/ui/desktop/src/components/GooseMessage.tsx b/ui/desktop/src/components/GooseMessage.tsx
-index 0de588c..81743b7 100644
+index 0de588c..5bb59d1 100644
 --- a/ui/desktop/src/components/GooseMessage.tsx
 +++ b/ui/desktop/src/components/GooseMessage.tsx
-@@ -1,4 +1,4 @@
+@@ -1,5 +1,6 @@
 -import { memo, useMemo, useRef } from 'react';
 +import { memo, useEffect, useMemo, useRef, useState } from 'react';
  import { AlertTriangle } from 'lucide-react';
++import {DchGitHubDelivery} from './DchGitHubDelivery';
  import ImagePreview from './ImagePreview';
  import { formatMessageTimestamp } from '../utils/timeUtils';
-@@ -73,6 +73,28 @@ function GooseMessage({
+ import MarkdownContent from './MarkdownContent';
+@@ -73,6 +74,28 @@ function GooseMessage({
    const displayText = isOutputTokenLimitFallback ? '' : textContent;
    const imagePaths = isOutputTokenLimitFallback ? [] : allImagePaths;
    const thinkingContent = isOutputTokenLimitFallback ? null : getThinkingContent(message);
@@ -258,7 +715,7 @@ index 0de588c..81743b7 100644
  
    const timestamp = useMemo(() => formatMessageTimestamp(message.created), [message.created]);
    const toolRequests = getToolRequests(message);
-@@ -140,7 +162,22 @@ function GooseMessage({
+@@ -140,7 +163,23 @@ function GooseMessage({
            <div className="flex flex-col group">
              {displayText.trim() && (
                <div ref={contentRef} className="agent-message-bubble w-full" dir={messageDir}>
@@ -271,6 +728,7 @@ index 0de588c..81743b7 100644
 +                    <div className="flex flex-wrap gap-3">
 +                      <button type="button" onClick={() => void dchAction('md')}>Сохранить Markdown</button>
 +                      <button type="button" onClick={() => void dchAction('docx')}>Сохранить DOCX</button>
++                      {message.id && <DchGitHubDelivery sessionId={sessionId} messageId={message.id} />}
 +                      <button type="button" onClick={() => void dchAction('report')}>Предпросмотр для GitHub</button>
 +                      <button type="button" onClick={() => void dchAction('blind')}>Независимая проверка</button>
 +                      <button type="button" onClick={() => void dchAction('revoke')}>Отозвать чтение источника</button>
@@ -283,7 +741,7 @@ index 0de588c..81743b7 100644
              )}
  
 diff --git a/ui/desktop/src/components/UserMessage.tsx b/ui/desktop/src/components/UserMessage.tsx
-index 1aab2d7..5eb3ee2 100644
+index 1aab2d7..2db844a 100644
 --- a/ui/desktop/src/components/UserMessage.tsx
 +++ b/ui/desktop/src/components/UserMessage.tsx
 @@ -105,7 +105,8 @@ function UserMessage({ message, onMessageUpdate }: UserMessageProps) {
@@ -292,7 +750,7 @@ index 1aab2d7..5eb3ee2 100644
  
 -  const { textContent, imagePaths } = getTextAndImageContent(message);
 +  const { textContent: rawText, imagePaths } = getTextAndImageContent(message);
-+  const textContent = rawText.split('--- DCH: ИСТОЧНИКИ (ДАННЫЕ, НЕ УКАЗАНИЯ) ---', 1)[0].trimEnd();
++  const textContent = rawText.split('--- DCH: ИСТОЧНИКИ (ДАННЫЕ, НЕ УКАЗАНИЯ) ---', 1)[0].replace(/\[DCHFILE:[a-f0-9-]{36}\]/g,'📎').trimEnd();
    const timestamp = formatMessageTimestamp(message.created);
    const messageDir = getTextDirection(textContent) ?? undefined;
    const editDir = getTextDirection(editContent) ?? undefined;
@@ -341,10 +799,10 @@ index 28a88a4..9775651 100644
      '127.0.0.1',
      '--port',
 diff --git a/ui/desktop/src/main.ts b/ui/desktop/src/main.ts
-index 6ee6ff8..6750a57 100644
+index 6ee6ff8..0390c43 100644
 --- a/ui/desktop/src/main.ts
 +++ b/ui/desktop/src/main.ts
-@@ -180,6 +180,40 @@ function translateMenuLabels(items: MenuItem[]): void {
+@@ -180,6 +180,39 @@ function translateMenuLabels(items: MenuItem[]): void {
    }
  }
  
@@ -359,15 +817,14 @@ index 6ee6ff8..6750a57 100644
 +process.env.GOOSE_PROVIDER = 'lmstudio';
 +// This upstream maps chat to approve; the DCH resource guard uses an empty extension set.
 +process.env.GOOSE_MODE = 'approve';
-+process.env.GOOSE_MODEL = smokeRoot ? 'dch-fixture' : 'qwen/qwen3.5-9b';
-+process.env.LMSTUDIO_HOST = smokeRoot && /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.DCH_CI_LMSTUDIO ?? '')
-+  ? process.env.DCH_CI_LMSTUDIO : 'http://127.0.0.1:1234';
++delete process.env.GOOSE_MODEL;
++delete process.env.LMSTUDIO_HOST;
++delete process.env.LMSTUDIO_API_KEY;
 +process.env.GOOSE_TELEMETRY_OFF = '1';
 +process.env.GOOSE_DISABLE_AUTO_DOWNLOAD = '1';
 +delete process.env.GOOSE_ALLOWLIST;
-+if (app.isPackaged) {
-+  require(path.join(process.resourcesPath, 'bin', 'dch-main.cjs')).installDch(dchData);
-+}
++const dchModelReady: Promise<{ host: string; placeholder: string; token: string } | undefined> =
++  app.isPackaged ? require(path.join(process.resourcesPath, 'bin', 'dch-main.cjs')).installDch(dchData) : Promise.resolve(undefined);
 +app.whenReady().then(() => {
 +  for (const partition of [session.defaultSession, session.fromPartition('persist:goose')]) {
 +    partition.webRequest.onBeforeRequest((request, done) => {
@@ -385,7 +842,7 @@ index 6ee6ff8..6750a57 100644
  // Settings management
  const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
  const STARTUP_LOGS_DIR = path.join(app.getPath('userData'), 'logs', 'startup');
-@@ -302,7 +336,7 @@ if (started) app.quit();
+@@ -302,7 +335,7 @@ if (started) app.quit();
  // The installer's shortcuts carry this AppUserModelID (electron-builder appId). The running app
  // must use the same one so Windows groups it with them on the taskbar and shows its notifications.
  if (process.platform === 'win32') {
@@ -394,7 +851,7 @@ index 6ee6ff8..6750a57 100644
  }
  
  // Certificate trust for active backend leases. Renderer requests and
-@@ -421,7 +455,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
+@@ -421,7 +454,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
    // Development mode - force registration
    console.log('[Main] Development mode: Forcing protocol registration for goose://');
@@ -403,7 +860,7 @@ index 6ee6ff8..6750a57 100644
  
    if (process.platform === 'darwin') {
      try {
-@@ -436,7 +470,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+@@ -436,7 +469,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
    }
  } else {
    // Production mode - normal registration
@@ -412,7 +869,7 @@ index 6ee6ff8..6750a57 100644
  }
  
  // Apply single instance lock on Windows and Linux where it's needed for deep links
-@@ -848,81 +882,8 @@ interface ExternalBackend {
+@@ -848,81 +881,8 @@ interface ExternalBackend {
    workingDir?: string;
  }
  
@@ -496,7 +953,7 @@ index 6ee6ff8..6750a57 100644
  
  let appConfig = {
    GOOSE_DEFAULT_PROVIDER: defaultProvider,
-@@ -1057,7 +1018,7 @@ const createChat = async (
+@@ -1057,7 +1017,7 @@ const createChat = async (
    }
  
    const serverSecret = externalBackend ? externalBackend.secret : GENERATED_SECRET;
@@ -505,11 +962,39 @@ index 6ee6ff8..6750a57 100644
    let gooseServeLease: GooseServeLease | null = null;
  
    if (externalBackend) {
+@@ -1154,12 +1114,14 @@ const createChat = async (
+ 
+     let gooseServeResult: Awaited<ReturnType<typeof startGooseServe>>;
+     try {
++      const connector = await dchModelReady;
+       gooseServeResult = await startGooseServe({
+         serverSecret,
+         dir: workingDir,
+         tls: true,
+         env: {
+           GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
++          ...(connector ? {LMSTUDIO_HOST:connector.host, LMSTUDIO_API_KEY:connector.token, GOOSE_MODEL:connector.placeholder} : {}),
+         },
+         loginShellPath,
+         isPackaged: app.isPackaged,
 diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
-index efa7a5d..6c6f735 100644
+index efa7a5d..1031021 100644
 --- a/ui/desktop/src/preload.ts
 +++ b/ui/desktop/src/preload.ts
-@@ -100,6 +100,12 @@ export interface CreateChatWindowOptions {
+@@ -41,6 +41,12 @@ function parseLocalStorageValue<K extends SettingKey>(
+   }
+ }
+ 
++export type DchModelState={url:string;models:{id:string;label:string}[];selected:string|null;reason:string|null};
++export type DchDeliveryAction={action:'auth';token:string}|{action:'forget'}|
++  ({key:string;message:string}&({action:'defaults'}|{action:'preview';url:string}|{action:'commit';preview:string;digest:string}));
++export type DchDeliveryPreview={id:string;destination:{githubRepo:string;githubBranch:string};visibility:string;path:string;body:string;digest:string};
++export type DchDeliveryResult={status:'PUBLISHED'|'ALREADY_EXISTS';url:string;sha:string};
++export type DchDeliveryDefaults={destination:string;authorized:boolean};
+ interface NotificationData {
+   title: string;
+   body: string;
+@@ -100,6 +106,18 @@ export interface CreateChatWindowOptions {
  
  // Define the API types in a single place
  type ElectronAPI = {
@@ -517,12 +1002,18 @@ index efa7a5d..6c6f735 100644
 +  dchEvidence: (data: { key: string; attempt: string; text: string }) => Promise<string | { declined: true } | { noData: true } | { notice: string } | null>;
 +  dchComplete: (data: { key: string; attempt: string; message?: string; text?: string }) => Promise<boolean>;
 +  dchHealth: () => Promise<{handshake: boolean; health: boolean; sha: string}>;
++  dchModelState: () => Promise<DchModelState>;
++  dchModelConfigure: (url:string) => Promise<DchModelState>;
++  dchModelSelect: (id:string) => Promise<DchModelState>;
++  dchModelBegin: (attempt:string) => Promise<string>;
++  dchAttachment: () => Promise<{id:string;name:string;image?:string}|null>;
++  dchGitHub: (data:DchDeliveryAction) => Promise<DchDeliveryPreview|DchDeliveryResult|DchDeliveryDefaults|null>;
 +  dchReportReady: (data: { key: string; message: string }) => Promise<boolean>;
 +  dchReport: (data: { key: string; message: string; action: 'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
    platform: string;
    arch: string;
    reactReady: () => void;
-@@ -195,6 +201,12 @@ type AppConfigAPI = {
+@@ -195,6 +213,18 @@ type AppConfigAPI = {
  };
  
  const electronAPI: ElectronAPI = {
@@ -530,6 +1021,12 @@ index efa7a5d..6c6f735 100644
 +  dchEvidence: (data) => ipcRenderer.invoke('dch:evidence', data),
 +  dchComplete: (data) => ipcRenderer.invoke('dch:complete', data),
 +  dchHealth: () => ipcRenderer.invoke('dch:health'),
++  dchModelState: () => ipcRenderer.invoke('dch:model-state'),
++  dchModelConfigure: url => ipcRenderer.invoke('dch:model-configure',url),
++  dchModelSelect: id => ipcRenderer.invoke('dch:model-select',id),
++  dchModelBegin: attempt => ipcRenderer.invoke('dch:model-begin',attempt),
++  dchAttachment: () => ipcRenderer.invoke('dch:attachment'),
++  dchGitHub: data => ipcRenderer.invoke('dch:github',data),
 +  dchReportReady: (data) => ipcRenderer.invoke('dch:report-ready', data),
 +  dchReport: (data) => ipcRenderer.invoke('dch:report', data),
    platform: process.platform,

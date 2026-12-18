@@ -45,6 +45,7 @@ export async function deliverProjectReport(settings:BranchTarget,pkg:RemotePacka
   message:{headline:'docs: add DCH project report [skip ci]'},fileChanges:{additions:[{path:pkg.path,contents:Buffer.from(pkg.body,'utf8').toString('base64')}]}}
  guard();signal.throwIfAborted()
  let committed:string|undefined
+ let protectedBranch=false
  try{
   const response=await fetcher('https://api.github.com/graphql',{method:'POST',headers:auth,redirect:'error',
    signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),body:JSON.stringify({query:mutation,variables:{input}})})
@@ -53,6 +54,7 @@ export async function deliverProjectReport(settings:BranchTarget,pkg:RemotePacka
    const data=await response.json()
    const oid=data?.data?.createCommitOnBranch?.commit?.oid
    if(fullSha.test(oid??''))committed=oid
+   protectedBranch=Array.isArray(data?.errors)&&data.errors.some((e:{message?:string})=>/(?:protected branch|repository rule|branch protection)/i.test(e?.message??''))
   }
  }catch(e){if(e instanceof Error&&e.message==='DELIVERY_PERMISSION_DENIED')throw e}
  guard();signal.throwIfAborted()
@@ -64,5 +66,6 @@ export async function deliverProjectReport(settings:BranchTarget,pkg:RemotePacka
   if(await verify(after))return result('ALREADY_EXISTS',after)
   if(after!==before)throw Error('DELIVERY_VERSION_CONFLICT')
  }catch(e){if(e instanceof Error&&e.message==='DELIVERY_VERSION_CONFLICT')throw e}
+ if(protectedBranch)throw Error('DELIVERY_BRANCH_PROTECTED')
  throw Error('DELIVERY_UNCONFIRMED')
 }

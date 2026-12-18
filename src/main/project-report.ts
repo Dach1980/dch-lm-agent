@@ -7,7 +7,7 @@ import type {DeliveryKind} from '../shared/project-report'
 
 export type ReportDraft={
  id:string;revision:string;createdAt:string;goal:string;answer:string;status:'DONE'|'PARTIAL';
- model:string;requests?:number;durationMs?:number;usage?:{inputTokens:number;outputTokens:number};
+ model:string;sourceDestination?:string;requests?:number;durationMs?:number;usage?:{inputTokens:number;outputTokens:number};
  evidence:EvidenceClaim[];sources:Fragment[];warnings:string[];reason?:string
 }
 export type ProjectReport=ReportDraft&{schema:1;projectId:string;projectTitle:string;build:{sha:string;version:string;builtAt?:string}}

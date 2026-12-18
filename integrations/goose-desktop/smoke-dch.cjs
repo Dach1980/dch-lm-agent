@@ -15,7 +15,7 @@ const fileB='docs/audit/03_dynamic/09_ENGINEERING_FOLLOWUP_RESULTS_2026-12-04.md
 const absent='docs/audit/03_dynamic/not-present-dch-test-951127.md';
 const detail='Кириллица в проверке экспорта. Не выдаём план за выполненное испытание. '.repeat(27);
 const report='# Контрольный отчёт\n\n'+detail+'\n\n| Параметр | Статус |\n|---|---|\n| Тест | Стенд |\n\nПуть в синтетическом ответе: D:/Private/demo.txt | D:\\Client Files\\demo.txt | Текст не удалён.';
-async function listen(s){await new Promise((ok,fail)=>{s.once('error',fail);s.listen(0,'127.0.0.1',ok);});return s.address().port;}
+async function listen(s,port=0){await new Promise((ok,fail)=>{s.once('error',fail);s.listen(port,'127.0.0.1',ok);});return s.address().port;}
 function clickDialog(title,button){
  const script=`
 Add-Type -AssemblyName UIAutomationClient
@@ -53,16 +53,46 @@ async function main(){
  const root=fs.mkdtempSync(join(os.tmpdir(),'dch-goose15-'));
  const evidence=resolve('goose15-dch-evidence');fs.mkdirSync(evidence,{recursive:true});
  const requests=[],trace=[];let fixtureError=null,page;
- const model=createServer(async(req,res)=>{
+ let enabled=false,selection35=false;const model9='fixture/qwen3.5-9b',model35='fixture/qwen4-35b-a3b',fakeToken='ghp_'+'F'.repeat(36);
+ let gitHead='5'.repeat(40),gitFile=null,gitWrites=0,expectedPayload;
+ const github=createServer(async(req,res)=>{
+  res.setHeader('content-type','application/json');
+  if(req.method==='GET'&&req.url==='/repos/Dach1980/bionic-personal-expert-ai'){
+   return res.end(JSON.stringify({full_name:'Dach1980/bionic-personal-expert-ai',visibility:'public',private:false,default_branch:'main'}));
+  }
+  try{
+   assert.equal(req.headers.authorization,'Bearer '+fakeToken);
+   if(req.method==='GET'&&req.url.endsWith('/commits/main'))return res.end(JSON.stringify({sha:gitHead}));
+   if(req.method==='GET'&&req.url.includes('/contents/')){
+    if(!gitFile){res.writeHead(404);return res.end('{}');}
+    return res.end(JSON.stringify(gitFile));
+   }
+   assert.equal(req.url,'/graphql');assert.equal(req.method,'POST');
+   let raw='';for await(const chunk of req)raw+=chunk;
+   const action=JSON.parse(raw).variables.input;const addition=action.fileChanges.additions[0];
+   assert.equal(action.expectedHeadOid,gitHead);assert.equal(action.branch.repositoryNameWithOwner,'Dach1980/bionic-personal-expert-ai');
+   assert.equal(action.branch.branchName,'main');assert.equal(addition.path,expectedPayload.path);
+   assert.deepEqual(Buffer.from(addition.contents,'base64'),Buffer.from(expectedPayload.body,'utf8'));
+   gitWrites++;assert.equal(gitWrites,1);
+   gitFile={path:addition.path,type:'file',encoding:'base64',content:addition.contents};gitHead='6'.repeat(40);
+   return res.end(JSON.stringify({data:{createCommitOnBranch:{commit:{oid:gitHead}}}}));
+  }catch(e){fixtureError=e;res.writeHead(500).end('{}');}
+ });
+ const handler=(modelId,available)=>async(req,res)=>{
   trace.push({method:req.method,url:req.url});
   if(req.method==='GET'){
-   res.setHeader('content-type','application/json');return res.end(JSON.stringify({object:'list',data:[{id:'dch-fixture',object:'model',owned_by:'fixture'}]}));
+   res.setHeader('content-type','application/json');
+   if(req.url!=='/api/v1/models')return res.writeHead(404).end('{}');
+   if(!available())return res.writeHead(503).end('{}');
+   const keys=(modelId===model35&&!selection35?[model9,model35]:[modelId]).map(id=>({type:'llm',display_name:id,key:id,loaded_instances:[{id}]}));
+   return res.end(JSON.stringify({models:[...keys,{type:'embedding',loaded_instances:[{id:'text-embedding-fixture'}]},{type:'llm',key:'not-loaded-99b',loaded_instances:[]}]}));
   }
   try{
    assert.equal(req.method,'POST');assert.equal(req.url,'/v1/chat/completions');
    let bytes='';for await(const chunk of req)bytes+=chunk;
    const body=JSON.parse(bytes);requests.push(body);
-   assert.equal(body.model,'dch-fixture');assert.ok(!body.tools||body.tools.length===0,'model must not receive tools');
+   assert.equal(body.model,modelId);assert.ok(!body.tools||body.tools.length===0,'model must not receive tools');
+   assert.ok(!req.headers.authorization&&!bytes.includes(fakeToken));
    const input=JSON.stringify(body.messages);const audit=input.includes(bionic), switched=input.includes(second);
    if(switched)assert.ok(input.includes('jgm/pandoc')&&!input.includes(bionic),'session evidence must not mix');
    const latest=body.messages.filter(m=>m.role==='user').at(-1);
@@ -77,7 +107,7 @@ async function main(){
    }
    assert.ok(!current.includes(absent),'negative case sent to the model');
    const answer=(follow?report+'\n\nФайл уточнения: '+follow:audit?report+'\n\nРезультат первоначального аудита Bionic.':input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
-   const base={id:'chatcmpl-fixture-'+requests.length,created:Math.floor(Date.now()/1000),model:'dch-fixture'};
+   const base={id:'chatcmpl-fixture-'+requests.length,created:Math.floor(Date.now()/1000),model:modelId+'-returned'};
    if(body.stream){
     res.writeHead(200,{'content-type':'text/event-stream'});
     for(const step of [{i:{role:'assistant',content:answer},end:null},{i:{},end:'stop'}])
@@ -87,8 +117,10 @@ async function main(){
    res.setHeader('content-type','application/json');
    return res.end(JSON.stringify({...base,object:'chat.completion',choices:[{index:0,message:{role:'assistant',content:answer},finish_reason:'stop'}],usage:{prompt_tokens:100,completion_tokens:220,total_tokens:320}}));
   }catch(e){fixtureError=e;res.writeHead(500).end('{}');}
- });
- const port=await listen(model);const tmp=net.createServer();const debug=await listen(tmp);await new Promise(r=>tmp.close(r));
+ };
+ const model=createServer(handler(model9,()=>enabled)),bigger=createServer(handler(model35,()=>true));
+ const port=await listen(model,1234),gitPort=await listen(github);
+ let port35;const tmp=net.createServer();const debug=await listen(tmp);await new Promise(r=>tmp.close(r));
  const log=fs.openSync(join(evidence,'desktop-process.log'),'w');
  let browser,child;
  async function closeDesktop(){
@@ -98,7 +130,7 @@ async function main(){
  }
  async function startDesktop(resume){
   child=spawn(join(appdir,'DCH Local.exe'),resume?['goose://resume/'+encodeURIComponent(resume)]:[],{cwd:root,env:{...process.env,ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(debug),
-   DCH_CI_ROOT:root,DCH_LOCAL_PROTOCOL:'1',DCH_CI_LMSTUDIO:'http://127.0.0.1:'+port,GOOSE_LOCALE:'ru'},stdio:['ignore',log,log]});
+   DCH_CI_ROOT:root,DCH_LOCAL_PROTOCOL:'1',DCH_CI_DELIVERY:'http://127.0.0.1:'+gitPort,GOOSE_LOCALE:'ru'},stdio:['ignore',log,log]});
   for(let n=0;n<100&&!browser;n++){
    if(child.exitCode!==null)throw Error('Desktop exit '+child.exitCode);
    try{browser=await chromium.connectOverCDP('http://127.0.0.1:'+debug,{timeout:850});}catch{await wait(300);}
@@ -139,6 +171,13 @@ async function main(){
    await page.getByRole('button',{name:/^(Send|Отправить)$/}).last().click({timeout:15000});
   };
   await ask('Скажи контрольную фразу');
+  await page.getByText('Запустите локальный сервер LM Studio и загрузите чат-модель.',{exact:true}).waitFor({timeout:20000});
+  assert.equal(await page.locator('#dynamic-textarea:visible').inputValue(),'Скажи контрольную фразу');
+  assert.equal(requests.length,0);
+  // Start the fallback listener only after proving absence; 1234 then serves 9B.
+  enabled=true;
+  await page.getByRole('button',{name:/^(Send|Отправить)$/}).last().click({timeout:15000});
+
   await page.getByText('LOCAL_DCH_OK',{exact:true}).last().waitFor({timeout:30000});
   if(fixtureError)throw fixtureError;
   await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:15000});
@@ -209,7 +248,35 @@ async function main(){
   const third=await waitReport(previousSession,afterRestart);
   assert.ok(third.sources.length&&third.sources.every(s=>s.locator.path===fileB&&s.locator.revision===scope.grant.revision));
   assert.deepEqual(saved(previousSession).find(s=>s.id===first.id),first);
+  // Use the report action of the first immutable answer to exercise real Windows UI.
+  await page.getByRole('button',{name:'Сохранить в GitHub',exact:true}).last().click();
+  const publish=page.getByRole('dialog',{name:'Сохранить отчёт в GitHub'});
+  await publish.waitFor({timeout:15000});
+  assert.ok((await publish.getByLabel('Назначение GitHub').inputValue()).includes(bionic));
+  await publish.getByLabel('Ключ GitHub',{exact:true}).fill(fakeToken);
+  await publish.getByRole('button',{name:'Сохранить ключ на этом ПК'}).click();
+  await publish.getByRole('button',{name:'Проверить назначение и текст'}).click({timeout:15000});
+  const payload=publish.getByLabel('Точные данные публикации');
+  await payload.waitFor({timeout:20000});
+  expectedPayload={body:await payload.locator('pre').textContent(),path:await payload.getByText(/^docs\/audit\/reports\//).textContent()};
+  assert.equal(expectedPayload.body,preview);
+  const rejectWrite=clickDialog('Записать именно эту версию отчёта в GitHub?','Отмена');
+  await publish.getByRole('button',{name:'Подтвердить версию отчёта'}).click();await rejectWrite;
+  await payload.waitFor({state:'hidden',timeout:15000});
+  assert.equal(gitWrites,0);
+  await publish.getByRole('button',{name:'Проверить назначение и текст'}).click();
+  const approveWrite=clickDialog('Записать именно эту версию отчёта в GitHub?','Записать');
+  await publish.getByRole('button',{name:'Подтвердить версию отчёта'}).click();await approveWrite;
+  await publish.getByText(/Файл сохранён. SHA:/).waitFor({timeout:15000});
+  assert.equal(gitWrites,1);
+  const encrypted=fs.readFileSync(join(root,'github-write.dpapi'));
+  assert.ok(!encrypted.includes(fakeToken));
+  await publish.getByRole('button',{name:'Забыть ключ GitHub'}).click();
+  await publish.getByLabel('Ключ GitHub',{exact:true}).waitFor({timeout:15000});
+  assert.ok(!fs.existsSync(join(root,'github-write.dpapi')));
+  await page.keyboard.press('Escape');
   const negativeCount=requests.length;
+
   await ask('Подготовь отчёт из '+absent);
   await page.getByText(/В разрешённой области не найдено/).last().waitFor({timeout:25000});
   assert.equal(requests.length,negativeCount);
@@ -218,7 +285,7 @@ async function main(){
   const protocol=JSON.parse(fs.readFileSync(join(root,'acceptance-summary.json'),'utf8'));
   assert.equal(protocol.build,health.sha);
   assert.deepEqual(protocol.checks.map(x=>x.stage),['answer','answer','answer','no-data']);
-  for(const x of protocol.checks)assert.deepEqual(Object.keys(x).sort(),['files','fragments','omitted','revision','stage','utc']);
+  for(const x of protocol.checks)assert.deepEqual(Object.keys(x).sort(),['files','fragments','modelRequests','omitted','requestedModel','returnedModel','revision','stage','utc']);
   const denyExpansion=clickDialog('Разрешить чтение репозитория GitHub?','Отмена');
   await ask('Прочитай docs/other-scope/example.md');
   await denyExpansion;
@@ -240,9 +307,27 @@ async function main(){
   assert.ok(JSON.stringify(requests.at(-1)).includes(second),'second repository not requested');
   assert.notEqual(await page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')}).getAttribute('data-session-id'),previousSession);
   if(fixtureError)throw fixtureError;
+  await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:15000});
+  port35=await listen(bigger,1235);
+  await page.getByRole('button',{name:'LM Studio',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Настройки LM Studio'}).or(page.getByLabel('Настройки LM Studio'));
+  await panel.getByText('Адрес сервера',{exact:true}).click();
+  await panel.getByLabel('Адрес LM Studio').fill('http://127.0.0.1:'+port35);
+  await panel.getByRole('button',{name:'Использовать адрес'}).click();
+  const modelList=panel.getByLabel('Загруженная чат-модель');
+  await modelList.getByRole('option',{name:new RegExp(model35)}).waitFor({state:'attached',timeout:15000});
+  assert.equal(await modelList.getByRole('option',{name:/embedding|not-loaded/}).count(),0);
+  await modelList.selectOption(model35);
+  await page.getByText('LM Studio · '+model35,{exact:true}).waitFor({timeout:15000});
+  // Switch succeeds without restarting application or starting another agent.
+  const secondModel='Дай ответ выбранной моделью.';
+  await ask(secondModel);
+  for(let i=0;i<100&&!requests.some(r=>r.model===model35);i++)await wait(300);
+  assert.ok(requests.some(r=>r.model===model35));
+  selection35=true;
   fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scope.grant.revision,branch:scope.grant.branch,
-   quotes:chosen.map(s=>s.locator),modelFixtureRequests:requests.length,restart:true,negativeCase:true,immutable:true,legacyHealth:health},null,2));
-  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1 deny_expansion=1 revoke=1 private_protocol=1');
+   quotes:chosen.map(s=>s.locator),modelFixtureRequests:requests.length,restart:true,negativeCase:true,immutable:true,legacyHealth:health,deliveryFixtureWrites:gitWrites,modelsFixture:[model9,model35]},null,2));
+  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1 deny_expansion=1 revoke=1 private_protocol=1 github_bytes=1 github_cancel=1 dch_dpapi=1 no_lms=1 model_9b_fixture=1 model_35b_fixture=1 ports_1234_1235=1');
  }catch(error){
   if(page){
    const dom=await page.locator('body').innerText({timeout:3000}).catch(()=>null);
@@ -254,7 +339,7 @@ async function main(){
   throw error;
  }finally{
   await closeDesktop();
-  fs.closeSync(log);model.closeAllConnections();model.close();
+  fs.closeSync(log);for(const s of [model,bigger,github]){s.closeAllConnections();s.close();}
  }
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

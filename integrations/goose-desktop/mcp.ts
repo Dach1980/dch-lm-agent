@@ -33,7 +33,7 @@ async function serve(){
    if(scope.kind==='local'){
     const projects=projectStore(scope.home,()=>'')
     const selected=projects.list().find(p=>p.id===scope.id)
-    if(selected?.kind!=='folder')throw Error('Нет разрешения на папку.')
+    if(selected?.kind!=='folder'&&selected?.kind!=='file')throw Error('Нет разрешения на папку.')
     data=await projects.search(scope.id,goal,false,signal,false)
    }else{
     const grant=scope.pin??grantSchema.parse(await grantPublic(scope.url,signal))
