@@ -1,7 +1,7 @@
 name: Goose Desktop 15 baseline
 on:
   push:
-    branches: ['integration/goose15-*']
+    branches: ['integration/goose15-baseline']
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,0 +1,439 @@
+diff --git a/ui/desktop/forge.config.ts b/ui/desktop/forge.config.ts
+index cada9c8..c369748 100644
+--- a/ui/desktop/forge.config.ts
++++ b/ui/desktop/forge.config.ts
+@@ -19,8 +19,8 @@ let cfg = {
+   // Protocol registration
+   protocols: [
+     {
+-      name: 'GooseProtocol',
+-      schemes: ['goose'],
++      name: 'DchLocalProtocol',
++      schemes: ['dch-local'],
+     },
+   ],
+   // macOS Info.plist extensions for drag-and-drop support
+diff --git a/ui/desktop/index.html b/ui/desktop/index.html
+index 7d407b1..9259abd 100644
+--- a/ui/desktop/index.html
++++ b/ui/desktop/index.html
+@@ -6,7 +6,7 @@
+       http-equiv="Content-Security-Policy"
+       content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' http://127.0.0.1:* https: ws: wss:; object-src 'none'; font-src 'self' data: https:; media-src 'self' mediastream:; form-action 'none'; base-uri 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'self' https: http:;"
+     />
+-    <title>Goose</title>
++    <title>DCH Local</title>
+     <script>
+       // Initialize theme before any content loads
+       (function () {
+diff --git a/ui/desktop/package.json b/ui/desktop/package.json
+index b1049b8..9e2bbbd 100644
+--- a/ui/desktop/package.json
++++ b/ui/desktop/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "goose-app",
+-  "productName": "Goose",
++  "productName": "DCH Local",
+   "desktopName": "Goose.desktop",
+   "version": "1.63.0",
+   "description": "Goose App",
+diff --git a/ui/desktop/src/acp/prompt.ts b/ui/desktop/src/acp/prompt.ts
+index a35afb2..863b825 100644
+--- a/ui/desktop/src/acp/prompt.ts
++++ b/ui/desktop/src/acp/prompt.ts
+@@ -1,20 +1,31 @@
+ import { methods, type ContentBlock, type PromptResponse } from '@agentclientprotocol/sdk/unstable';
+ import type {
+-  SteerSessionRequest_unstable,
+   SteerSessionResponse_unstable,
+ } from '@aaif/goose-acp-client';
+ import type { Message } from '../types/message';
+ import { getAcpClient } from './acpConnection';
++import { sessionInfoToSession } from './sessions';
+ 
+ export async function acpPromptSession(
+   sessionId: string,
+   message: Message
+ ): Promise<PromptResponse> {
+   const client = await getAcpClient();
+-  return client.connection.agent.request(methods.agent.session.prompt, {
+-    sessionId,
+-    prompt: messageToAcpPromptContent(message),
+-  });
++  const assertLocal = async () => {
++    const { session } = await client.goose.sessionInfo_unstable({ sessionId });
++    const details = sessionInfoToSession(session);
++    const { extensions } = await client.goose.sessionExtensionsList_unstable({ sessionId });
++    if (details.provider_name !== 'lmstudio' || extensions.length !== 0) {
++      throw new Error('DCH: откройте новый локальный чат LM Studio без расширений. Запрос не отправлен.');
++    }
++  };
++  await assertLocal();
++  const prompt = messageToAcpPromptContent(message);
++  const text = prompt.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
++  const context = await window.electron.dchEvidence({ key: sessionId, text });
++  await assertLocal();
++  if (context) prompt.push({ type: 'text', text: context });
++  return client.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt });
+ }
+ 
+ export async function acpCancelPrompt(sessionId: string): Promise<void> {
+@@ -27,12 +38,9 @@ export async function acpSteerSession(
+   message: Message,
+   expectedRunId: string
+ ): Promise<SteerSessionResponse_unstable> {
+-  const client = await getAcpClient();
+-  return client.goose.sessionSteer_unstable({
+-    sessionId,
+-    expectedRunId,
+-    prompt: messageToAcpPromptContent(message) as unknown as SteerSessionRequest_unstable['prompt'],
+-  });
++  // A queued message must not bypass the consent/extension check above.
++  void sessionId; void message; void expectedRunId;
++  throw new Error('Дождитесь окончания ответа, затем отправьте уточнение.');
+ }
+ 
+ export function messageToAcpPromptContent(message: Message): ContentBlock[] {
+diff --git a/ui/desktop/src/acp/sessions.ts b/ui/desktop/src/acp/sessions.ts
+index febd1ce..1000efa 100644
+--- a/ui/desktop/src/acp/sessions.ts
++++ b/ui/desktop/src/acp/sessions.ts
+@@ -247,21 +247,12 @@ export async function acpNewSession(
+   recipe?: AcpRecipeOptions
+ ): Promise<AcpNewSessionResult> {
+   const client = await getAcpClient();
+-  const meta: Record<string, unknown> = { client: 'goose-desktop' };
+-  if (gooseExtensions !== undefined) {
+-    meta.enabledExtensions = gooseExtensions;
+-  }
+-  if (recipe?.recipeId) {
+-    meta.recipeId = recipe.recipeId;
+-  } else if (recipe?.recipeDeeplink) {
+-    meta.recipeDeeplink = recipe.recipeDeeplink;
+-  }
+-  if (recipe?.recipeParameterScopeId) {
+-    meta.recipeParameterScopeId = recipe.recipeParameterScopeId;
+-  }
+-  if (recipe?.scheduledJobId) {
+-    meta.scheduledJobId = recipe.scheduledJobId;
+-  }
++  const meta: Record<string, unknown> = { client: 'goose-desktop', provider: 'lmstudio' };
++  // DCH audit distribution: the native UI obtains evidence through a dedicated
++  // read-only broker. No model-visible shell, plug-in or recipe extensions.
++  void gooseExtensions;
++  void recipe;
++  meta.enabledExtensions = [];
+   const request: NewSessionRequest = { cwd, mcpServers: [], _meta: meta };
+   const response = await client.connection.agent.request(methods.agent.session.new, request);
+   const sessionId = String(response.sessionId);
+diff --git a/ui/desktop/src/components/GooseMessage.tsx b/ui/desktop/src/components/GooseMessage.tsx
+index 0de588c..93f8367 100644
+--- a/ui/desktop/src/components/GooseMessage.tsx
++++ b/ui/desktop/src/components/GooseMessage.tsx
+@@ -1,4 +1,4 @@
+-import { memo, useMemo, useRef } from 'react';
++import { memo, useEffect, useMemo, useRef, useState } from 'react';
+ import { AlertTriangle } from 'lucide-react';
+ import ImagePreview from './ImagePreview';
+ import { formatMessageTimestamp } from '../utils/timeUtils';
+@@ -73,6 +73,18 @@ function GooseMessage({
+   const displayText = isOutputTokenLimitFallback ? '' : textContent;
+   const imagePaths = isOutputTokenLimitFallback ? [] : allImagePaths;
+   const thinkingContent = isOutputTokenLimitFallback ? null : getThinkingContent(message);
++  const [delivery, setDelivery] = useState('');
++  const [preview, setPreview] = useState('');
++  const longReport = !isStreaming && displayText.length > 1150 && Boolean(message.id);
++  const dchAction = async (action: 'persist'|'md'|'docx'|'report'|'blind'|'revoke') => {
++    if (!message.id || !displayText.trim()) return;
++    try {
++      const result = await window.electron.dchReport({key: sessionId, message: message.id, model: 'LM Studio', text: displayText, action});
++      if (action === 'report' || action === 'blind') setPreview(result ?? '');
++      else if (result) setDelivery(result);
++    } catch (error) { if (action !== 'persist') setDelivery(String(error)); }
++  };
++  useEffect(() => { if (longReport && window.electron) void dchAction('persist'); }, [sessionId, message.id, longReport, displayText]);
+ 
+   const timestamp = useMemo(() => formatMessageTimestamp(message.created), [message.created]);
+   const toolRequests = getToolRequests(message);
+@@ -140,7 +152,22 @@ function GooseMessage({
+           <div className="flex flex-col group">
+             {displayText.trim() && (
+               <div ref={contentRef} className="agent-message-bubble w-full" dir={messageDir}>
+-                <MarkdownContent content={markdownText} />
++                {longReport ? <>
++                  <p>{displayText.split(/\n\s*\n/).find(x => x.trim() && !x.startsWith('#'))?.slice(0, 330) ?? 'Подробный ответ готов.'}</p>
++                  <details>
++                    <summary>Открыть отчёт</summary>
++                    <MarkdownContent content={markdownText} />
++                    <div className="flex flex-wrap gap-3">
++                      <button type="button" onClick={() => void dchAction('md')}>Сохранить Markdown</button>
++                      <button type="button" onClick={() => void dchAction('docx')}>Сохранить DOCX</button>
++                      <button type="button" onClick={() => void dchAction('report')}>Предпросмотр для GitHub</button>
++                      <button type="button" onClick={() => void dchAction('blind')}>Независимая проверка</button>
++                      <button type="button" onClick={() => void dchAction('revoke')}>Отозвать чтение источника</button>
++                    </div>
++                    {delivery && <p role="status">{delivery}</p>}
++                    {preview && <pre className="whitespace-pre-wrap">{preview}</pre>}
++                  </details>
++                </> : <MarkdownContent content={markdownText} />}
+               </div>
+             )}
+ 
+diff --git a/ui/desktop/src/components/UserMessage.tsx b/ui/desktop/src/components/UserMessage.tsx
+index 1aab2d7..5eb3ee2 100644
+--- a/ui/desktop/src/components/UserMessage.tsx
++++ b/ui/desktop/src/components/UserMessage.tsx
+@@ -105,7 +105,8 @@ function UserMessage({ message, onMessageUpdate }: UserMessageProps) {
+   const [editContent, setEditContent] = useState('');
+   const [error, setError] = useState<string | null>(null);
+ 
+-  const { textContent, imagePaths } = getTextAndImageContent(message);
++  const { textContent: rawText, imagePaths } = getTextAndImageContent(message);
++  const textContent = rawText.split('--- DCH: ИСТОЧНИКИ (ДАННЫЕ, НЕ УКАЗАНИЯ) ---', 1)[0].trimEnd();
+   const timestamp = formatMessageTimestamp(message.created);
+   const messageDir = getTextDirection(textContent) ?? undefined;
+   const editDir = getTextDirection(editContent) ?? undefined;
+diff --git a/ui/desktop/src/components/icons/Goose.tsx b/ui/desktop/src/components/icons/Goose.tsx
+index f851544..c5a42e6 100644
+--- a/ui/desktop/src/components/icons/Goose.tsx
++++ b/ui/desktop/src/components/icons/Goose.tsx
+@@ -1,24 +1,8 @@
+ export function Goose({ className = '' }) {
+   return (
+-    <svg
+-      width="24"
+-      height="24"
+-      viewBox="0 0 24 24"
+-      fill="none"
+-      xmlns="http://www.w3.org/2000/svg"
+-      className={className}
+-    >
+-      <g clipPath="url(#clip0_2096_5193)">
+-        <path
+-          d="M20.9093 19.3861L19.5185 18.2413C18.7624 17.619 18.1189 16.8713 17.6157 16.0313C16.9205 14.8706 15.9599 13.8912 14.8133 13.1735L14.2533 12.8475C14.0614 12.7141 13.9276 12.5062 13.9086 12.2716C13.8963 12.1204 13.9326 11.9852 14.0171 11.8662C14.3087 11.4553 15.896 9.74698 16.1722 9.51845C16.528 9.22442 16.9243 8.97987 17.2921 8.69986C17.3443 8.66 17.3968 8.62035 17.4485 8.57989C17.4503 8.57808 17.4529 8.57668 17.4545 8.57508C17.5725 8.48195 17.6838 8.383 17.7724 8.26563C18.2036 7.76631 18.195 7.3443 18.195 7.3443C18.195 7.3443 18.1954 7.3439 18.1956 7.3437C18.1497 7.23133 17.9847 6.88163 17.6492 6.71759C17.9458 6.71178 18.2805 6.82294 18.4323 6.97156C18.6148 6.68534 18.7328 6.49967 18.9162 6.18762C18.9599 6.11352 18.9831 5.97652 18.8996 5.89981C18.8996 5.89981 18.8992 5.89981 18.8988 5.89981C18.8988 5.89981 18.8988 5.8994 18.8988 5.899C18.8972 5.8974 18.8952 5.8962 18.8936 5.8946C18.892 5.893 18.891 5.89119 18.8892 5.88939C18.8892 5.88939 18.8888 5.88939 18.8884 5.88939C18.8884 5.88939 18.8884 5.88899 18.8884 5.88859C18.885 5.88518 18.8812 5.88258 18.8776 5.87938C18.8754 5.87717 18.8736 5.87457 18.8716 5.87217C18.8692 5.87016 18.8665 5.86836 18.8643 5.86616C18.8609 5.86275 18.8587 5.85855 18.8551 5.85534C18.8551 5.85534 18.8545 5.85514 18.8543 5.85534C18.8543 5.85534 18.8543 5.85494 18.8543 5.85454C18.8527 5.85294 18.8507 5.85174 18.8491 5.85013C18.8475 5.84853 18.8463 5.84653 18.8447 5.84493C18.8447 5.84493 18.8441 5.84473 18.8439 5.84493C18.8439 5.84493 18.8439 5.84453 18.8439 5.84413C18.7672 5.7606 18.6302 5.78384 18.5561 5.8275C18.1503 6.06625 17.7555 6.32322 17.3996 6.54855C17.3996 6.54855 16.9778 6.53973 16.4783 6.97116C16.3607 7.05989 16.2618 7.17125 16.1688 7.28902C16.167 7.29082 16.1654 7.29322 16.164 7.29503C16.1234 7.3465 16.0837 7.39898 16.0441 7.45145C15.7639 7.81939 15.5195 8.21556 15.2255 8.57128C14.9971 8.84768 13.2887 10.4348 12.8777 10.7264C12.7587 10.8109 12.6237 10.8474 12.4723 10.835C12.2379 10.8161 12.0298 10.6821 11.8965 10.4903L11.5704 9.93024C10.8527 8.78318 9.87332 7.82299 8.71264 7.12778C7.87262 6.62466 7.12514 5.98092 6.50264 5.22503L5.35778 3.83421C5.3013 3.76571 5.19314 3.77693 5.15268 3.85585C5.02249 4.10941 4.77393 4.64479 4.58346 5.36483C4.57885 5.38186 4.58286 5.39988 4.59407 5.4135C4.83082 5.69952 5.37901 6.32983 6.03196 6.863C6.07742 6.90005 6.04017 6.97336 5.98369 6.95774C5.42047 6.80432 4.87288 6.55796 4.46308 6.34805C4.42964 6.33103 4.38918 6.35226 4.38437 6.38951C4.32068 6.89985 4.30425 7.46027 4.37155 8.05112C4.37355 8.07035 4.38577 8.08697 4.4036 8.09479C4.87088 8.29808 5.61816 8.59311 6.40269 8.78078C6.45958 8.7944 6.45777 8.87632 6.40029 8.88733C5.78941 9.0023 5.14968 9.02794 4.62973 9.02113C4.59327 9.02073 4.56643 9.05518 4.57625 9.09023C4.6806 9.45896 4.822 9.8339 5.00847 10.2115C5.08559 10.3811 5.16951 10.5475 5.25944 10.7104C5.27486 10.7382 5.3047 10.7548 5.33655 10.7534C5.76577 10.7324 6.28452 10.6871 6.80608 10.595C6.89501 10.5794 6.94268 10.6964 6.86757 10.7466C6.51345 10.9834 6.13571 11.1873 5.7844 11.3551C5.73733 11.3777 5.72211 11.4378 5.75315 11.4797C5.96186 11.7625 6.19139 12.0301 6.44075 12.2794C6.44075 12.2794 7.66853 13.5441 7.70198 13.6432C8.41841 12.9096 9.59612 12.0964 10.8966 11.3864C9.15488 12.8036 8.18387 13.8499 7.69517 14.4444L7.35447 14.9225C7.17742 15.1708 7.02379 15.4346 6.89541 15.7112C6.46579 16.6356 5.75756 18.5051 5.75756 18.5051C5.70328 18.6515 5.74754 18.7959 5.84168 18.89C5.84388 18.8922 5.84609 18.8944 5.84849 18.8964C5.85069 18.8986 5.8527 18.901 5.8549 18.9032C5.94924 18.9976 6.09345 19.0416 6.23986 18.9874C6.23986 18.9874 8.10897 18.2791 9.03371 17.8495C9.31031 17.7211 9.57429 17.5673 9.82245 17.3905L10.349 17.0153C10.6278 16.8166 11.0096 16.8483 11.2517 17.0904L12.4655 18.3042C12.7148 18.5535 12.9824 18.7831 13.2652 18.9918C13.3073 19.0226 13.3672 19.0076 13.3898 18.9605C13.5579 18.6094 13.7618 18.2313 13.9983 17.8774C14.0486 17.8022 14.1657 17.8501 14.1499 17.9388C14.0576 18.4606 14.0127 18.9794 13.9915 19.4084C13.9899 19.44 14.0067 19.4701 14.0345 19.4855C14.1972 19.5756 14.3636 19.6595 14.5335 19.7364C14.911 19.9229 15.2862 20.0645 15.6547 20.1687C15.6897 20.1785 15.7242 20.1516 15.7238 20.1152C15.7168 19.595 15.7424 18.9553 15.8576 18.3446C15.8684 18.2869 15.9503 18.2851 15.9641 18.3422C16.1516 19.127 16.4466 19.8742 16.6501 20.3413C16.6579 20.3591 16.6744 20.3712 16.6938 20.3734C17.2847 20.4407 17.8451 20.4242 18.3554 20.3606C18.3929 20.3559 18.4141 20.3155 18.3969 20.2818C18.187 19.872 17.9406 19.3241 17.7872 18.7612C17.7718 18.7046 17.8449 18.6675 17.8819 18.713C18.4151 19.3659 19.0454 19.9141 19.3314 20.1508C19.345 20.1621 19.3633 20.1659 19.3801 20.1615C20.1003 19.9712 20.6357 19.7226 20.8891 19.5922C20.968 19.5518 20.9792 19.4436 20.9107 19.3871L20.9093 19.3861Z"
+-          fill="currentColor"
+-        />
+-      </g>
+-      <defs>
+-        <clipPath id="clip0_2096_5193">
+-          <rect width="24" height="24" fill="white" />
+-        </clipPath>
+-      </defs>
++    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" className={className} aria-label="DCH Local">
++      <rect x="2" y="2" width="20" height="20" rx="5" fill="#101b30" stroke="#83e5cf" />
++      <path d="m8 8 4 4-4 4m5 0h4" stroke="#edf7f6" strokeWidth="1.5" strokeLinecap="round" />
+     </svg>
+   );
+ }
+diff --git a/ui/desktop/src/gooseServe.ts b/ui/desktop/src/gooseServe.ts
+index 28a88a4..9775651 100644
+--- a/ui/desktop/src/gooseServe.ts
++++ b/ui/desktop/src/gooseServe.ts
+@@ -367,7 +367,6 @@ export const startGooseServe = async ({
+     ...(tls ? ['--tls'] : []),
+     '--platform',
+     'desktop',
+-    '--enable-scheduler',
+     '--host',
+     '127.0.0.1',
+     '--port',
+diff --git a/ui/desktop/src/main.ts b/ui/desktop/src/main.ts
+index 6ee6ff8..5d10e2b 100644
+--- a/ui/desktop/src/main.ts
++++ b/ui/desktop/src/main.ts
+@@ -180,6 +180,39 @@ function translateMenuLabels(items: MenuItem[]): void {
+   }
+ }
+ 
++// Separate Windows profile. Never load an existing Goose/DCH profile or cloud model fallback.
++const dchProfile = path.join(app.getPath('appData'), 'DCH Local 15');
++const smokeRoot = process.env.ENABLE_PLAYWRIGHT === 'true' ? process.env.DCH_CI_ROOT : undefined;
++const dchData = smokeRoot && path.isAbsolute(smokeRoot) ? smokeRoot : dchProfile;
++fsSync.mkdirSync(dchData, { recursive: true });
++app.setPath('userData', path.join(dchData, 'desktop'));
++fsSync.mkdirSync(app.getPath('userData'), { recursive: true });
++process.env.GOOSE_PATH_ROOT = path.join(dchData, 'goose');
++process.env.GOOSE_PROVIDER = 'lmstudio';
++process.env.GOOSE_MODE = 'chat';
++process.env.GOOSE_MODEL = smokeRoot ? 'dch-fixture' : 'qwen/qwen3.5-9b';
++process.env.LMSTUDIO_HOST = smokeRoot && /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.DCH_CI_LMSTUDIO ?? '')
++  ? process.env.DCH_CI_LMSTUDIO : 'http://127.0.0.1:1234';
++process.env.GOOSE_TELEMETRY_OFF = '1';
++process.env.GOOSE_DISABLE_AUTO_DOWNLOAD = '1';
++delete process.env.GOOSE_ALLOWLIST;
++if (app.isPackaged) {
++  require(path.join(process.resourcesPath, 'bin', 'dch-main.cjs')).installDch(dchData);
++}
++app.whenReady().then(() => {
++  for (const partition of [session.defaultSession, session.fromPartition('persist:goose')]) {
++    partition.webRequest.onBeforeRequest((request, done) => {
++      try {
++        const url = new URL(request.url);
++        const permitted = ['file:', 'data:', 'blob:', 'devtools:', 'chrome-devtools:'].includes(url.protocol)
++          || (['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) && url.hostname === '127.0.0.1');
++        done({ cancel: !permitted });
++      } catch { done({ cancel: true }); }
++    });
++  }
++});
++app.setName('DCH Local');
++
+ // Settings management
+ const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
+ const STARTUP_LOGS_DIR = path.join(app.getPath('userData'), 'logs', 'startup');
+@@ -302,7 +335,7 @@ if (started) app.quit();
+ // The installer's shortcuts carry this AppUserModelID (electron-builder appId). The running app
+ // must use the same one so Windows groups it with them on the taskbar and shows its notifications.
+ if (process.platform === 'win32') {
+-  app.setAppUserModelId('com.electron.goose');
++  app.setAppUserModelId('ru.dch.local15');
+ }
+ 
+ // Certificate trust for active backend leases. Renderer requests and
+@@ -421,7 +454,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
+ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+   // Development mode - force registration
+   console.log('[Main] Development mode: Forcing protocol registration for goose://');
+-  app.setAsDefaultProtocolClient('goose');
++  app.setAsDefaultProtocolClient('dch-local');
+ 
+   if (process.platform === 'darwin') {
+     try {
+@@ -436,7 +469,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+   }
+ } else {
+   // Production mode - normal registration
+-  app.setAsDefaultProtocolClient('goose');
++  app.setAsDefaultProtocolClient('dch-local');
+ }
+ 
+ // Apply single instance lock on Windows and Linux where it's needed for deep links
+@@ -848,81 +881,8 @@ interface ExternalBackend {
+   workingDir?: string;
+ }
+ 
+-const getExternalBackendUrlFromEnv = (): string | null => {
+-  if (!process.env.GOOSE_EXTERNAL_BACKEND) {
+-    return null;
+-  }
+-
+-  const configuredUrl = process.env.GOOSE_EXTERNAL_BACKEND_URL?.trim();
+-  if (configuredUrl) {
+-    return configuredUrl;
+-  }
+-
+-  return `http://127.0.0.1:${process.env.GOOSE_PORT || '3000'}`;
+-};
+-
+-const getExternalBackendFromEnv = (): ExternalBackend | null => {
+-  const url = getExternalBackendUrlFromEnv();
+-  if (!url) {
+-    return null;
+-  }
+-
+-  const secret = process.env.GOOSE_SERVER__SECRET_KEY;
+-  if (!secret) {
+-    throw new Error(
+-      'GOOSE_SERVER__SECRET_KEY must be set when using GOOSE_EXTERNAL_BACKEND. ' +
+-        'Set it to the same value on both the server and the desktop client.'
+-    );
+-  }
+-
+-  return {
+-    source: 'env',
+-    url,
+-    secret,
+-  };
+-};
+-
+-const getServerSecret = (settings: Settings): string => {
+-  if (settings.externalGoosed?.enabled && settings.externalGoosed.secret) {
+-    return settings.externalGoosed.secret;
+-  }
+-  return GENERATED_SECRET;
+-};
+-
+-const getActiveExternalBackend = (settings: Settings): ExternalBackend | null => {
+-  const envBackend = getExternalBackendFromEnv();
+-  if (envBackend) {
+-    return {
+-      ...envBackend,
+-      workingDir: settings.externalGoosed?.workingDir,
+-    };
+-  }
+-
+-  if (settings.externalGoosed?.enabled && settings.externalGoosed.url) {
+-    return {
+-      source: 'settings',
+-      url: settings.externalGoosed.url,
+-      secret: getServerSecret(settings),
+-      certFingerprint: settings.externalGoosed.certFingerprint,
+-      workingDir: settings.externalGoosed.workingDir,
+-    };
+-  }
+-
+-  return null;
+-};
+-
+-const getExternalBackendForCsp = (settings: Settings) => {
+-  const envUrl = getExternalBackendUrlFromEnv();
+-  if (!envUrl) {
+-    return settings.externalGoosed;
+-  }
+-
+-  return {
+-    ...settings.externalGoosed,
+-    enabled: true,
+-    url: envUrl,
+-  };
+-};
++const getActiveExternalBackend = (_settings: Settings): ExternalBackend | null => null;
++const getExternalBackendForCsp = (_settings: Settings) => undefined;
+ 
+ let appConfig = {
+   GOOSE_DEFAULT_PROVIDER: defaultProvider,
+@@ -1057,7 +1017,7 @@ const createChat = async (
+   }
+ 
+   const serverSecret = externalBackend ? externalBackend.secret : GENERATED_SECRET;
+-  let workingDir = resolveWorkingDir(externalBackend?.workingDir, dir, os.homedir());
++  let workingDir = dchData;
+   let gooseServeLease: GooseServeLease | null = null;
+ 
+   if (externalBackend) {
+diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
+index efa7a5d..8c0b28c 100644
+--- a/ui/desktop/src/preload.ts
++++ b/ui/desktop/src/preload.ts
+@@ -100,6 +100,8 @@ export interface CreateChatWindowOptions {
+ 
+ // Define the API types in a single place
+ type ElectronAPI = {
++  dchEvidence: (data: { key: string; text: string }) => Promise<string | null>;
++  dchReport: (data: { key: string; message: string; model: string; text: string; action: 'persist'|'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
+   platform: string;
+   arch: string;
+   reactReady: () => void;
+@@ -195,6 +197,8 @@ type AppConfigAPI = {
+ };
+ 
+ const electronAPI: ElectronAPI = {
++  dchEvidence: (data) => ipcRenderer.invoke('dch:evidence', data),
++  dchReport: (data) => ipcRenderer.invoke('dch:report', data),
+   platform: process.platform,
+   arch: process.arch,
+   reactReady: () => ipcRenderer.send('react-ready'),
+diff --git a/ui/desktop/src/updates.ts b/ui/desktop/src/updates.ts
+index 88f257c..52654b0 100644
+--- a/ui/desktop/src/updates.ts
++++ b/ui/desktop/src/updates.ts
+@@ -1,6 +1,6 @@
+-export const UPDATES_ENABLED = true;
++export const UPDATES_ENABLED = false;
+ export const COST_TRACKING_ENABLED = true;
+ export const ANNOUNCEMENTS_ENABLED = false;
+ export const CONFIGURATION_ENABLED = true;
+-export const TELEMETRY_UI_ENABLED = true;
++export const TELEMETRY_UI_ENABLED = false;
+ export const DICTATION_ALLOWED_PROVIDERS: string[] | null = null;

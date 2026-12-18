@@ -3,7 +3,8 @@ import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import MiniSearch from 'minisearch'
 import {EXCERPT_BUDGET,RETRIEVAL_INDEX_VERSION,excerptCost,projectIndexOptions,rankProject} from './project-retrieval'
-import {request,target} from './github'
+import {target} from './github'
+import {snapshotHead,snapshotTree,snapshotBlob} from './github-snapshot'
 import {projectFormats,projectSegments,type Segment} from './project-formats'
 import type {ProjectContext,ProjectInfo,ProjectExcerpt,ProjectRetrieval,SourceLocator} from '../shared/project-context'
 
@@ -34,7 +35,6 @@ function miniIndex(prior:Catalog,rows:RecordRow[]){
  }
  const engine=new MiniSearch<Entry>(searchOptions);engine.addAll(rows.flatMap(entriesFor));return engine
 }
-const leafHash=(b:Buffer)=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex')
 const githubTarget=(g:Extract<Grant,{kind:'github'}>)=>target({githubRepo:g.repo,githubBranch:g.branch})
 const ghUrl=(repo:string,rev:string,p:string,at:Segment['at'])=>'https://github.com/'+repo+'/blob/'+rev+'/'+p.split('/').map(encodeURIComponent).join('/')+
  (at.kind==='lines'?'#L'+at.start+(at.end&&at.end>at.start?'-L'+at.end:''):'')
@@ -113,12 +113,7 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
  }
  const stamp=(p:Project)=>sha256(JSON.stringify([p.id,p.grant,p.notes]))
  const ghToken=(g:Extract<Grant,{kind:'github'}>)=>g.access==='approved-public'?'':token()
- const ghHead=async(g:Extract<Grant,{kind:'github'}>,signal:AbortSignal)=>{
-  const base=githubTarget(g)
-  const r=await request(base+'/commits/'+encodeURIComponent(g.branch),ghToken(g),signal,undefined,fetcher)
-  if(!/^[a-f0-9]{40}$/.test(r.sha)||!/^[a-f0-9]{40}$/.test(r.commit?.tree?.sha))throw Error('GITHUB_HEAD_UNVERIFIED')
-  return {rev:r.sha as string,tree:r.commit.tree.sha as string,base}
- }
+ const ghHead=(g:Extract<Grant,{kind:'github'}>,signal:AbortSignal)=>snapshotHead({githubRepo:g.repo,githubBranch:g.branch},ghToken(g),signal,fetcher)
  async function refresh(p:Project,signal:AbortSignal,persist=true){
   const cache=path.join(folder(p.id),'catalog.json'),prior=json(cache,defaultCatalog)
   const cached=new Map(prior.rows.map(r=>[r.path,r])),rows:RecordRow[]=[],warnings:string[]=[]
@@ -171,18 +166,12 @@ export function projectStore(root:string,token:()=>string,fetcher:typeof fetch=f
   }else if(p.grant.kind==='github'){
    const grant=p.grant
    const head=await ghHead(grant,signal);revision=head.rev
-   const result=await request(head.base+'/git/trees/'+head.tree+'?recursive=1',ghToken(grant),signal,undefined,fetcher)
-   if(result.sha!==head.tree||result.truncated||!Array.isArray(result.tree))throw Error('GITHUB_TREE_INCOMPLETE')
-   for(const e of result.tree){
-    if(e.type!=='blob'||typeof e.path!=='string'||!['100644','100755'].includes(e.mode)||!supported(e.path)||!/^[a-f0-9]{40}$/.test(e.sha)||!Number.isSafeInteger(e.size))continue
+   for(const e of await snapshotTree(head,ghToken(grant),signal,fetcher)){
+    if(!supported(e.path))continue
     if(cached.get(e.path)?.fingerprint!==e.sha&&remoteReads>=MAX_NEW_GIT){budget=true;continue}
     await accept(e.path,e.sha,e.size,async()=>{
      remoteReads++
-     const b=await request(head.base+'/git/blobs/'+e.sha,ghToken(grant),signal,undefined,fetcher)
-     if(b.sha!==e.sha||b.encoding!=='base64'||typeof b.content!=='string'||b.content.length>Math.ceil(MAX_BYTES*1.5))throw Error('GITHUB_BLOB_INVALID')
-     const bytes=Buffer.from(b.content,'base64')
-     if(bytes.length!==e.size||leafHash(bytes)!==e.sha)throw Error('GITHUB_BLOB_MISMATCH')
-     return bytes
+     return snapshotBlob(head,e,MAX_BYTES,ghToken(grant),signal,fetcher)
     })
    }
   }
