@@ -96,14 +96,13 @@ index a35afb2..863b825 100644
  
  export function messageToAcpPromptContent(message: Message): ContentBlock[] {
 diff --git a/ui/desktop/src/acp/sessions.ts b/ui/desktop/src/acp/sessions.ts
-index febd1ce..1000efa 100644
+index febd1ce..7a00e4b 100644
 --- a/ui/desktop/src/acp/sessions.ts
 +++ b/ui/desktop/src/acp/sessions.ts
-@@ -247,21 +247,12 @@ export async function acpNewSession(
-   recipe?: AcpRecipeOptions
+@@ -248,20 +248,11 @@ export async function acpNewSession(
  ): Promise<AcpNewSessionResult> {
    const client = await getAcpClient();
--  const meta: Record<string, unknown> = { client: 'goose-desktop' };
+   const meta: Record<string, unknown> = { client: 'goose-desktop' };
 -  if (gooseExtensions !== undefined) {
 -    meta.enabledExtensions = gooseExtensions;
 -  }
@@ -118,7 +117,6 @@ index febd1ce..1000efa 100644
 -  if (recipe?.scheduledJobId) {
 -    meta.scheduledJobId = recipe.scheduledJobId;
 -  }
-+  const meta: Record<string, unknown> = { client: 'goose-desktop', provider: 'lmstudio' };
 +  // DCH audit distribution: the native UI obtains evidence through a dedicated
 +  // read-only broker. No model-visible shell, plug-in or recipe extensions.
 +  void gooseExtensions;

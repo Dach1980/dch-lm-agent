@@ -8,7 +8,7 @@ permissions:
 jobs:
   desktop:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +32,28 @@ jobs:
           Copy-Item $run.FullName upstream/ui/desktop/src/bin/goose.exe
           & $run.FullName --version
           if ($LASTEXITCODE -ne 0) { throw 'Goose runtime failed' }
+      - name: Prove upstream mode remapping without sending a prompt
+        shell: pwsh
+        run: node integrations/goose-desktop/probe-mode.cjs "upstream/ui/desktop/src/bin/goose.exe"
+      - name: Build the locked Goose runtime from pinned source
+        shell: pwsh
+        working-directory: upstream
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+          CARGO_PROFILE_RELEASE_DEBUG: '0'
+          CARGO_PROFILE_RELEASE_STRIP: 'symbols'
+          CARGO_NET_RETRY: '3'
+        run: |
+          git apply --check ../integrations/goose-desktop/runtime-overlay.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime patch does not match pinned source' }
+          git apply ../integrations/goose-desktop/runtime-overlay.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime patch failed' }
+          rustup show
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Rust toolchain not available' }
+          cargo build --locked --release --no-default-features --features "legacy-charsets,rustls-tls,acp-http,disable-update" --target x86_64-pc-windows-msvc -p goose-cli --bin goose
+          if ($LASTEXITCODE -ne 0) { throw 'Locked runtime did not compile' }
+          Copy-Item target/x86_64-pc-windows-msvc/release/goose.exe ui/desktop/src/bin/goose.exe -Force
+          (Get-FileHash ui/desktop/src/bin/goose.exe).Hash.ToLowerInvariant() | Set-Content ../goose15-dch-evidence/runtime-exe.sha256
       - name: Apply minimal DCH overlay and prepare tools
         shell: pwsh
         run: |
@@ -68,9 +90,6 @@ jobs:
           pnpm run package --platform=win32 --arch=x64
           test -f 'out/DCH Local-win32-x64/DCH Local.exe'
           test -f 'out/DCH Local-win32-x64/resources/bin/dch-main.cjs'
-      - name: Reproduce upstream Chat to Approve behaviour (no prompts)
-        shell: pwsh
-        run: node integrations/goose-desktop/probe-mode.cjs "upstream/ui/desktop/src/bin/goose.exe"
       - name: Confirm real Windows chat, public sources, consent and report preview
         shell: pwsh
         run: node integrations/goose-desktop/smoke-dch.cjs upstream
@@ -80,10 +99,10 @@ jobs:
           $desktop='upstream/ui/desktop/out/DCH Local-win32-x64'
           Copy-Item integrations/goose-desktop/GOOSE-LICENSE.txt "$desktop/"
           Copy-Item integrations/goose-desktop/README.md "$desktop/START-HERE-RU.md"
-          Copy-Item integrations/goose-desktop/dch-overlay.patch "$desktop/"
+          Copy-Item integrations/goose-desktop/dch-overlay.patch,integrations/goose-desktop/runtime-overlay.patch "$desktop/"
           Copy-Item integrations/goose-desktop/upstream.json "$desktop/"
           Copy-Item goose15-dch-evidence/dch15-windows.png,goose15-dch-evidence/runtime.json "$desktop/"
-          Copy-Item goose15-dch-evidence/acp-mode.json "$desktop/"
+          Copy-Item goose15-dch-evidence/acp-mode.json,goose15-dch-evidence/runtime-exe.sha256 "$desktop/"
           Copy-Item upstream/crates/goose-mcp/licenses "$desktop/goose-mcp-licenses" -Recurse
           Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/LICENSE" -OutFile "$desktop/NODE-LICENSE.txt"
           $target="DCH-Local-15-$($env:GITHUB_SHA.Substring(0,7))-Windows-x64.zip"

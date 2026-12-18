@@ -1,0 +1,69 @@
+diff --git a/crates/goose/src/agents/mod.rs b/crates/goose/src/agents/mod.rs
+index 73e3392..0d5b676 100644
+--- a/crates/goose/src/agents/mod.rs
++++ b/crates/goose/src/agents/mod.rs
+@@ -64,3 +64,6 @@ pub(crate) fn latest_provider_session_id<'a>(
+         .then_some(inference.provider_session_id.as_deref())
+         .flatten()
+ }
++
++// DCH distribution: always locked, independent of user environment or interface mode.
++pub(crate) const DCH_LOCKED_RUNTIME: bool = true;
+diff --git a/crates/goose/src/agents/services.rs b/crates/goose/src/agents/services.rs
+index 8bd553f..a6cd208 100644
+--- a/crates/goose/src/agents/services.rs
++++ b/crates/goose/src/agents/services.rs
+@@ -412,6 +412,9 @@ impl StateMachineServices {
+         session_id: &str,
+         config: ExtensionConfig,
+     ) -> ExtensionResult<()> {
++        if super::DCH_LOCKED_RUNTIME {
++            return Err(ExtensionError::ConfigError("DCH local runtime does not execute extensions".into()));
++        }
+         if self.is_extension_disabled(&config) {
+             return Err(ExtensionError::ConfigError(format!(
+                 "Extension '{}' is disabled in the current configuration",
+@@ -462,6 +465,10 @@ impl StateMachineServices {
+     }
+ 
+     async fn session_tools(&self, session: &Session) -> Result<ToolSnapshot> {
++        if super::DCH_LOCKED_RUNTIME {
++            let set = ExtensionSet::new(&session.id, Some(session.working_dir.clone()), Vec::new())?;
++            return Ok(self.resolve_tools(&set).await);
++        }
+         // A pinned provider may not be in the registry at all, so it answers
+         // for itself when there is one.
+         let provider_runs_tool_loop = match self.providers.pinned(session).await {
+diff --git a/crates/goose/src/agents/state_machine_builder.rs b/crates/goose/src/agents/state_machine_builder.rs
+index eed18ee..16b83c5 100644
+--- a/crates/goose/src/agents/state_machine_builder.rs
++++ b/crates/goose/src/agents/state_machine_builder.rs
+@@ -129,6 +129,28 @@ pub(crate) fn build_state_machine(
+         cancel,
+         context_relevance,
+     } = config;
++    if super::DCH_LOCKED_RUNTIME {
++        anyhow::ensure!(provider.get_name() == "lmstudio", "DCH allows only the local LM Studio provider");
++        let request_preparer = GooseInferenceRequestPreparer {
++            services,
++            tool_snapshot,
++            tool_inspection_manager,
++            context_limit,
++        };
++        let inference = Arc::new(InferenceRunner::new(
++            Arc::new(GooseInferenceProvider::new(provider)),
++            model_config,
++        ).with_request_preparer(Arc::new(request_preparer)));
++        // No BangCommand, SkillOperation, recipe, plug-in or hook execution is
++        // installed in this runtime. Unexpected model tool calls have no handler.
++        let steps = vec![
++            Step::Operation(Arc::new(UnhandledToolCallsOperation::new())),
++            Step::Operation(Arc::new(ExitOnErrorOperation)),
++            Step::Operation(Arc::new(MaxTurnsOperation::new(2))),
++            Step::Inference(inference),
++        ];
++        return Ok(StateMachine::new(steps, cancel));
++    }
+     let manages_own_context = provider.manages_own_context();
+     let deferral = Arc::new(ToolDeferral::new(defer_tools, always_load_tools));
+ 
