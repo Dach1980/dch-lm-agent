@@ -17,14 +17,16 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
  put(b,'schedule.md','# Выставка M-18\nПубличное открытие: 17:00.')
  const files=()=>[a,b].map(root=>fs.readdirSync(root).sort().map(f=>[f,fs.readFileSync(path.join(root,f),'utf8')]))
  const originals=JSON.stringify(files())
- let loads=0,unavailable=false,posts=0,bad=false,followup=false,sawA=false,sawB=false
+ let loads=0,unavailable=false,posts=0,models=0,windows=0,bad=false,followup=false,sawA=false,sawB=false
  let saves=0,approvals=0,revocations=0
  const server=createServer(async(req,res)=>{
   res.setHeader('content-type','application/json')
   if(req.url==='/api/v1/models'&&req.method==='GET'){
+   windows++
    res.end(JSON.stringify({models:[{key:'qwen-fixture',loaded_instances:[{id:'qwen-fixture',config:{context_length:8192}}]}]}));return
   }
   if(req.url==='/v1/models'&&req.method==='GET'){
+   models++
    res.end(JSON.stringify({data:unavailable?[]:[{id:'qwen-fixture'}]}));return
   }
   if(req.url!=='/v1/chat/completions'||req.method!=='POST'){bad=true;res.writeHead(404).end();return}
@@ -83,8 +85,8 @@ export async function smokeUnifiedChat(contents:WebContents,dir:string,setup:(ur
    return true
   `)
   if(first!==true){
-   const info=await js<{state:string;alert:string}>(`({state:document.querySelector('[data-project-state]')?.dataset.projectState??'none',alert:document.body.dataset.smokeAlert??'0'})`)
-   throw Error('UNIFIED_UI_FIRST_QUESTION '+first+' posts='+posts+' invalid='+Number(bad)+' state='+info.state+' alert='+info.alert)
+   const info=await js<{state:string;reason:string;alert:string}>(`({state:document.querySelector('[data-project-state]')?.dataset.projectState??'none',reason:document.querySelector('[data-project-state]')?.dataset.projectReason??'none',alert:document.body.dataset.smokeAlert??'0'})`)
+   throw Error('UNIFIED_UI_FIRST_QUESTION '+first+' posts='+posts+' invalid='+Number(bad)+' state='+info.state+' reason='+info.reason+' models='+models+' windows='+windows+' alert='+info.alert)
   }
   if(posts!==1||approvals!==0||!sawA||bad)throw Error('UNIFIED_UI_ROUTE_OR_APPROVAL')
   const pic=(await contents.capturePage()).resize({width:1040}).toJPEG(76)
