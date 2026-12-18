@@ -48,7 +48,8 @@ export async function collectEvidence(g:PublicGrant,goal:string,signal:AbortSign
  const allowed=tree.filter(f=>!scope||readme(f.path)||f.path.toLowerCase().startsWith(scope.toLowerCase()+'/'))
  const q=searchWords(goal)
  const byName=ranked(allowed.map(row=>({id:row.path,name:searchWords(row.path),body:'',row})),q).map(x=>x.row)
- const exact=explicit?allowed.filter(x=>x.path.toLowerCase()===explicit||!explicit.includes('/')&&x.path.split('/').at(-1)?.toLowerCase()===explicit):[]
+ const exactPaths=explicit?allowed.filter(x=>x.path.toLowerCase()===explicit):[]
+ const exact=exactPaths.length||!explicit||explicit.includes('/')?exactPaths:allowed.filter(x=>x.path.split('/').at(-1)?.toLowerCase()===explicit)
  const empty=(unavailable:string[]=[])=>({repo:g.repo,branch:g.branch,revision:g.revision,scope,read:[] as string[],unavailable,omitted:allowed.length,sources:[] as {id:string;path:string;kind:string;start:number;end:number;text:string;url:string}[]})
  if(explicit&&exact.length!==1)return empty()
  const order=new Map<string,BlobEntry>()

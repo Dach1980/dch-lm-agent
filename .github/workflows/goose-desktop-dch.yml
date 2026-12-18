@@ -76,6 +76,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'DCH dependencies failed' }
           node integrations/goose-desktop/build-bridge.cjs upstream/ui/desktop/src/bin
           if ($LASTEXITCODE -ne 0) { throw 'DCH bridge failed' }
+          node integrations/goose-desktop/smoke-model.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Model transport contract failed' }
           node integrations/goose-desktop/smoke-report.cjs upstream/ui/desktop/src/bin/dch-main.cjs
           if ($LASTEXITCODE -ne 0) { throw 'DCH report contract failed' }
           Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/win-x64/node.exe" -OutFile upstream/ui/desktop/src/bin/dch-node.exe
@@ -105,6 +107,9 @@ jobs:
       - name: Confirm real Windows chat, public sources, consent and report preview
         shell: pwsh
         run: node integrations/goose-desktop/smoke-dch.cjs upstream
+      - name: Start packaged DCH under a separate Windows user
+        shell: pwsh
+        run: ./integrations/goose-desktop/smoke-windows-user.ps1 -DesktopRoot 'upstream/ui/desktop/out/DCH Local-win32-x64'
       - name: Compose one verified Windows ZIP (not a release)
         shell: pwsh
         run: |
@@ -114,7 +119,8 @@ jobs:
           Copy-Item integrations/goose-desktop/Live-Bionic.cmd,integrations/goose-desktop/GOOSE-DESKTOP-AUDIT.md "$desktop/"
           Copy-Item integrations/goose-desktop/dch-overlay.patch,integrations/goose-desktop/runtime-overlay.patch "$desktop/"
           Copy-Item integrations/goose-desktop/upstream.json "$desktop/"
-          Copy-Item goose15-dch-evidence/dch15-windows.png,goose15-dch-evidence/runtime.json "$desktop/"
+          Copy-Item goose15-dch-evidence/dch15-windows.png,goose15-dch-evidence/dch15-clean-windows.png,goose15-dch-evidence/runtime.json,goose15-dch-evidence/windows-user.json "$desktop/"
+          Copy-Item integrations/goose-desktop/screenshots/before-db5c820.png "$desktop/dch15-before-db5c820.png"
           Copy-Item goose15-dch-evidence/acp-mode.json,goose15-dch-evidence/runtime-exe.sha256 "$desktop/"
           Copy-Item upstream/crates/goose-mcp/licenses "$desktop/goose-mcp-licenses" -Recurse
           Copy-Item integrations/goose-desktop/NODE-LICENSE.txt "$desktop/"

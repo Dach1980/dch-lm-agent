@@ -122,15 +122,15 @@ async function main(){
  const port=await listen(model,1234),gitPort=await listen(github);
  let port35;const tmp=net.createServer();const debug=await listen(tmp);await new Promise(r=>tmp.close(r));
  const log=fs.openSync(join(evidence,'desktop-process.log'),'w');
- let browser,child;
+ let browser,child,drive;
  async function closeDesktop(){
   if(browser){await browser.close().catch(()=>{});browser=undefined}
   if(child?.pid)try{execFileSync('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});}catch{}
   child=undefined;page=undefined;
  }
- async function startDesktop(resume){
-  child=spawn(join(appdir,'DCH Local.exe'),resume?['goose://resume/'+encodeURIComponent(resume)]:[],{cwd:root,env:{...process.env,ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(debug),
-   DCH_CI_ROOT:root,DCH_LOCAL_PROTOCOL:'1',DCH_CI_DELIVERY:'http://127.0.0.1:'+gitPort,GOOSE_LOCALE:'ru'},stdio:['ignore',log,log]});
+ async function startDesktop(resume,profile=root,binaryRoot=appdir){
+  child=spawn(join(binaryRoot,'DCH Local.exe'),resume?['goose://resume/'+encodeURIComponent(resume)]:[],{cwd:profile,env:{...process.env,GOOSE_BINARY:'X:/Goose-not-installed/goose.exe',ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(debug),
+   DCH_CI_ROOT:profile,DCH_LOCAL_PROTOCOL:'1',DCH_CI_DELIVERY:'http://127.0.0.1:'+gitPort,GOOSE_LOCALE:'ru'},stdio:['ignore',log,log]});
   for(let n=0;n<100&&!browser;n++){
    if(child.exitCode!==null)throw Error('Desktop exit '+child.exitCode);
    try{browser=await chromium.connectOverCDP('http://127.0.0.1:'+debug,{timeout:850});}catch{await wait(300);}
@@ -163,6 +163,7 @@ async function main(){
  }
  try{
   await startDesktop();
+  await page.screenshot({path:join(evidence,'dch15-clean-windows.png')});
   const health=await page.evaluate(()=>window.electron.dchHealth());
   assert.equal(health.sha,process.env.GITHUB_SHA);assert.equal(health.health,true);assert.equal(health.handshake,true);
   const ask=async text=>{
@@ -320,14 +321,34 @@ async function main(){
   await modelList.selectOption(model35);
   await page.getByText('LM Studio · '+model35,{exact:true}).waitFor({timeout:15000});
   // Switch succeeds without restarting application or starting another agent.
-  const secondModel='Дай ответ выбранной моделью.';
+  const secondModel='Прочитай README.md и опиши Pandoc.';
   await ask(secondModel);
   for(let i=0;i<100&&!requests.some(r=>r.model===model35);i++)await wait(300);
   assert.ok(requests.some(r=>r.model===model35));
   selection35=true;
+  const preference=JSON.parse(fs.readFileSync(join(root,'lm-studio-v1.json'),'utf8'));
+  assert.equal(preference.url,'http://127.0.0.1:1235');assert.equal(preference.model,model35);
+  await page.evaluate(token=>window.electron.dchGitHub({action:'auth',token}),fakeToken);
+  await closeDesktop();
+  const replica=fs.mkdtempSync(join(os.tmpdir(),'Профиль B DCH '));
+  fs.writeFileSync(join(replica,'lm-studio-v1.json'),JSON.stringify({url:'https://old-cloud.example.invalid',model:'old-model'}));
+  drive=['Z:','Y:','X:','W:'].find(x=>!fs.existsSync(x+'/'));
+  assert.ok(drive,'Available drive letter for portable test');
+  execFileSync('subst.exe',[drive,appdir],{stdio:'ignore'});
+  enabled=false;
+  await startDesktop(undefined,replica,drive+'/');
+  await ask('Контрольный вопрос на другом диске.');
+  for(let i=0;i<100&&!requests.some(r=>JSON.stringify(r.messages).includes('Контрольный вопрос на другом диске.'));i++)await wait(250);
+  const moved=requests.find(r=>JSON.stringify(r.messages).includes('Контрольный вопрос на другом диске.'));
+  assert.ok(moved?.model===model35,'automatic fallback to 1235 after relocating and ignoring stale address');
+  assert.ok(!JSON.stringify(moved.messages).includes(bionic));
+  assert.ok(!fs.existsSync(join(replica,'github-write.dpapi')));
+  assert.ok(fs.existsSync(join(root,'github-write.dpapi')));
+  assert.equal(JSON.parse(fs.readFileSync(join(replica,'lm-studio-v1.json'),'utf8')).url,'http://127.0.0.1:1235');
+  assert.equal(JSON.parse(fs.readFileSync(join(root,'lm-studio-v1.json'),'utf8')).model,preference.model);
   fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scope.grant.revision,branch:scope.grant.branch,
-   quotes:chosen.map(s=>s.locator),modelFixtureRequests:requests.length,restart:true,negativeCase:true,immutable:true,legacyHealth:health,deliveryFixtureWrites:gitWrites,modelsFixture:[model9,model35]},null,2));
-  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1 deny_expansion=1 revoke=1 private_protocol=1 github_bytes=1 github_cancel=1 dch_dpapi=1 no_lms=1 model_9b_fixture=1 model_35b_fixture=1 ports_1234_1235=1');
+   quotes:chosen.map(s=>s.locator),modelFixtureRequests:requests.length,restart:true,negativeCase:true,immutable:true,legacyHealth:health,deliveryFixtureWrites:gitWrites,modelsFixture:[model9,model35],portablePath:true,isolatedAppProfile:true},null,2));
+  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1 deny_expansion=1 revoke=1 private_protocol=1 github_bytes=1 github_cancel=1 dch_dpapi=1 no_lms=1 model_9b_fixture=1 model_35b_fixture=1 ports_1234_1235=1 moved_drive=1 separate_app_profile=1 stale_config=1');
  }catch(error){
   if(page){
    const dom=await page.locator('body').innerText({timeout:3000}).catch(()=>null);
@@ -339,6 +360,7 @@ async function main(){
   throw error;
  }finally{
   await closeDesktop();
+  if(drive)try{execFileSync('subst.exe',[drive,'/D'],{stdio:'ignore'});}catch{}
   fs.closeSync(log);for(const s of [model,bigger,github]){s.closeAllConnections();s.close();}
  }
 }

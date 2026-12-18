@@ -1,14 +1,14 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import {randomBytes,timingSafeEqual} from 'node:crypto'
+import {createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 
 type Loaded={id:string;label:string}
 type Selection={url:string;model:string}
-type Active=Selection&{attempt:string;returned:Set<string>;requests:number;controller:AbortController}
+type Active=Selection&{attempt:string;returned:Set<string>;requests:number;failed:boolean;seen:Set<string>;controller:AbortController}
 export type ModelStatus={url:string;models:Loaded[];selected:string|null;reason:string|null}
 const ports=['http://127.0.0.1:1234','http://127.0.0.1:1235']
-const validId=(x:unknown):x is string=>typeof x==='string'&&/^[\p{L}\p{N}][\p{L}\p{N}_.:/@+ -]{0,179}$/u.test(x)&&!/(?:embedding|(?:^|[-_])embed(?:[-_]|$))/i.test(x)
+const validId=(x:unknown):x is string=>typeof x==='string'&&/^[\p{L}\p{N}][\p{L}\p{N}_.:/@+ -]{0,179}$/u.test(x)&&!/(?:embedding|(?:^|[-_])embed(?:[-_]|$)|^(?:github_pat_|gh[pousr]_|sk-))/i.test(x)
 export function localAddress(input:string){
  const m=/^http:\/\/(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})(?:\/v1)?\/?$/.exec(input.trim())
  if(!m)throw Error('Укажите числовой локальный адрес HTTP с портом.')
@@ -94,6 +94,7 @@ export function localModelGateway(root:string,fixture?:string){
  }
  const reply=(res:http.ServerResponse,code:number,value:unknown)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(value))}
  const server=http.createServer(async(req,res)=>{
+  let forwarding:Active|undefined
   try{
    if(req.method==='GET'&&req.url==='/v1/models'){
     const state=active?{models:[{id:active.model}]}:await status()
@@ -103,7 +104,10 @@ export function localModelGateway(root:string,fixture?:string){
    const want=Buffer.from('Bearer '+token),got=Buffer.from(req.headers.authorization??'')
    if(req.method!=='POST'||req.url!=='/v1/chat/completions'||!turn||got.length!==want.length||!timingSafeEqual(want,got))
     return reply(res,403,{error:{message:'DCH: требуется активный подтверждённый локальный запрос.'}})
+   if(turn.failed)return reply(res,409,{error:{message:'Предыдущий вызов прерван. Повторите вручную.'}})
    const raw=await collect(req,6_000_000),body=JSON.parse(raw.toString('utf8'))
+   const fingerprint=createHash('sha256').update(raw).digest('hex')
+   if(turn.seen.has(fingerprint))return reply(res,409,{error:{message:'Повтор запроса требует действия пользователя.'}})
    if(body?.model!==turn.model||body.tools?.length||body.functions?.length||body.tool_choice&&body.tool_choice!=='none')
     return reply(res,403,{error:{message:'DCH: запрос не совпадает с выбранной моделью или содержит инструменты.'}})
    const signal=AbortSignal.any([turn.controller.signal,AbortSignal.timeout(480_000)])
@@ -111,11 +115,11 @@ export function localModelGateway(root:string,fixture?:string){
    if(!(await loaded(turn.url,AbortSignal.any([signal,AbortSignal.timeout(2500)]))).some(m=>m.id===turn.model))
     return reply(res,409,{error:{message:'Модель выгружена. Загрузите её в LM Studio и повторите вопрос.'}})
    signal.throwIfAborted()
-   turn.requests++
+   turn.seen.add(fingerprint);turn.requests++;forwarding=turn
    const upstream=await direct(turn.url,'/v1/chat/completions','POST',raw,signal)
    res.on('close',()=>upstream.destroy())
    const code=upstream.statusCode??502
-   if(code!==200){upstream.resume();return reply(res,502,{error:{message:'LM Studio отклонила запрос. Проверьте состояние модели и повторите действие.'}})}
+   if(code!==200){turn.failed=true;upstream.resume();return reply(res,409,{error:{message:'LM Studio отклонила запрос. Проверьте состояние модели и повторите действие.'}})}
    const type=upstream.headers['content-type']??''
    function record(raw:string){
     try{const id=cleanId(JSON.parse(raw)?.model);if(id)turn?.returned.add(id)}catch{}
@@ -136,7 +140,7 @@ export function localModelGateway(root:string,fixture?:string){
     const bytes=await collect(upstream,6_000_000);record(bytes.toString('utf8'))
     res.writeHead(200,{'Content-Type':'application/json'});res.end(bytes)
    }
-  }catch{if(!res.headersSent)reply(res,502,{error:{message:'Потеряно подключение к LM Studio. Повторите вручную.'}});else res.destroy()}
+  }catch{if(forwarding)forwarding.failed=true;if(!res.headersSent)reply(res,409,{error:{message:'Потеряно подключение к LM Studio. Повторите вручную.'}});else res.destroy()}
  })
  return {
   ready:new Promise<{host:string;placeholder:string;token:string}>((ok,fail)=>{
@@ -165,7 +169,8 @@ export function localModelGateway(root:string,fixture?:string){
    const s=await status()
    if(active)throw Error('Другой локальный запрос ещё выполняется.')
    if(!s.selected)throw Error(s.reason??'Выберите загруженную чат-модель.')
-   active={attempt,url:s.url,model:s.selected,returned:new Set(),requests:0,controller:new AbortController()}
+   if(!saved.manual&&saved.url!==s.url)save({url:s.url,manual:false})
+   active={attempt,url:s.url,model:s.selected,returned:new Set(),requests:0,failed:false,seen:new Set(),controller:new AbortController()}
    return s.selected
   },
   finish(attempt:string){

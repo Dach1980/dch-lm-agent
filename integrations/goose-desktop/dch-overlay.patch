@@ -39,18 +39,20 @@ index b1049b8..9e2bbbd 100644
    "version": "1.63.0",
    "description": "Goose App",
 diff --git a/ui/desktop/src/App.tsx b/ui/desktop/src/App.tsx
-index f0762c0..dc7305d 100644
+index f0762c0..789012d 100644
 --- a/ui/desktop/src/App.tsx
 +++ b/ui/desktop/src/App.tsx
-@@ -13,7 +13,6 @@ import {
+@@ -11,9 +11,6 @@ import {
+   isRecipeParameterScopesUnsupported,
+ } from './acp/errors';
  import { toast, ToastContainer } from 'react-toastify';
- import AnnouncementModal from './components/AnnouncementModal';
- import TelemetryConsentPrompt from './components/TelemetryConsentPrompt';
+-import AnnouncementModal from './components/AnnouncementModal';
+-import TelemetryConsentPrompt from './components/TelemetryConsentPrompt';
 -import OnboardingGuard from './components/onboarding/OnboardingGuard';
  import { createSession } from './sessions';
  import { acpListSessions, acpDeleteSession, acpGetSessionListItem } from './acp/sessions';
  import { acpChatSessionStore } from './acp/chatSessionStore';
-@@ -684,11 +683,9 @@ export function AppInner() {
+@@ -684,11 +681,9 @@ export function AppInner() {
              <Route
                path="/"
                element={
@@ -62,6 +64,15 @@ index f0762c0..dc7305d 100644
                }
              >
                <Route
+@@ -735,8 +730,6 @@ export default function App() {
+           <HashRouter>
+             <AppInner />
+           </HashRouter>
+-          <AnnouncementModal />
+-          <TelemetryConsentPrompt />
+         </ModelAndProviderProvider>
+       </FeaturesProvider>
+     </ThemeProvider>
 diff --git a/ui/desktop/src/acp/chatSessionController.ts b/ui/desktop/src/acp/chatSessionController.ts
 index 9d6bbaf..ec6d473 100644
 --- a/ui/desktop/src/acp/chatSessionController.ts
@@ -740,6 +751,37 @@ index 0de588c..5bb59d1 100644
                </div>
              )}
  
+diff --git a/ui/desktop/src/components/Layout/NavigationPanel.tsx b/ui/desktop/src/components/Layout/NavigationPanel.tsx
+index eb4025f..2bccf8e 100644
+--- a/ui/desktop/src/components/Layout/NavigationPanel.tsx
++++ b/ui/desktop/src/components/Layout/NavigationPanel.tsx
+@@ -3,7 +3,6 @@ import { useLocation } from 'react-router';
+ import { AudioLines, ChevronDown, ChevronRight } from 'lucide-react';
+ import { motion } from 'framer-motion';
+ import { useNavigationContext } from './NavigationContext';
+-import { useConfig } from '../ConfigContext';
+ import { useNavigationSessions } from '../../hooks/useNavigationSessions';
+ import {
+   NAV_ITEMS,
+@@ -244,16 +243,8 @@ export const Navigation: React.FC<{
+   const intl = useIntl();
+   const { isNavExpanded } = useNavigationContext();
+   const location = useLocation();
+-  const { extensionsList } = useConfig();
+-
+-  const appsExtensionEnabled = !!extensionsList.find((ext) => ext.name === 'apps')?.enabled;
+-
+-  const visibleItems = useMemo<NavItem[]>(() => {
+-    return NAV_ITEMS.filter((item) => {
+-      if (item.path === '/apps') return appsExtensionEnabled;
+-      return true;
+-    });
+-  }, [appsExtensionEnabled]);
++  const visibleItems = useMemo<NavItem[]>(() => NAV_ITEMS.filter((item) =>
++    item.id === 'home' || item.id === 'sessions'), []);
+ 
+   const isActive = useCallback((path: string) => location.pathname === path, [location.pathname]);
+ 
 diff --git a/ui/desktop/src/components/UserMessage.tsx b/ui/desktop/src/components/UserMessage.tsx
 index 1aab2d7..2db844a 100644
 --- a/ui/desktop/src/components/UserMessage.tsx
@@ -786,6 +828,212 @@ index f851544..c5a42e6 100644
      </svg>
    );
  }
+diff --git a/ui/desktop/src/components/settings/SettingsView.tsx b/ui/desktop/src/components/settings/SettingsView.tsx
+index b088d5d..9c07909 100644
+--- a/ui/desktop/src/components/settings/SettingsView.tsx
++++ b/ui/desktop/src/components/settings/SettingsView.tsx
+@@ -1,31 +1,19 @@
+ import { ScrollArea } from '../ui/scroll-area';
+ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
+ import { View, ViewOptions } from '../../utils/navigationUtils';
+-import ModelsSection from './models/ModelsSection';
+-import ExternalBackendSection from './app/ExternalBackendSection';
+-import AgentLoopSettings from './AgentLoopSettings';
+ import AppSettingsSection from './app/AppSettingsSection';
+-import ConfigSettings from './config/ConfigSettings';
+ import PromptsSettingsSection from './PromptsSettingsSection';
+ import type { ExtensionConfig } from '../../types/extensions';
+ import {
+-  Bot,
+-  Share2,
+   Monitor,
+   MessageSquare,
+   FileText,
+   Keyboard,
+-  HardDrive,
+-  KeyRound,
+ } from 'lucide-react';
+ import { useState, useEffect, useRef } from 'react';
+ import ChatSettingsSection from './chat/ChatSettingsSection';
+ import KeyboardShortcutsSection from './keyboard/KeyboardShortcutsSection';
+-import AuthSettingsSection from './auth/AuthSettingsSection';
+-import LocalInferenceSection from './localInference/LocalInferenceSection';
+-import { CONFIGURATION_ENABLED } from '../../updates';
+ import { trackSettingsTabViewed } from '../../utils/analytics';
+-import { useFeatures } from '../../contexts/FeaturesContext';
+ import { defineMessages, useIntl } from '../../i18n';
+ import BackButton from '../ui/BackButton';
+ import { useNavigationContext } from '../Layout/NavigationContext';
+@@ -80,16 +68,14 @@ export type SettingsViewOptions = {
+ 
+ export default function SettingsView({
+   onClose,
+-  setView,
+   viewOptions,
+ }: {
+   onClose: () => void;
+   setView: (view: View, viewOptions?: ViewOptions) => void;
+   viewOptions: SettingsViewOptions;
+ }) {
+-  const [activeTab, setActiveTab] = useState('models');
++  const [activeTab, setActiveTab] = useState('app');
+   const hasTrackedInitialTab = useRef(false);
+-  const { localInference } = useFeatures();
+   const { navWidth } = useNavigationContext();
+   const intl = useIntl();
+ 
+@@ -113,35 +99,10 @@ export default function SettingsView({
+   useEffect(() => {
+     if (viewOptions.section) {
+       // Map section names to tab values
+-      const sectionToTab: Record<string, string> = {
+-        update: 'app',
+-        models: 'models',
+-        modes: 'chat',
+-        sharing: 'sharing',
+-        styles: 'chat',
+-        tools: 'chat',
+-        agent: 'sharing',
+-        app: 'app',
+-        chat: 'chat',
+-        prompts: 'prompts',
+-        keyboard: 'keyboard',
+-        auth: 'auth',
+-        'local-inference': 'local-inference',
+-      };
+-
+-      const targetTab = sectionToTab[viewOptions.section];
+-      if (targetTab && (targetTab !== 'local-inference' || localInference)) {
+-        setActiveTab(targetTab);
+-      }
+-    }
+-  }, [viewOptions.section, localInference]);
+-
+-  // Reset active tab if local-inference becomes unavailable
+-  useEffect(() => {
+-    if (!localInference && activeTab === 'local-inference') {
+-      setActiveTab('models');
++      const allowed=new Set(['app','chat','prompts','keyboard']);
++      setActiveTab(allowed.has(viewOptions.section)?viewOptions.section:'app');
+     }
+-  }, [localInference, activeTab]);
++  }, [viewOptions.section]);
+ 
+   useEffect(() => {
+     if (!hasTrackedInitialTab.current) {
+@@ -186,24 +147,6 @@ export default function SettingsView({
+               />
+             </div>
+             <TabsList className="w-full flex-col items-stretch gap-0.5 bg-transparent px-2 py-0">
+-              <TabsTrigger
+-                value="models"
+-                className={settingsTabClass}
+-                data-testid="settings-models-tab"
+-              >
+-                <Bot className="h-5 w-5 text-text-secondary" />
+-                {intl.formatMessage(i18n.tabModels)}
+-              </TabsTrigger>
+-              {localInference && (
+-                <TabsTrigger
+-                  value="local-inference"
+-                  className={settingsTabClass}
+-                  data-testid="settings-local-inference-tab"
+-                >
+-                  <HardDrive className="h-5 w-5 text-text-secondary" />
+-                  {intl.formatMessage(i18n.tabLocalInference)}
+-                </TabsTrigger>
+-              )}
+               <TabsTrigger
+                 value="chat"
+                 className={settingsTabClass}
+@@ -212,14 +155,6 @@ export default function SettingsView({
+                 <MessageSquare className="h-5 w-5 text-text-secondary" />
+                 {intl.formatMessage(i18n.tabChat)}
+               </TabsTrigger>
+-              <TabsTrigger
+-                value="sharing"
+-                className={settingsTabClass}
+-                data-testid="settings-sharing-tab"
+-              >
+-                <Share2 className="h-5 w-5 text-text-secondary" />
+-                {intl.formatMessage(i18n.tabAgent)}
+-              </TabsTrigger>
+               <TabsTrigger
+                 value="prompts"
+                 className={settingsTabClass}
+@@ -236,14 +171,6 @@ export default function SettingsView({
+                 <Keyboard className="h-5 w-5 text-text-secondary" />
+                 {intl.formatMessage(i18n.tabKeyboard)}
+               </TabsTrigger>
+-              <TabsTrigger
+-                value="auth"
+-                className={settingsTabClass}
+-                data-testid="settings-auth-tab"
+-              >
+-                <KeyRound className="h-5 w-5 text-text-secondary" />
+-                {intl.formatMessage(i18n.tabAuth)}
+-              </TabsTrigger>
+               <TabsTrigger
+                 value="app"
+                 className={settingsTabClass}
+@@ -265,21 +192,7 @@ export default function SettingsView({
+ 
+           <ScrollArea className="min-h-0 flex-1 px-12">
+             <div className="mx-auto max-w-5xl pb-10">
+-              <TabsContent
+-                value="models"
+-                className="mt-0 focus-visible:outline-none focus-visible:ring-0"
+-              >
+-                <ModelsSection setView={setView} />
+-              </TabsContent>
+ 
+-              {localInference && (
+-                <TabsContent
+-                  value="local-inference"
+-                  className="mt-0 focus-visible:outline-none focus-visible:ring-0"
+-                >
+-                  <LocalInferenceSection />
+-                </TabsContent>
+-              )}
+ 
+               <TabsContent
+                 value="chat"
+@@ -288,15 +201,6 @@ export default function SettingsView({
+                 <ChatSettingsSection />
+               </TabsContent>
+ 
+-              <TabsContent
+-                value="sharing"
+-                className="mt-0 focus-visible:outline-none focus-visible:ring-0"
+-              >
+-                <div className="space-y-4 pb-8">
+-                  <AgentLoopSettings />
+-                  <ExternalBackendSection />
+-                </div>
+-              </TabsContent>
+ 
+               <TabsContent
+                 value="prompts"
+@@ -312,19 +216,12 @@ export default function SettingsView({
+                 <KeyboardShortcutsSection />
+               </TabsContent>
+ 
+-              <TabsContent
+-                value="auth"
+-                className="mt-0 focus-visible:outline-none focus-visible:ring-0"
+-              >
+-                <AuthSettingsSection />
+-              </TabsContent>
+ 
+               <TabsContent
+                 value="app"
+                 className="mt-0 focus-visible:outline-none focus-visible:ring-0"
+               >
+                 <div className="space-y-8">
+-                  {CONFIGURATION_ENABLED && <ConfigSettings />}
+                   <AppSettingsSection scrollToSection={viewOptions.section} />
+                 </div>
+               </TabsContent>
 diff --git a/ui/desktop/src/gooseServe.ts b/ui/desktop/src/gooseServe.ts
 index 28a88a4..9775651 100644
 --- a/ui/desktop/src/gooseServe.ts
@@ -799,10 +1047,10 @@ index 28a88a4..9775651 100644
      '127.0.0.1',
      '--port',
 diff --git a/ui/desktop/src/main.ts b/ui/desktop/src/main.ts
-index 6ee6ff8..0390c43 100644
+index 6ee6ff8..454301a 100644
 --- a/ui/desktop/src/main.ts
 +++ b/ui/desktop/src/main.ts
-@@ -180,6 +180,39 @@ function translateMenuLabels(items: MenuItem[]): void {
+@@ -180,6 +180,40 @@ function translateMenuLabels(items: MenuItem[]): void {
    }
  }
  
@@ -817,6 +1065,7 @@ index 6ee6ff8..0390c43 100644
 +process.env.GOOSE_PROVIDER = 'lmstudio';
 +// This upstream maps chat to approve; the DCH resource guard uses an empty extension set.
 +process.env.GOOSE_MODE = 'approve';
++if(app.isPackaged)delete process.env.GOOSE_BINARY;
 +delete process.env.GOOSE_MODEL;
 +delete process.env.LMSTUDIO_HOST;
 +delete process.env.LMSTUDIO_API_KEY;
@@ -842,7 +1091,7 @@ index 6ee6ff8..0390c43 100644
  // Settings management
  const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
  const STARTUP_LOGS_DIR = path.join(app.getPath('userData'), 'logs', 'startup');
-@@ -302,7 +335,7 @@ if (started) app.quit();
+@@ -302,7 +336,7 @@ if (started) app.quit();
  // The installer's shortcuts carry this AppUserModelID (electron-builder appId). The running app
  // must use the same one so Windows groups it with them on the taskbar and shows its notifications.
  if (process.platform === 'win32') {
@@ -851,7 +1100,7 @@ index 6ee6ff8..0390c43 100644
  }
  
  // Certificate trust for active backend leases. Renderer requests and
-@@ -421,7 +454,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
+@@ -421,7 +455,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
    // Development mode - force registration
    console.log('[Main] Development mode: Forcing protocol registration for goose://');
@@ -860,7 +1109,7 @@ index 6ee6ff8..0390c43 100644
  
    if (process.platform === 'darwin') {
      try {
-@@ -436,7 +469,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+@@ -436,7 +470,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
    }
  } else {
    // Production mode - normal registration
@@ -869,7 +1118,7 @@ index 6ee6ff8..0390c43 100644
  }
  
  // Apply single instance lock on Windows and Linux where it's needed for deep links
-@@ -848,81 +881,8 @@ interface ExternalBackend {
+@@ -848,81 +882,8 @@ interface ExternalBackend {
    workingDir?: string;
  }
  
@@ -953,7 +1202,7 @@ index 6ee6ff8..0390c43 100644
  
  let appConfig = {
    GOOSE_DEFAULT_PROVIDER: defaultProvider,
-@@ -1057,7 +1017,7 @@ const createChat = async (
+@@ -1057,7 +1018,7 @@ const createChat = async (
    }
  
    const serverSecret = externalBackend ? externalBackend.secret : GENERATED_SECRET;
@@ -962,7 +1211,7 @@ index 6ee6ff8..0390c43 100644
    let gooseServeLease: GooseServeLease | null = null;
  
    if (externalBackend) {
-@@ -1154,12 +1114,14 @@ const createChat = async (
+@@ -1154,12 +1115,14 @@ const createChat = async (
  
      let gooseServeResult: Awaited<ReturnType<typeof startGooseServe>>;
      try {
