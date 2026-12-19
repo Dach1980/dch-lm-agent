@@ -17,3 +17,9 @@ DCH_TEST_CHROMIUM=/absolute/path/to/chromium node --import tsx integrations/goos
 ```
 
 Private original logs for the failed live test, Windows stock Desktop and its native approvals, live Qwen, report/document/GitHub regressions and final Windows package are still outstanding. No intermediate release.
+
+## Entrypoint, configuration and distribution checkpoint
+
+Same Linux binary also passed using **no CLI extension override**: initialized a scratch native Goose config using `portable/prepare-profile.cjs`, booted the compiled separate sidecar from the bundled CJS through native configuration, used ordinary session storage, and executed both steps across fresh Goose processes on pinned Anchors and a synthetic lesson. The strict TS and no-shell assertions passed. Temporary fixture selected auto approval only for noninteractiveness; the produced profile settings use native `approve`. Launcher refuses a changed checksum for stock EXEs/app.asar; initialization refuses an existing profile and a mismatched renderer. Runtime vendor notices were gathered for all 13 packages identified by the bundle and Playwright runtime on the test computer.
+
+The branch-only Windows checkpoint creates and reopens a test ZIP inside its runner; runs the stock Windows CLI using the same separate Node sidecar from that ZIP; downloads a copy of the already-public renderer read-only and rejects a digest mismatch. It tests a synthetic lesson only and does not upload a Windows delivery. A workflow file or run start is not a successful Windows or GUI test. The native UI and live local model remain separate gates.

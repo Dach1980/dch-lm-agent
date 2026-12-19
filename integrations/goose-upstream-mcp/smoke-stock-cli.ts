@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {spawn} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 import {createServer} from 'node:http'
@@ -24,11 +24,32 @@ async function main(){
  if(process.argv.length!==5)throw Error('Expected stock goose executable, renderer JS, pinned Anchors HTML')
  const goose=path.resolve(process.argv[2]), renderer=path.resolve(process.argv[3]), source=path.resolve(process.argv[4])
  const original=fs.readFileSync(source)
- assert.equal(digest(original),exactHash)
+ const synthetic=process.env.DCH_STOCK_SYNTHETIC==='1'
+ const inputSha=digest(original)
+ if(!synthetic)assert.equal(inputSha,exactHash)
+ const repo=synthetic?'example/synthetic':'Dach1980/ai-research-dch-school'
+ const rev=synthetic?'a'.repeat(40):'55bd95d804563972b1740604bb65fc6ae238a6df'
+ const lesson=synthetic?'lessons/synthetic.html':'lessons/a-11-1-2-les-a-0189.html'
  const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'dch-goose-original-')))
- const draftRoot=path.join(dir,'drafts');fs.mkdirSync(draftRoot)
- const config=path.join(dir,'dch.json')
- fs.writeFileSync(config,JSON.stringify({scope:{repo:'Dach1980/ai-research-dch-school',path:'lessons/a-11-1-2-les-a-0189.html',revision:'55bd95d804563972b1740604bb65fc6ae238a6df',sourceSha:exactHash},source,renderer,draftRoot,browserExecutable:process.env.DCH_TEST_CHROMIUM}))
+ const draftRoot=path.join(dir,'drafts')
+ const bundled=process.env.DCH_STOCK_TEST_BUNDLE?path.resolve(process.env.DCH_STOCK_TEST_BUNDLE):null
+ const profileCmd=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'portable/prepare-profile.cjs')
+ const profile=bundled?path.join(dir,'prepared'):dir
+ let config=path.join(dir,'dch.json')
+ if(bundled){
+  const r=spawnSync(process.execPath,[profileCmd,profile,process.env.DCH_STOCK_NODE??process.execPath,bundled,source,renderer,
+    repo,rev,lesson,markerModel],{encoding:'utf8'})
+  assert.equal(r.status,0,r.stderr)
+  assert.match(r.stdout,/DCH_PROFILE_CREATED/)
+  config=path.join(profile,'inputs','dch.json')
+  if(process.env.DCH_TEST_CHROMIUM){
+   const obj=JSON.parse(fs.readFileSync(config,'utf8'));obj.browserExecutable=process.env.DCH_TEST_CHROMIUM
+   fs.writeFileSync(config,JSON.stringify(obj))
+  }
+ } else{
+  fs.mkdirSync(draftRoot)
+  fs.writeFileSync(config,JSON.stringify({scope:{repo,path:lesson,revision:rev,sourceSha:inputSha},source,renderer,draftRoot,browserExecutable:process.env.DCH_TEST_CHROMIUM}))
+ }
  let phase=0,step=0,first:Result|undefined,second:Result|undefined
  let diagram:Record<string,unknown>
  const trace:unknown[]=[]
@@ -42,6 +63,7 @@ async function main(){
    const json=JSON.parse(Buffer.concat(chunks).toString('utf8'))
    assert.equal(json.model,markerModel)
    const available=(json.tools??[]).map((t:{function:{name:string}})=>t.function.name) as string[]
+   assert.ok(!available.some(k=>/(^|__)shell$/.test(k)),'Shell unexpectedly available in acceptance fixture')
    function choose(suffix:string){
     const n=available.find(x=>x.endsWith(suffix));assert.ok(n,JSON.stringify(available));return n
    }
@@ -95,20 +117,20 @@ async function main(){
   for(phase=0;phase<2;phase++){
    step=0
    const cmd=[process.execPath,'--import','tsx',fileURLToPath(new URL('./stdio.ts',import.meta.url)),config].map(a=>a.includes(' ')?JSON.stringify(a):a).join(' ')
-   const child=spawn(goose,['run','--no-profile','--no-session','--provider','lmstudio','--model',markerModel,'--with-extension',cmd,'--max-turns','6','--output-format','text','--text',phase===0?'Улучши урок про якоря: текст и схема.':'Уточни только диаграмму прошлого черновика.'],{cwd:path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url)))),env:{PATH:process.env.PATH,LANG:process.env.LANG??'C.UTF-8',SystemRoot:process.env.SystemRoot,
+   const child=spawn(goose,['run',...(bundled?[]:['--no-profile','--with-extension',cmd,'--no-session']),'--provider','lmstudio','--model',markerModel,'--max-turns','6','--output-format','text','--text',phase===0?'Улучши урок про якоря: текст и схема.':'Уточни только диаграмму прошлого черновика.'],{cwd:bundled?path.join(profile,'workspace'):path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url)))),env:{PATH:process.env.PATH,LANG:process.env.LANG??'C.UTF-8',SystemRoot:process.env.SystemRoot,
     TEMP:process.env.TEMP,TMP:process.env.TMP,HOME:dir,USERPROFILE:dir,XDG_CONFIG_HOME:dir,XDG_CACHE_HOME:dir,
-    GOOSE_PATH_ROOT:dir,GOOSE_MODE:'auto',GOOSE_TELEMETRY_ENABLED:'false',LMSTUDIO_HOST:endpoint,LMSTUDIO_API_KEY:'dch-fake-local-only'}})
+    GOOSE_PATH_ROOT:profile,GOOSE_MODE:'auto',GOOSE_TELEMETRY_ENABLED:'false',LMSTUDIO_HOST:endpoint,LMSTUDIO_API_KEY:'dch-fake-local-only'}})
    const log:Buffer[]=[];child.stdout.on('data',c=>log.push(c));child.stderr.on('data',c=>log.push(c))
    let timer:NodeJS.Timeout|undefined
    const code=await new Promise<number|null>((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);timer=setTimeout(()=>child.kill(),35_000)}).finally(()=>clearTimeout(timer))
-   assert.equal(code,0,Buffer.concat(log).toString().slice(-3300))
+   assert.equal(code,0,errors.join('\n')+'\n'+Buffer.concat(log).toString().slice(-3300))
    assert.equal(errors.length,0,errors.join('\n'))
    assert.equal(step,3,Buffer.concat(log).toString().slice(-3300))
    assert.match(Buffer.concat(log).toString(),phase===0?/DCH_STOCK_DRAFT_OK/:/DCH_STOCK_REFINE_OK/)
   }
   assert.equal(first?.textSha256,second?.textSha256);assert.notEqual(first?.svgSha256,second?.svgSha256)
-  assert.equal(digest(fs.readFileSync(source)),exactHash)
-  console.log(JSON.stringify({status:'DCH_STOCK_GOOSE_CLI_PASS',actualGoose:true,actualMcp:true,fixtureModel:true,originalUnchanged:true,textUnchanged:true,svgChanged:true,published:false,trace}))
+  assert.equal(digest(fs.readFileSync(source)),inputSha)
+  console.log(JSON.stringify({status:'DCH_STOCK_GOOSE_CLI_PASS',actualGoose:true,actualMcp:true,preparedProfile:!!bundled,source:synthetic?'synthetic':'pinned_anchors',fixtureModel:true,originalUnchanged:true,textUnchanged:true,svgChanged:true,published:false,trace}))
  }finally{server.closeAllConnections();server.close();fs.rmSync(dir,{force:true,recursive:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
