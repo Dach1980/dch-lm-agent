@@ -237,11 +237,41 @@ async function main(){
   }
   throw Error('No saved response-specific report');
  }
+ const auditCard=()=>page.locator('.agent-message-bubble').filter({hasText:'Результат первоначального аудита Bionic.'}).first();
+ const auditDetails=()=>auditCard().locator('details').filter({has:page.getByRole('group',{name:'Действия с отчётом',includeHidden:true})}).first();
+ async function openAuditPreview(){
+  const details=auditDetails(),summary=details.locator('summary').first();
+  await summary.waitFor({timeout:15000});
+  if(!await details.evaluate(node=>node.open))await summary.click();
+  const actions=details.getByRole('group',{name:'Действия с отчётом'});
+  await actions.getByRole('button',{name:'Ещё',exact:true}).focus();
+  await page.keyboard.press('Enter');
+  const menuItem=page.getByRole('menuitem',{name:'Предпросмотр для GitHub',exact:true});
+  await menuItem.focus();
+  await page.keyboard.press('Enter');
+  // The native dropdown temporarily marks siblings aria-hidden during close.
+  // Semantic queries run after this transition, against this exact answer.
+  await menuItem.waitFor({state:'hidden',timeout:10000});
+  const preview=details.locator('section[aria-label="Предпросмотр отчёта"]').filter({hasText:'[путь скрыт]'});
+  await preview.waitFor({timeout:10000});
+  const elements=await preview.evaluate(node=>({
+   headings:[...node.querySelectorAll('h1,h2,h3')].map(h=>h.textContent),
+   tables:node.querySelectorAll('table').length,
+   cells:[...node.querySelectorAll('td')].map(c=>c.textContent),
+   ancestorHidden:Boolean(node.closest('[aria-hidden="true"]'))
+  }));
+  fs.writeFileSync(join(evidence,'preview-structure.json'),JSON.stringify(elements,null,2));
+  await preview.getByRole('heading',{name:'Контрольный отчёт',exact:true}).waitFor({timeout:12000});
+  const tableCell=preview.getByRole('table').getByRole('cell',{name:'Стенд',exact:true});
+  await tableCell.waitFor({timeout:10000});
+  assert.equal(await preview.getByRole('heading',{name:'Контрольный отчёт',exact:true}).count(),1);
+  assert.equal(await tableCell.count(),1);
+  return preview;
+ }
  async function captureRestoredReport(theme,width,height,scale){
   await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
   const cdp=await page.context().newCDPSession(page);
-  const card=page.locator('.agent-message-bubble').filter({hasText:'Результат первоначального аудита Bionic.'}).first();
-  const details=card.locator('details').filter({has:page.getByRole('group',{name:'Действия с отчётом',includeHidden:true})}).first();
+  const details=auditDetails();
   const actions=details.getByRole('group',{name:'Действия с отчётом'});
   const size={width,height,deviceScaleFactor:scale,mobile:false};
   await cdp.send('Emulation.setDeviceMetricsOverride',size);
@@ -357,6 +387,7 @@ async function main(){
   }
   assert.deepEqual(externalMethods,['initialize','notifications/initialized','tools/list','initialize','notifications/initialized','tools/list','tools/call']);
   await page.evaluate(()=>window.electron.dchLocalMcp({action:'revoke'}));
+  console.log('DCH16_DESKTOP_EXTERNAL_MCP_PASS discovery=2 denied_write=0 read_call=1 revoke=1');
   const before=requests.filter(body=>JSON.stringify(body.messages).includes(goal)).length;
   const cancel=clickDialog('Разрешить чтение репозитория GitHub?','Отмена');
   await ask(goal);await cancel;
@@ -374,18 +405,10 @@ async function main(){
   }
   assert.ok(await reports.count()>reportCount,'no new audit report after the approved read');
   assert.ok(initialAuditEvidence,'initial audit evidence did not reach the model');
-  await reports.last().click();
   const prior=requests.length;
-  await page.getByRole('button',{name:'Ещё',exact:true}).last().focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('menuitem',{name:'Предпросмотр для GitHub'}).focus();
-  await page.keyboard.press('Enter');
-  const pre=page.locator('details[open] section[aria-label="Предпросмотр отчёта"]').filter({hasText:'[путь скрыт]'}).last();
-  await pre.waitFor({timeout:10000});
+  const pre=await openAuditPreview();
   const preview=await pre.textContent();
   assert.ok(preview.includes('[путь скрыт]')&&!preview.includes('Private')&&!preview.includes('Client Files'),'path cleaning');
-  assert.equal(await pre.getByRole('heading',{name:'Контрольный отчёт',exact:true}).count(),1);
-  assert.equal(await pre.getByRole('table').getByRole('cell',{name:'Стенд',exact:true}).count(),1);
   assert.equal(requests.length,prior);
   assert.ok(!fixtureError);
   const sessionId=async()=>page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')}).getAttribute('data-session-id');
@@ -444,12 +467,7 @@ async function main(){
   await startDesktop(previousSession);
   assert.equal(await sessionId(),previousSession);
   await captureRestoredReport('dark',760,740,1.5);
-  const reopened=page.locator('.agent-message-bubble').filter({hasText:'Результат первоначального аудита Bionic.'}).first().getByText('Открыть отчёт',{exact:true});
-  await reopened.waitFor({timeout:30000});if(!await reopened.evaluate(node=>node.parentElement.open))await reopened.click();
-  await page.getByRole('button',{name:'Ещё',exact:true}).last().click();
-  await page.getByRole('menuitem',{name:'Предпросмотр для GitHub'}).click();
-  const oldPreview=page.locator('details[open] section[aria-label="Предпросмотр отчёта"]').filter({hasText:'[путь скрыт]'}).last();
-  await oldPreview.waitFor({timeout:10000});
+  const oldPreview=await openAuditPreview();
   assert.equal(await oldPreview.textContent(),preview);
   const afterRestart='Уточни по '+fileB;
   await ask(afterRestart);
@@ -457,7 +475,7 @@ async function main(){
   assert.ok(third.sources.length&&third.sources.every(s=>s.locator.path===fileB&&s.locator.revision===scope.grant.revision));
   assert.deepEqual(saved(previousSession).find(s=>s.id===first.id),first);
   // Use the report action of the first immutable answer to exercise real Windows UI.
-  await page.getByRole('button',{name:'В GitHub…',exact:true}).last().click();
+  await auditDetails().getByRole('button',{name:'В GitHub…',exact:true}).click();
   const publish=page.getByRole('dialog',{name:'Сохранить отчёт в GitHub'});
   await publish.waitFor({timeout:15000});
   assert.ok((await publish.getByLabel('Назначение GitHub').inputValue()).includes(bionic));

@@ -943,7 +943,7 @@ index 0de588c..1cad15a 100644
 +                    </div>}
 +                    <MarkdownContent content={markdownText.replace(/<sup>([0-9+\-=()]+)<\/sup>/gi, (_, value:string) => Array.from(value,c => '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾'['0123456789+-=()'.indexOf(c)]).join(''))} />
 +                    {delivery && <p role="status">{delivery}</p>}
-+                    {preview && <section aria-label="Предпросмотр отчёта"><MarkdownContent content={preview} /></section>}
++                    {preview && <section aria-label="Предпросмотр отчёта"><MarkdownContent content={preview.replace(/^<!-- DCH_PROJECT_REPORT_V1 -->\r?\n/, '')} /></section>}
 +                  </details>
 +                </> : <MarkdownContent content={markdownText.replace(/<sup>([0-9+\-=()]+)<\/sup>/gi, (_, value:string) => Array.from(value,c => '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾'['0123456789+-=()'.indexOf(c)]).join(''))} />}
                </div>
