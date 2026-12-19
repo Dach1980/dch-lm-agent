@@ -119,9 +119,17 @@ async function main(){
   for(phase=0;phase<2;phase++){
    step=0
    const cmd=[process.execPath,'--import','tsx',fileURLToPath(new URL('./stdio.ts',import.meta.url)),config].map(a=>a.includes(' ')?JSON.stringify(a):a).join(' ')
+   // Real Win32 profile paths are needed by Edge and WebView bootstrap;
+   // Goose data still lives under the explicit, separate GOOSE_PATH_ROOT.
+   // Pass only OS paths, never ambient service API keys or provider configuration.
+   const windowsEnv:NodeJS.ProcessEnv=process.platform==='win32'?Object.fromEntries(
+    ['APPDATA','LOCALAPPDATA','USERPROFILE','HOMEDRIVE','HOMEPATH','SystemDrive','windir',
+     'ProgramData','ProgramFiles','ProgramFiles(x86)','ProgramW6432','CommonProgramFiles',
+     'CommonProgramFiles(x86)','ComSpec','PATHEXT'].flatMap(k=>process.env[k]?[[k,process.env[k]]]:[])
+   ):{}
    const child=spawn(goose,['run',...(bundled?[]:['--no-profile','--with-extension',cmd,'--no-session']),'--provider','lmstudio','--model',markerModel,'--max-turns','6','--output-format','text','--text',phase===0?'Улучши урок про якоря: текст и схема.':'Уточни только диаграмму прошлого черновика.'],{cwd:bundled?path.join(profile,'workspace'):path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url)))),env:{PATH:process.env.PATH,LANG:process.env.LANG??'C.UTF-8',SystemRoot:process.env.SystemRoot,
     TEMP:process.env.TEMP,TMP:process.env.TMP,HOME:dir,USERPROFILE:dir,XDG_CONFIG_HOME:dir,XDG_CACHE_HOME:dir,
-    GOOSE_PATH_ROOT:profile,GOOSE_MODE:'auto',GOOSE_TELEMETRY_ENABLED:'false',LMSTUDIO_HOST:endpoint,LMSTUDIO_API_KEY:'dch-fake-local-only'}})
+    ...windowsEnv,GOOSE_PATH_ROOT:profile,GOOSE_MODE:'auto',GOOSE_TELEMETRY_ENABLED:'false',LMSTUDIO_HOST:endpoint,LMSTUDIO_API_KEY:'dch-fake-local-only'}})
    const log:Buffer[]=[];child.stdout.on('data',c=>log.push(c));child.stderr.on('data',c=>log.push(c))
    let timer:NodeJS.Timeout|undefined
    const code=await new Promise<number|null>((resolve,reject)=>{child.once('error',reject);child.once('close',resolve);timer=setTimeout(()=>child.kill(),35_000)}).finally(()=>clearTimeout(timer))
