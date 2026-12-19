@@ -150,7 +150,6 @@ async function main(){
    if(!page)await wait(400);
   }
   assert.ok(page);
-  await page.evaluate(key=>window.electron.dchGitHub({action:'auth',token:key}),token);
   const allowTitle='Разрешить чтение этого урока GitHub?';
   const ask=async text=>{
    await page.locator('#dynamic-textarea:visible').fill(text);
@@ -162,10 +161,17 @@ async function main(){
   assert.equal(modelRequests,0);assert.deepEqual(privateReads,[]);
   consent=clickDialog(allowTitle,'Разрешить чтение');
   await ask(requestText);await consent;
-  await page.getByText(/GitHub HTTP 403/).last().waitFor({timeout:20000});
+  const authDialog=page.getByRole('dialog',{name:'Подключить GitHub'});
+  await authDialog.getByLabel('Ключ GitHub для чтения').fill(token);
+  await authDialog.getByRole('button',{name:'Подключить и продолжить'}).click();
+  await page.getByText(/GitHub не подтвердил доступ к уроку/).last().waitFor({timeout:20000});
   assert.equal(modelRequests,0);
   allowRead=true;
-  await ask(requestText);
+  await page.evaluate(()=>window.electron.dchGitHub({action:'forget'}));
+  consent=clickDialog(allowTitle,'Разрешить чтение');
+  await ask(requestText);await consent;
+  await authDialog.getByLabel('Ключ GitHub для чтения').fill(token);
+  await authDialog.getByRole('button',{name:'Подключить и продолжить'}).click();
   const summaries=page.locator('details > summary').filter({hasText:/^Черновик изменений урока · не опубликован$/});
   async function waitForDraft(count){
    for(let n=0;n<150&&await summaries.count()<count;n++){

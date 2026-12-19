@@ -34,6 +34,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Lesson media/catalog contract failed' }
           node integrations/goose-desktop/smoke-model.cjs
           if ($LASTEXITCODE -ne 0) { throw 'LM Studio transport regression failed' }
+          node integrations/goose-desktop/smoke-report-test-facts.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Report counter regression failed' }
   visual:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -161,6 +163,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Lesson media/catalog contract failed' }
           node integrations/goose-desktop/smoke-model.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Model transport contract failed' }
+          node integrations/goose-desktop/smoke-report-test-facts.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Report counter regression failed' }
           node integrations/goose-desktop/smoke-report.cjs upstream/ui/desktop/src/bin/dch-main.cjs
           if ($LASTEXITCODE -ne 0) { throw 'DCH report contract failed' }
           Invoke-WebRequest "https://nodejs.org/dist/v24.24.0/win-x64/node.exe" -OutFile upstream/ui/desktop/src/bin/dch-node.exe

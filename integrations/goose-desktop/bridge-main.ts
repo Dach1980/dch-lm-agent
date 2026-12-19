@@ -16,7 +16,8 @@ import type {LessonTurn} from './lesson-tools'
 import {lessonPackage} from './lesson-pr'
 import {lessonGitHubLink} from './lesson-draft'
 import {reportDelivery} from './report-delivery'
-import {schoolSource,schoolRepo} from './school-source'
+import {schoolSource,schoolRepo,SchoolCredentialRequired} from './school-source'
+import {contradictingTestCounts} from './report-test-facts'
 import {comfyArtwork} from './lesson-media'
 import {schoolSvg,localWebP} from './lesson-media-electron'
 
@@ -32,7 +33,7 @@ const attachMarker=/\[DCHFILE:([a-f0-9-]{36})\]/g
 const folderQuery=/^\/(?:folder|папка)(?:\s+|$)/iu
 const duration=24*60*60*1000
 const expiry=(t:number)=>new Date(t).toISOString()
-const repoUrls=(text:string)=>[...new Set((text.match(urlRe)??[]).map(u=>u.replace(/[.]+$/,'')))]
+const repoUrls=(text:string)=>[...new Set((text.match(urlRe)??[]).map(u=>u.replace(/[.»”’]+$/,'')))]
 const noAccess=()=>Error('Доступ к источнику отозван. Для нового запроса откройте новый чат.')
 function read<T>(file:string):T|undefined{
  try{const st=fs.lstatSync(file);if(!st.isFile()||st.isSymbolicLink()||st.size>170_000)throw Error('Локальные данные повреждены.');return JSON.parse(fs.readFileSync(file,'utf8'))}
@@ -236,7 +237,12 @@ export function installDch(profile:string){
     const credential=github.readCredential()
     schoolGuard=()=>{active(key);credential();if(schoolConsent.get(key)!==until||until<=Date.now())throw noAccess()}
     const exactUrl=source.replace('/tree/','/blob/')+'/'+exact
-    const r=await schoolSource(exactUrl,credential,schoolGuard,abort.signal,gitFetch)
+    let r:Awaited<ReturnType<typeof schoolSource>>
+    try{r=await schoolSource(exactUrl,credential,schoolGuard,abort.signal,gitFetch)}
+    catch(e){
+     if(e instanceof SchoolCredentialRequired)return {githubReadAuth:{scope:exactUrl,rejected:e.rejected}}
+     throw e
+    }
     if(fromPrevious&&(fromPrevious.grant.revision!==r.grant.revision||fromPrevious.lessonVisibility!==r.visibility))
      throw Error('Урок изменился. Откройте новый чат для актуальной версии.')
     // Fresh token guard for the native tool window, independent of evidence collection.
@@ -331,7 +337,7 @@ export function installDch(profile:string){
   const storage=localReports(sessionDir(key),key,()=>!fs.existsSync(path.join(sessionDir(key),'revoked')))
   storage.save({id,revision:digest(JSON.stringify([t.revision,t.goal,t.sources,text])),createdAt:new Date().toISOString(),
    goal:t.goal,answer:text,status:'PARTIAL',model:modelUse?.returnedModel??(modelUse?'Не подтверждена; запрошена '+modelUse.requestedModel:model??'LM Studio'),sourceDestination:t.destination,requests:modelUse?.modelRequests,sources:t.sources,evidence:matched(text,t.sources),
-   warnings:[...t.warnings,'Привязка к фрагментам не подтверждает истинность выводов модели.']},t.title,__GOOSE_DCH_BUILD__)
+   warnings:[...t.warnings,...contradictingTestCounts(text,t.sources),'Привязка к фрагментам не подтверждает истинность выводов модели.']},t.title,__GOOSE_DCH_BUILD__)
   if(t.sources.length&&!lesson?.draft)replace(path.join(sessionDir(key),'previous-report.json'),message)
   protocol('answer',t,modelUse)
   return true
@@ -402,6 +408,8 @@ export function installDch(profile:string){
   const ctl=new AbortController()
   const work={report,guard:()=>active(key),signal:ctl.signal,defaultDestination:report.sourceDestination??''}
   if(args.action==='defaults')return github.defaults(work)
+  const conflicts=contradictingTestCounts(report.answer,report.sources)
+  if(conflicts.length)throw Error('Запись заблокирована: '+conflicts.join(' '))
   if(delivering.has(key))throw Error('Операция с GitHub уже выполняется.')
   delivering.set(key,ctl)
   try{
@@ -429,6 +437,8 @@ export function installDch(profile:string){
   const report=localReports(home,key,()=>!fs.existsSync(path.join(home,'revoked'))).read(id)
   if(!report)throw Error('Для этого ответа нет сохранённого отчёта. Источники задним числом не добавляются.')
   if(action==='report'||action==='blind')return cleanReport(report,action,[]).body
+  const conflicts=contradictingTestCounts(report.answer,report.sources)
+  if(conflicts.length)throw Error('Экспорт заблокирован: '+conflicts.join(' '))
   const destination=await dialog.showSaveDialog(win,{title:'Сохранить локальный отчёт',defaultPath:'DCH-'+id+'.'+action,
    filters:[{name:action==='docx'?'Документ Word':'Markdown',extensions:[action]}]})
   if(destination.canceled||!destination.filePath)return null

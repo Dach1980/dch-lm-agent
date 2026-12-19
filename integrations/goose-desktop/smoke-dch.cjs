@@ -233,8 +233,9 @@ async function main(){
   assert.ok(initialAuditEvidence,'initial audit evidence did not reach the model');
   await reports.last().click();
   const prior=requests.length;
-  await page.getByRole('button',{name:'Предпросмотр для GitHub'}).last().click();
-  const pre=page.locator('details[open] pre').filter({hasText:'[путь скрыт]'}).last();
+  await page.getByRole('button',{name:'Ещё',exact:true}).last().click();
+  await page.getByRole('menuitem',{name:'Предпросмотр для GitHub'}).click();
+  const pre=page.locator('details[open] section[aria-label="Предпросмотр отчёта"]').filter({hasText:'[путь скрыт]'}).last();
   await pre.waitFor({timeout:10000});
   const preview=await pre.textContent();
   assert.ok(preview.includes('[путь скрыт]')&&!preview.includes('Private')&&!preview.includes('Client Files'),'path cleaning');
@@ -268,7 +269,16 @@ async function main(){
    assert.equal((await raw.text()).replace(/\r\n?/g,'\n').split('\n').slice(start-1,end).join('\n'),s.text);
   }
   assert.ok(first.sources.every(s=>s.locator.path!==fileA&&s.locator.path!==fileB),'follow-up target was already supplied');
+  await page.mouse.move(1,1);
   await page.screenshot({path:join(evidence,'dch15-windows.png')});
+  const actions=page.getByRole('group',{name:'Действия с отчётом'}).last();
+  await actions.getByRole('button',{name:'Сохранить',exact:true}).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem',{name:'Сохранить Word'}).waitFor();
+  await page.getByRole('menuitem',{name:'Сохранить Markdown'}).waitFor();
+  await page.keyboard.press('Escape');
+  await actions.scrollIntoViewIfNeeded();
+  await page.screenshot({path:join(evidence,'dch16-report-actions.png')});
   const followup='Проверь документ '+fileA;
   await ask(followup);
   const later=await waitReport(previousSession,followup);
@@ -279,8 +289,9 @@ async function main(){
   assert.equal(await sessionId(),previousSession);
   const reopened=page.locator('.agent-message-bubble').filter({hasText:'Результат первоначального аудита Bionic.'}).first().getByText('Открыть отчёт',{exact:true});
   await reopened.waitFor({timeout:30000});await reopened.click();
-  await page.getByRole('button',{name:'Предпросмотр для GitHub'}).last().click();
-  const oldPreview=page.locator('details[open] pre').filter({hasText:'[путь скрыт]'}).last();
+  await page.getByRole('button',{name:'Ещё',exact:true}).last().click();
+  await page.getByRole('menuitem',{name:'Предпросмотр для GitHub'}).click();
+  const oldPreview=page.locator('details[open] section[aria-label="Предпросмотр отчёта"]').filter({hasText:'[путь скрыт]'}).last();
   await oldPreview.waitFor({timeout:10000});
   assert.equal(await oldPreview.textContent(),preview);
   const afterRestart='Уточни по '+fileB;
@@ -289,7 +300,7 @@ async function main(){
   assert.ok(third.sources.length&&third.sources.every(s=>s.locator.path===fileB&&s.locator.revision===scope.grant.revision));
   assert.deepEqual(saved(previousSession).find(s=>s.id===first.id),first);
   // Use the report action of the first immutable answer to exercise real Windows UI.
-  await page.getByRole('button',{name:'Сохранить в GitHub',exact:true}).last().click();
+  await page.getByRole('button',{name:'В GitHub…',exact:true}).last().click();
   const publish=page.getByRole('dialog',{name:'Сохранить отчёт в GitHub'});
   await publish.waitFor({timeout:15000});
   assert.ok((await publish.getByLabel('Назначение GitHub').inputValue()).includes(bionic));
@@ -332,7 +343,8 @@ async function main(){
   await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:12000});
   assert.equal(requests.length,negativeCount);
   const revoke=clickDialog('Отозвать чтение источников для этого чата?','Отозвать');
-  await page.getByRole('button',{name:'Отозвать чтение источника'}).last().click();
+  await page.getByRole('button',{name:'Ещё',exact:true}).last().click();
+  await page.getByRole('menuitem',{name:'Отозвать чтение источника'}).click();
   await revoke;
   await page.getByText('Доступ отозван.',{exact:true}).last().waitFor({timeout:15000});
   await ask('Уточни по '+fileB);

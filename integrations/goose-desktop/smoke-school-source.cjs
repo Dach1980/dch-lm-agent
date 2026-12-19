@@ -28,7 +28,7 @@ const {buildSync}=require('esbuild');
   assert.deepEqual(calls,[]);
   await assert.rejects(get(''),/Урок закрыт/);
   assert.deepEqual(calls,[[base,'GET',undefined]]);
-  rejected=true;await assert.rejects(get(),/403/);
+  rejected=true;await assert.rejects(get(),e=>e.name==='Error'&&e.rejected===true);
   rejected=false;calls.length=0;
   const result=await get();
   assert.equal(result.visibility,'private');
