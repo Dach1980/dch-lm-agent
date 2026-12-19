@@ -29,7 +29,7 @@ export function lessonMcp(store:Store){
   async(input)=>turn({kind:'create',...input}))
  server.registerTool('refine_lesson_diagram',{description:'Replace only the DCH diagram in the exact saved draft. Pass the latest draft digest, and use the same section. Preserves all text. No GitHub writes.',annotations:draft,inputSchema:refinementInput},
   async(input)=>turn({kind:'refine_diagram',...input}))
- server.registerTool('lesson_draft_status',{description:'Restore the latest saved local draft preview and immutable digest without invoking rendering or writing.',annotations:read,inputSchema:z.object({}).strict()},
+ server.registerTool('lesson_draft_status',{description:'Restore the latest saved draft, exact local diff and two-file publication preview without rendering or writing. This extension cannot publish.',annotations:read,inputSchema:z.object({}).strict()},
   async()=>output(store.status()))
  return server
 }

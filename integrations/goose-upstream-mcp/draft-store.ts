@@ -126,6 +126,15 @@ export function draftStore(root:string,rawScope:unknown,original:string,render:(
   }catch(e){throw phaseFailure(e,'DRAFT_STORAGE_WRITE_FAILED')}
   finally{try{fs.rmSync(tmp,{force:true})}catch{console.error('DCH_DRAFT_TMP_CLEANUP_FAILED')}}
  }
- return {apply,status:()=>{const p=journal().at(-1);return p?reply(p):{status:'NO_DRAFT',revision:scope.revision,published:false}},
+ function status(){
+  const p=journal().at(-1)
+  if(!p)return {status:'NO_DRAFT' as const,revision:scope.revision,published:false}
+  return {...reply(p),preview:{
+   repository:scope.repo,sourceRevision:scope.revision,mode:'LOCAL_PREVIEW_ONLY',canPublish:false,
+   files:[{path:scope.path,bytes:Buffer.byteLength(p.body),sha256:hash(p.body)},
+    {path:p.file,bytes:Buffer.byteLength(p.svg.svg),sha256:hash(p.svg.svg)}],
+  }}
+ }
+ return {apply,status,
   read:()=>({scope,...readLesson(original),draft:journal().at(-1)?.digest??null})}
 }
