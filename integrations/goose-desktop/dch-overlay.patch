@@ -621,6 +621,89 @@ index b466e51..f63a9e0 100644
          {liveVoice && (
            <LiveVoiceButton
              availability={liveVoice.availability}
+diff --git a/ui/desktop/src/components/DchGitHubDelivery.tsx b/ui/desktop/src/components/DchGitHubDelivery.tsx
+new file mode 100644
+--- /dev/null
++++ b/ui/desktop/src/components/DchGitHubDelivery.tsx
+@@ -0,0 +1,78 @@
++import {useEffect,useState,useRef} from 'react';
++import {Button} from './ui/button';
++import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
++import type {DchDeliveryAction,DchDeliveryDefaults,DchDeliveryPreview,DchDeliveryResult} from '../preload';
++
++export function DchGitHubDelivery({sessionId,messageId}:{sessionId:string;messageId:string}){
++ const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[destination,setDestination]=useState('');
++ const [authorized,setAuthorized]=useState(false),[preview,setPreview]=useState<DchDeliveryPreview|null>(null);
++ const [result,setResult]=useState<DchDeliveryResult|null>(null),[error,setError]=useState('');
++ const secret=useRef<HTMLInputElement>(null);
++ const main=window.electron;
++ const key={key:sessionId,message:messageId};
++ const call=async<T,>(action:DchDeliveryAction)=>await main.dchGitHub(action) as T;
++ const run=async(fn:()=>Promise<void>)=>{
++  if(busy)return;
++  setBusy(true);setError('');
++  try{await fn();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
++ };
++ useEffect(()=>main.onDchReportPreview(event=>{
++  if(event.key!==sessionId||event.message!==messageId)return;
++  setBusy(true);setError('');setPreview(null);setResult(null);setOpen(true);
++  void (async()=>{
++   const saved=await main.dchGitHub({key:sessionId,message:messageId,action:'defaults'}) as DchDeliveryDefaults;
++   setDestination(saved.destination);setAuthorized(saved.authorized);
++   if(saved.authorized&&saved.destination) setPreview(await main.dchGitHub({key:sessionId,message:messageId,action:'preview',url:saved.destination}) as DchDeliveryPreview);
++  })().catch(e=>setError(String(e?.message??e))).finally(()=>setBusy(false));
++ }),[main,sessionId,messageId]);
+++
++ return <>
++  <button type="button" onClick={()=>void run(async()=>{
++   const saved=await call<DchDeliveryDefaults>({...key,action:'defaults'});
++   setDestination(saved.destination);setAuthorized(saved.authorized);setPreview(null);setResult(null);setOpen(true);
++  })}>Сохранить в GitHub</button>
++  {!open&&error&&<p role="status">{error}</p>}
++  <Dialog open={open} onOpenChange={show=>{if(!busy){setOpen(show);setPreview(null);if(secret.current)secret.current.value='';}}}>
++   <DialogContent className="max-w-3xl max-h-[86vh] overflow-auto">
++    <DialogHeader><DialogTitle>Сохранить отчёт в GitHub</DialogTitle>
++      <DialogDescription>Исходный отчёт не меняется. Запись только после проверки текста и отдельного подтверждения.</DialogDescription>
++    </DialogHeader>
++    <label className="grid gap-1">Ссылка на репозиторий или ветку GitHub
++      <input type="url" aria-label="Назначение GitHub" className="rounded border bg-background-primary p-2" value={destination}
++        disabled={busy} onChange={event=>{setDestination(event.target.value);setPreview(null);setResult(null);}}
++        placeholder="https://github.com/owner/repo/tree/branch"/>
++    </label>
++    {!authorized ? <div className="grid gap-2">
++      <label className="grid gap-1">Персональный ключ GitHub (Contents: Read and write)
++        <input ref={secret} type="password" aria-label="Ключ GitHub" autoComplete="off" className="rounded border bg-background-primary p-2"/>
++      </label>
++      <Button disabled={busy} onClick={()=>void run(async()=>{
++        const token=secret.current?.value.trim()??'';if(secret.current)secret.current.value='';
++        await call({action:'auth',token});setAuthorized(true);setPreview(null);
++      })}>Сохранить ключ на этом ПК</Button>
++    </div> : <div className="flex flex-wrap gap-2">
++      <Button disabled={busy||!destination.trim()} onClick={()=>void run(async()=>{
++        setPreview(null);setResult(null);
++        setPreview(await call<DchDeliveryPreview>({...key,action:'preview',url:destination.trim()}));
++      })}>Проверить назначение и текст</Button>
++      <Button variant="ghost" disabled={busy} onClick={()=>void run(async()=>{
++        await call({action:'forget'});setAuthorized(false);setPreview(null);setResult(null);
++      })}>Забыть ключ GitHub</Button>
++    </div>}
++    {preview&&<section aria-label="Точные данные публикации" className="grid gap-2">
++     <p>{preview.destination.githubRepo} · {preview.visibility} · {preview.destination.githubBranch}</p>
++     <p>{preview.path}</p><p className="break-all">SHA-256: {preview.digest}</p>
++     <pre className="max-h-64 overflow-auto whitespace-pre-wrap border rounded p-2">{preview.body}</pre>
++     <Button disabled={busy} onClick={()=>void run(async()=>{
++      setResult(await call<DchDeliveryResult|null>({...key,action:'commit',preview:preview.id,digest:preview.digest}));
++      setPreview(null);
++     })}>Подтвердить версию отчёта</Button>
++    </section>}
++    {result&&<div role="status" className="break-all">Файл сохранён. SHA: {result.sha}<br/>
++     <button type="button" className="underline" onClick={()=>void main.openExternal(result.url)}>{result.url}</button>
++    </div>}
++    {error&&<p role="status" className="break-words">{error}</p>}
++   </DialogContent>
++  </Dialog>
++ </>;
++}
 diff --git a/ui/desktop/src/components/DchLessonResult.tsx b/ui/desktop/src/components/DchLessonResult.tsx
 new file mode 100644
 index 0000000..a235224
