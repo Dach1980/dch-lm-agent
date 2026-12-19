@@ -21,7 +21,7 @@ const fileB='docs/audit/03_dynamic/09_ENGINEERING_FOLLOWUP_RESULTS_2026-12-04.md
 const absent='docs/audit/03_dynamic/not-present-dch-test-951127.md';
 const externalQuestion='Получи контрольное состояние локального стенда';
 const externalName='dchlesson__local_read_marker',externalMarker='DCH_EXTERNAL_LAB_MARKER_16';
-const detail='Кириллица в проверке экспорта. Не выдаём план за выполненное испытание. '.repeat(27);
+const detail='Кириллица в проверке экспорта. Не выдаём план за выполненное испытание. '.repeat(45);
 const report='# Контрольный отчёт\n\n'+detail+'\n\n| Параметр | Статус |\n|---|---|\n| Тест | Стенд |\n\nПуть в синтетическом ответе: D:/Private/demo.txt | D:\\Client Files\\demo.txt | Текст не удалён.';
 async function listen(s,port=0){await new Promise((ok,fail)=>{s.once('error',fail);s.listen(port,'127.0.0.1',ok);});return s.address().port;}
 function clickDialog(title,button){
@@ -232,6 +232,57 @@ async function main(){
   }
   throw Error('No saved response-specific report');
  }
+ async function captureRestoredReport(theme,width,height,scale){
+  await page.waitForFunction(t=>document.documentElement.dataset.theme===t,theme);
+  const cdp=await page.context().newCDPSession(page);
+  const card=page.locator('.agent-message-bubble').filter({hasText:'Результат первоначального аудита Bionic.'}).first();
+  const details=card.locator('details').filter({has:page.getByRole('group',{name:'Действия с отчётом',includeHidden:true})}).first();
+  const actions=details.getByRole('group',{name:'Действия с отчётом'});
+  const size={width,height,deviceScaleFactor:scale,mobile:false};
+  await cdp.send('Emulation.setDeviceMetricsOverride',size);
+  const label=theme+'-'+width+'-cdp-'+Math.round(100*scale);
+  try{
+   const summary=details.locator('summary').first();
+   if(!await details.evaluate(node=>node.open))await summary.click();
+   await page.mouse.move(1,1);
+   const states=[];
+   for(const at of ['top','bottom']){
+    const snapshot=await actions.evaluate(async(node,at)=>{
+     let viewport=node.parentElement;
+     while(viewport&&!(getComputedStyle(viewport).overflowY.match(/auto|scroll/)&&viewport.scrollHeight>viewport.clientHeight+30))viewport=viewport.parentElement;
+     if(!viewport)throw Error('Report has no scroll container');
+     const report=node.closest('details'),head=report.querySelector('summary');
+     const visible=viewport.getBoundingClientRect();
+     const block=report.getBoundingClientRect();
+     const edge=at==='top'?head.getBoundingClientRect().top-visible.top-16:
+      block.bottom-visible.bottom+20;
+     viewport.scrollTo({top:viewport.scrollTop+edge,behavior:'instant'});
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+     const area=viewport.getBoundingClientRect(),bar=node.getBoundingClientRect();
+     const checks=[...node.querySelectorAll('button')].map(button=>{
+      const box=button.getBoundingClientRect(),style=getComputedStyle(button);
+      const reached=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+      return {text:button.innerText,shown:!!reached&&button.contains(reached),box:[box.x,box.y,box.width,box.height],
+       border:parseFloat(style.borderTopWidth)>0};
+     });
+     return {position:getComputedStyle(node).position,scroll:viewport.scrollTop,at,barY:bar.y,viewportY:area.y,checks,
+      width:innerWidth,height:innerHeight,scale:devicePixelRatio};
+    },at);
+    assert.equal(snapshot.position,'sticky');
+    assert.equal(snapshot.width,width);assert.equal(snapshot.height,height);
+    assert.ok(Math.abs(snapshot.scale-scale)<0.02);
+    assert.equal(snapshot.checks.length,3);
+    assert.ok(snapshot.checks.every(v=>v.shown&&v.border),JSON.stringify(snapshot));
+    if(at==='bottom'){
+     assert.ok(snapshot.scroll>states[0].scroll+30,'Long report was not scrolled');
+     assert.ok(Math.abs(snapshot.barY-snapshot.viewportY)<12,'Toolbar is not sticky: '+JSON.stringify(snapshot));
+    }
+    states.push(snapshot);
+    await page.screenshot({path:join(evidence,'dch16-report-'+label+'-'+at+'.png')});
+   }
+   fs.writeFileSync(join(evidence,'dch16-report-'+label+'.json'),JSON.stringify(states,null,2));
+  }finally{await cdp.send('Emulation.clearDeviceMetricsOverride');await cdp.detach();}
+ }
  try{
   await startDesktop();
   await page.screenshot({path:join(evidence,'dch15-clean-windows.png')});
@@ -308,8 +359,10 @@ async function main(){
   assert.ok(initialAuditEvidence,'initial audit evidence did not reach the model');
   await reports.last().click();
   const prior=requests.length;
-  await page.getByRole('button',{name:'Ещё',exact:true}).last().click();
-  await page.getByRole('menuitem',{name:'Предпросмотр для GitHub'}).click();
+  await page.getByRole('button',{name:'Ещё',exact:true}).last().focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem',{name:'Предпросмотр для GitHub'}).focus();
+  await page.keyboard.press('Enter');
   const pre=page.locator('details[open] section[aria-label="Предпросмотр отчёта"]').filter({hasText:'[путь скрыт]'}).last();
   await pre.waitFor({timeout:10000});
   const preview=await pre.textContent();
@@ -364,11 +417,18 @@ async function main(){
   const later=await waitReport(previousSession,followup);
   assert.ok(later.sources.length&&later.sources.every(s=>s.locator.path===fileA&&s.locator.revision===scope.grant.revision));
   assert.deepEqual(saved(previousSession).find(s=>s.id===first.id),first);
+  await page.evaluate(async()=>{await window.electron.setSetting('useSystemTheme',false);await window.electron.setSetting('theme','light');});
   await closeDesktop();
   await startDesktop(previousSession);
   assert.equal(await sessionId(),previousSession);
+  await captureRestoredReport('light',1200,820,1);
+  await page.evaluate(()=>window.electron.setSetting('theme','dark'));
+  await closeDesktop();
+  await startDesktop(previousSession);
+  assert.equal(await sessionId(),previousSession);
+  await captureRestoredReport('dark',760,740,1.5);
   const reopened=page.locator('.agent-message-bubble').filter({hasText:'Результат первоначального аудита Bionic.'}).first().getByText('Открыть отчёт',{exact:true});
-  await reopened.waitFor({timeout:30000});await reopened.click();
+  await reopened.waitFor({timeout:30000});if(!await reopened.evaluate(node=>node.parentElement.open))await reopened.click();
   await page.getByRole('button',{name:'Ещё',exact:true}).last().click();
   await page.getByRole('menuitem',{name:'Предпросмотр для GitHub'}).click();
   const oldPreview=page.locator('details[open] section[aria-label="Предпросмотр отчёта"]').filter({hasText:'[путь скрыт]'}).last();
