@@ -85,8 +85,8 @@ export async function exerciseDesktop(x:Inputs){
     assert.equal(revisionCount(),before,'An operation wrote before native approval')
     requests++
     assert.ok(requests<=2,'Unexpected approval loop')
-    const prompt=p.locator('.goose-message-content').filter({has:p.getByRole('button',{name:'Allow Once',exact:true})}).last()
-    const writePrompt=/create[_ -]lesson[_ -]draft|refine[_ -]lesson[_ -]diagram/i.test(await prompt.innerText())
+    const prompt=p.locator('div[class*="border-amber-500/50"], .goose-message-content').filter({has:p.getByRole('button',{name:'Allow Once',exact:true})}).last()
+    const writePrompt=/create[_ -]lesson[_ -]draft|refine[_ -]lesson[_ -]diagram/i.test(await prompt.innerText({timeout:2500}))
     if(writePrompt)await p.screenshot({path:path.join(x.artifactDir,'permission-phase-'+x.modePhase+'.png'),timeout:9000})
     if(x.modePhase===2&&writePrompt){
      await deny.click({timeout:5000})
