@@ -166,7 +166,7 @@ async function main(){
   assert.equal(modelRequests,0);
   allowRead=true;
   await ask(requestText);
-  const summaries=page.getByText('Черновик изменений урока · не опубликован',{exact:true});
+  const summaries=page.locator('details > summary').filter({hasText:/^Черновик изменений урока · не опубликован$/});
   async function waitForDraft(count){
    for(let n=0;n<150&&await summaries.count()<count;n++){
     if(fail)throw fail;
@@ -175,8 +175,12 @@ async function main(){
     await wait(300);
    }
    assert.equal(await summaries.count(),count);
-   const summary=summaries.last();await summary.click();
-   return page.locator('details[open]').filter({has:summary});
+   const summary=summaries.nth(count-1);
+   const card=summary.locator('..');
+   await summary.click();
+   assert.equal(await card.count(),1);
+   assert.ok(await card.evaluate(node=>node instanceof HTMLDetailsElement&&node.open));
+   return card;
   }
   const card=await waitForDraft(1);
   await card.getByText(/\(private\)/).waitFor();
