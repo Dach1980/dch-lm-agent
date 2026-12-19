@@ -10,7 +10,7 @@ index 73e3392..0d5b676 100644
 +// DCH distribution: always locked, independent of user environment or interface mode.
 +pub(crate) const DCH_LOCKED_RUNTIME: bool = true;
 diff --git a/crates/goose/src/agents/services.rs b/crates/goose/src/agents/services.rs
-index 8bd553f..0a67ab9 100644
+index 8bd553f..55bf715 100644
 --- a/crates/goose/src/agents/services.rs
 +++ b/crates/goose/src/agents/services.rs
 @@ -412,6 +412,9 @@ impl StateMachineServices {
@@ -23,7 +23,7 @@ index 8bd553f..0a67ab9 100644
          if self.is_extension_disabled(&config) {
              return Err(ExtensionError::ConfigError(format!(
                  "Extension '{}' is disabled in the current configuration",
-@@ -462,6 +465,35 @@ impl StateMachineServices {
+@@ -462,6 +465,38 @@ impl StateMachineServices {
      }
  
      async fn session_tools(&self, session: &Session) -> Result<ToolSnapshot> {
@@ -48,7 +48,10 @@ index 8bd553f..0a67ab9 100644
 +                            client_secret_key: None,
 +                            scopes: vec![],
 +                            bundled: None,
-+                            available_tools: ["read_lesson","draft_lesson","preview_previous_report"].into_iter().map(str::to_string).collect(),
++                            // Only our authenticated fixed loopback broker
++                            // provides this list; the provider gate and the
++                            // per-turn handlers independently enforce it.
++                            available_tools: vec![],
 +                        }));
 +                    }
 +                }
@@ -59,7 +62,7 @@ index 8bd553f..0a67ab9 100644
          // A pinned provider may not be in the registry at all, so it answers
          // for itself when there is one.
          let provider_runs_tool_loop = match self.providers.pinned(session).await {
-@@ -599,9 +631,13 @@ impl StateMachineServices {
+@@ -599,9 +634,13 @@ impl StateMachineServices {
              goose_platform: config.goose_platform,
              disable_session_naming: config.disable_session_naming,
              runtime: SessionRuntime::new(config.max_sessions),

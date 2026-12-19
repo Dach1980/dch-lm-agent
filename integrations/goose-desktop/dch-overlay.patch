@@ -1044,11 +1044,65 @@ index f851544..c5a42e6 100644
      </svg>
    );
  }
+diff --git a/ui/desktop/src/components/settings/DchLocalTools.tsx b/ui/desktop/src/components/settings/DchLocalTools.tsx
+new file mode 100644
+index 0000000..b200b1f
+--- /dev/null
++++ b/ui/desktop/src/components/settings/DchLocalTools.tsx
+@@ -0,0 +1,48 @@
++import {useEffect,useState} from 'react';
++import {Button} from '../ui/button';
++
++type State=Awaited<ReturnType<typeof window.electron.dchLocalMcp>>;
++export default function DchLocalTools(){
++ const [url,setUrl]=useState('');
++ const [tools,setTools]=useState('');
++ const [state,setState]=useState<State>(null);
++ const [error,setError]=useState('');
++ const [busy,setBusy]=useState(false);
++ useEffect(()=>{
++  let active=true;
++  void window.electron.dchLocalMcp({action:'status'}).then(value=>{
++   if(active)setState(value);
++  }).catch(()=>undefined);
++  return ()=>{active=false;};
++ },[]);
++ async function run(revoke:boolean){
++  setBusy(true);setError('');
++  try{
++   const next=await window.electron.dchLocalMcp(revoke?{action:'revoke'}:{action:'arm',url:url.trim(),tools:tools.split(/[\s,]+/).filter(Boolean)});
++   setState(next);
++  }catch(e){setError(e instanceof Error?e.message:'Не удалось настроить локальные инструменты.');}
++  finally{setBusy(false);}
++ }
++ return <details className="rounded-lg border border-border-primary p-4">
++  <summary className="cursor-pointer font-medium">Дополнительно: локальные инструменты MCP</summary>
++  <p className="my-2 text-sm">Подключите уже запущенный сервер на этом компьютере только к следующему запросу без документов и репозиториев. Доступны инструменты чтения без аргументов.</p>
++  {state&&<p role="status" className="my-2 break-all text-sm">
++   {state.armed?'Разрешение ждёт следующего запроса: ':'Разрешение использовано: '}{state.url} · {state.tools.join(', ')}
++  </p>}
++  <form className="grid gap-3" onSubmit={event=>{event.preventDefault();if(!busy)void run(false);}}>
++   <label className="grid gap-1 text-sm">Адрес MCP
++    <input required value={url} onChange={event=>setUrl(event.target.value)} placeholder="http://127.0.0.1:8000/mcp"
++     maxLength={160} className="rounded border bg-background-primary p-2"/>
++   </label>
++   <label className="grid gap-1 text-sm">Разрешённые инструменты MCP
++    <input required value={tools} onChange={event=>setTools(event.target.value)} placeholder="read_status, read_summary"
++     maxLength={400} className="rounded border bg-background-primary p-2"/>
++   </label>
++   <div className="flex flex-wrap gap-2">
++    <Button type="submit" disabled={busy}>Подключить к следующему запросу</Button>
++    {state&&<Button type="button" variant="outline" disabled={busy} onClick={()=>void run(true)}>Отозвать MCP</Button>}
++   </div>
++  </form>
++  {error&&<p role="alert" className="my-2 break-words text-sm">{error}</p>}
++ </details>;
++}
 diff --git a/ui/desktop/src/components/settings/SettingsView.tsx b/ui/desktop/src/components/settings/SettingsView.tsx
-index b088d5d..9c07909 100644
+index b088d5d..2281e86 100644
 --- a/ui/desktop/src/components/settings/SettingsView.tsx
 +++ b/ui/desktop/src/components/settings/SettingsView.tsx
-@@ -1,31 +1,19 @@
+@@ -1,31 +1,20 @@
  import { ScrollArea } from '../ui/scroll-area';
  import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
  import { View, ViewOptions } from '../../utils/navigationUtils';
@@ -1057,6 +1111,7 @@ index b088d5d..9c07909 100644
 -import AgentLoopSettings from './AgentLoopSettings';
  import AppSettingsSection from './app/AppSettingsSection';
 -import ConfigSettings from './config/ConfigSettings';
++import DchLocalTools from './DchLocalTools';
  import PromptsSettingsSection from './PromptsSettingsSection';
  import type { ExtensionConfig } from '../../types/extensions';
  import {
@@ -1080,7 +1135,7 @@ index b088d5d..9c07909 100644
  import { defineMessages, useIntl } from '../../i18n';
  import BackButton from '../ui/BackButton';
  import { useNavigationContext } from '../Layout/NavigationContext';
-@@ -80,16 +68,14 @@ export type SettingsViewOptions = {
+@@ -80,16 +69,14 @@ export type SettingsViewOptions = {
  
  export default function SettingsView({
    onClose,
@@ -1098,7 +1153,7 @@ index b088d5d..9c07909 100644
    const { navWidth } = useNavigationContext();
    const intl = useIntl();
  
-@@ -113,35 +99,10 @@ export default function SettingsView({
+@@ -113,35 +100,10 @@ export default function SettingsView({
    useEffect(() => {
      if (viewOptions.section) {
        // Map section names to tab values
@@ -1137,7 +1192,7 @@ index b088d5d..9c07909 100644
  
    useEffect(() => {
      if (!hasTrackedInitialTab.current) {
-@@ -186,24 +147,6 @@ export default function SettingsView({
+@@ -186,24 +148,6 @@ export default function SettingsView({
                />
              </div>
              <TabsList className="w-full flex-col items-stretch gap-0.5 bg-transparent px-2 py-0">
@@ -1162,7 +1217,7 @@ index b088d5d..9c07909 100644
                <TabsTrigger
                  value="chat"
                  className={settingsTabClass}
-@@ -212,14 +155,6 @@ export default function SettingsView({
+@@ -212,14 +156,6 @@ export default function SettingsView({
                  <MessageSquare className="h-5 w-5 text-text-secondary" />
                  {intl.formatMessage(i18n.tabChat)}
                </TabsTrigger>
@@ -1177,7 +1232,7 @@ index b088d5d..9c07909 100644
                <TabsTrigger
                  value="prompts"
                  className={settingsTabClass}
-@@ -236,14 +171,6 @@ export default function SettingsView({
+@@ -236,14 +172,6 @@ export default function SettingsView({
                  <Keyboard className="h-5 w-5 text-text-secondary" />
                  {intl.formatMessage(i18n.tabKeyboard)}
                </TabsTrigger>
@@ -1192,7 +1247,7 @@ index b088d5d..9c07909 100644
                <TabsTrigger
                  value="app"
                  className={settingsTabClass}
-@@ -265,21 +192,7 @@ export default function SettingsView({
+@@ -265,21 +193,7 @@ export default function SettingsView({
  
            <ScrollArea className="min-h-0 flex-1 px-12">
              <div className="mx-auto max-w-5xl pb-10">
@@ -1214,7 +1269,7 @@ index b088d5d..9c07909 100644
  
                <TabsContent
                  value="chat"
-@@ -288,15 +201,6 @@ export default function SettingsView({
+@@ -288,15 +202,6 @@ export default function SettingsView({
                  <ChatSettingsSection />
                </TabsContent>
  
@@ -1230,7 +1285,7 @@ index b088d5d..9c07909 100644
  
                <TabsContent
                  value="prompts"
-@@ -312,19 +216,12 @@ export default function SettingsView({
+@@ -312,19 +217,13 @@ export default function SettingsView({
                  <KeyboardShortcutsSection />
                </TabsContent>
  
@@ -1247,6 +1302,7 @@ index b088d5d..9c07909 100644
                >
                  <div className="space-y-8">
 -                  {CONFIGURATION_ENABLED && <ConfigSettings />}
++                  <DchLocalTools />
                    <AppSettingsSection scrollToSection={viewOptions.section} />
                  </div>
                </TabsContent>
@@ -1445,7 +1501,7 @@ index 6ee6ff8..308589c 100644
          loginShellPath,
          isPackaged: app.isPackaged,
 diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
-index efa7a5d..4ee0ed5 100644
+index efa7a5d..66e1fd3 100644
 --- a/ui/desktop/src/preload.ts
 +++ b/ui/desktop/src/preload.ts
 @@ -41,6 +41,14 @@ function parseLocalStorageValue<K extends SettingKey>(
@@ -1463,10 +1519,11 @@ index efa7a5d..4ee0ed5 100644
  interface NotificationData {
    title: string;
    body: string;
-@@ -100,6 +108,22 @@ export interface CreateChatWindowOptions {
+@@ -100,6 +108,23 @@ export interface CreateChatWindowOptions {
  
  // Define the API types in a single place
  type ElectronAPI = {
++  dchLocalMcp: (data:{action:'revoke'|'status'}|{action:'arm';url:string;tools:string[]}) => Promise<{url:string;tools:string[];armed:boolean}|null>;
 +  dchScopeSwitch: (data: { key: string; text: string }) => Promise<boolean>;
 +  dchEvidence: (data: { key: string; attempt: string; text: string }) => Promise<string | { declined: true } | { noData: true } | { notice: string } | { githubReadAuth: {scope:string;rejected:boolean} } | null>;
 +  dchComplete: (data: { key: string; attempt: string; message?: string; text?: string }) => Promise<boolean>;
@@ -1486,7 +1543,7 @@ index efa7a5d..4ee0ed5 100644
    platform: string;
    arch: string;
    reactReady: () => void;
-@@ -195,6 +219,30 @@ type AppConfigAPI = {
+@@ -195,6 +220,31 @@ type AppConfigAPI = {
  };
  
  const electronAPI: ElectronAPI = {
@@ -1495,6 +1552,7 @@ index efa7a5d..4ee0ed5 100644
 +  dchComplete: (data) => ipcRenderer.invoke('dch:complete', data),
 +  dchHealth: () => ipcRenderer.invoke('dch:health'),
 +  dchModelState: () => ipcRenderer.invoke('dch:model-state'),
++  dchLocalMcp: data => ipcRenderer.invoke('dch:local-mcp',data),
 +  dchModelConfigure: url => ipcRenderer.invoke('dch:model-configure',url),
 +  dchModelSelect: id => ipcRenderer.invoke('dch:model-select',id),
 +  dchModelBegin: attempt => ipcRenderer.invoke('dch:model-begin',attempt),

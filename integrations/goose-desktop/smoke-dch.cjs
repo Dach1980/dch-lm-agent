@@ -7,6 +7,9 @@ const net=require('node:net');
 const {createServer}=require('node:http');
 const {createHash}=require('node:crypto');
 const {buildSync}=require('esbuild');
+const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
+const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js');
+const {z}=require('zod');
 const assert=require('node:assert/strict');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const bionic='https://github.com/Dach1980/bionic-personal-expert-ai';
@@ -16,6 +19,8 @@ const goal='Изучи '+bionic+', проверь по docs/audit, что реа
 const fileA='docs/audit/03_dynamic/08_OFFICE_BATCH_RESULTS_2026-12-04.md';
 const fileB='docs/audit/03_dynamic/09_ENGINEERING_FOLLOWUP_RESULTS_2026-12-04.md';
 const absent='docs/audit/03_dynamic/not-present-dch-test-951127.md';
+const externalQuestion='Получи контрольное состояние локального стенда';
+const externalName='dchlesson__local_read_marker',externalMarker='DCH_EXTERNAL_LAB_MARKER_16';
 const detail='Кириллица в проверке экспорта. Не выдаём план за выполненное испытание. '.repeat(27);
 const report='# Контрольный отчёт\n\n'+detail+'\n\n| Параметр | Статус |\n|---|---|\n| Тест | Стенд |\n\nПуть в синтетическом ответе: D:/Private/demo.txt | D:\\Client Files\\demo.txt | Текст не удалён.';
 async function listen(s,port=0){await new Promise((ok,fail)=>{s.once('error',fail);s.listen(port,'127.0.0.1',ok);});return s.address().port;}
@@ -58,6 +63,24 @@ async function main(){
  const requests=[],trace=[];let fixtureError=null,page,initialAuditEvidence=false;
  let enabled=false,selection35=false;const model9='fixture/qwen3.5-9b',model35='fixture/qwen4-35b-a3b',fakeToken='ghp_'+'F'.repeat(36);
  let gitHead='5'.repeat(40),gitFile=null,gitWrites=0,gitReadbacks=0,expectedPayload;
+ const externalMethods=[];let externalCalls=0;
+ const external=createServer(async(req,res)=>{
+  try{
+   assert.equal(req.method,'POST');assert.equal(req.url,'/mcp');
+   assert.ok(!req.headers.authorization&&!req.headers.cookie);
+   let raw='';for await(const chunk of req)raw+=chunk;
+   assert.ok(!raw.includes(externalQuestion),'question leaked to MCP');
+   const command=JSON.parse(raw);externalMethods.push(command.method);
+   const server=new McpServer({name:'external-read-fixture',version:'0.1.0'});
+   server.registerTool('read_marker',{inputSchema:z.object({}).strict(),annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async()=>{
+    assert.deepEqual(command.params.arguments,{});externalCalls++;
+    return {content:[{type:'text',text:externalMarker}]};
+   });
+   const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+   try{await server.connect(transport);await transport.handleRequest(req,res,command);}
+   finally{await server.close();}
+  }catch(e){fixtureError=e;if(!res.headersSent)res.writeHead(500);res.end();}
+ });
  const github=createServer(async(req,res)=>{
   res.setHeader('content-type','application/json');
   if(req.method==='GET'&&req.url==='/repos/Dach1980/bionic-personal-expert-ai'){
@@ -95,8 +118,29 @@ async function main(){
    assert.equal(req.method,'POST');assert.equal(req.url,'/v1/chat/completions');
    let bytes='';for await(const chunk of req)bytes+=chunk;
    const body=JSON.parse(bytes);requests.push(body);
-   assert.equal(body.model,modelId);assert.ok(!body.tools||body.tools.every(t=>t.function?.name==='dchlesson__preview_previous_report'),'model must not receive general tools');
+   assert.equal(body.model,modelId);
    assert.ok(!req.headers.authorization&&!bytes.includes(fakeToken));
+   const lastExternal=body.messages.findLastIndex(m=>m.role==='user'&&JSON.stringify(m).includes(externalQuestion));
+   if(body.tools?.some(t=>t.function?.name===externalName)){
+    assert.ok(lastExternal>=0,'external tool advertised outside its acceptance question');
+    assert.deepEqual(body.tools?.map(t=>t.function?.name),[externalName]);
+    const isDenied=JSON.stringify(body.messages[lastExternal]).includes('отказ');
+    const result=body.messages.slice(lastExternal+1).find(m=>m.role==='tool');
+    if(result&&!isDenied)assert.match(JSON.stringify(result),new RegExp(externalMarker));
+    if(result&&isDenied)assert.ok(!JSON.stringify(result).includes(externalMarker));
+    const call={id:'call_external_'+requests.length,type:'function',function:{name:externalName,arguments:'{}'}};
+    const answer=isDenied?'MCP_DECLINE_OK':'MCP_EXTERNAL_OK';
+    const finish_reason=result?'stop':'tool_calls';
+    const base={id:'external-'+requests.length,created:Math.floor(Date.now()/1000),model:modelId+'-returned'};
+    if(body.stream){
+     res.writeHead(200,{'Content-Type':'text/event-stream'});
+     for(const [delta,reason] of [[{role:'assistant'},null],[result?{content:answer}:{tool_calls:[{index:0,...call}]},null],[{},finish_reason]])
+      res.write('data: '+JSON.stringify({...base,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason:reason}]})+'\n\n');
+     return res.end('data: [DONE]\n\n');
+    }
+    return res.end(JSON.stringify({...base,object:'chat.completion',choices:[{index:0,message:{role:'assistant',content:result?answer:null,...(!result?{tool_calls:[call]}:{})},finish_reason}]}));
+   }
+   assert.ok(!body.tools||body.tools.every(t=>t.function?.name==='dchlesson__preview_previous_report'),'model must not receive general tools');
    const input=JSON.stringify(body.messages);const audit=input.includes(bionic), switched=input.includes(second);
    if(switched)assert.ok(input.includes('jgm/pandoc')&&!input.includes(bionic),'session evidence must not mix');
    const latest=body.messages.filter(m=>m.role==='user').at(-1);
@@ -146,7 +190,7 @@ async function main(){
   }catch(e){fixtureError=e;res.writeHead(500).end('{}');}
  };
  const model=createServer(handler(model9,()=>enabled)),bigger=createServer(handler(model35,()=>true));
- const port=await listen(model,1234),gitPort=await listen(github);
+ const port=await listen(model,1234),gitPort=await listen(github),externalPort=await listen(external);
  let port35;const tmp=net.createServer();const debug=await listen(tmp);await new Promise(r=>tmp.close(r));
  const log=fs.openSync(join(evidence,'desktop-process.log'),'w');
  let browser,child,drive;
@@ -217,6 +261,34 @@ async function main(){
   assert.ok(!JSON.stringify(requests).includes('DCH: ИСТОЧНИКИ'));
   await normal.click();
   await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:15000});
+  const arm=async()=>{
+   const grant=clickDialog('Разрешить обнаружение локальных инструментов?','Разрешить поиск');
+   const state=page.evaluate(url=>window.electron.dchLocalMcp({action:'arm',url,tools:['read_marker']}),'http://127.0.0.1:'+externalPort+'/mcp');
+   await grant;assert.equal((await state).armed,true);
+  };
+  await arm();
+  await page.evaluate(()=>window.electron.dchLocalMcp({action:'revoke'}));
+  assert.deepEqual(externalMethods,[]);
+  for(const [suffix,decision,expected] of [[' — отказ','Отмена','MCP_DECLINE_OK'],[' — чтение','Разрешить вызов','MCP_EXTERNAL_OK']]){
+   await arm();
+   const decisionDone=clickDialog('Разрешить этот локальный MCP-вызов?',decision);
+   let decided=false;
+   void decisionDone.then(()=>{decided=true;},()=>undefined);
+   await ask(externalQuestion+suffix);
+   for(let i=0;i<80;i++){
+    if(fixtureError)throw fixtureError;
+    if(decided)break;
+    const approve=page.getByRole('button',{name:/^(Allow Once|Разрешить один раз)$/}).first();
+    if(await approve.isVisible()){await approve.click();break;}
+    await wait(350);
+   }
+   await decisionDone;
+   await page.getByText(expected,{exact:true}).last().waitFor({timeout:20000});
+   await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:12000});
+   assert.equal(externalCalls,suffix.includes('отказ')?0:1);
+  }
+  assert.deepEqual(externalMethods,['initialize','notifications/initialized','tools/list','initialize','notifications/initialized','tools/list','tools/call']);
+  await page.evaluate(()=>window.electron.dchLocalMcp({action:'revoke'}));
   const before=requests.filter(body=>JSON.stringify(body.messages).includes(goal)).length;
   const cancel=clickDialog('Разрешить чтение репозитория GitHub?','Отмена');
   await ask(goal);await cancel;
@@ -407,7 +479,7 @@ async function main(){
   assert.ok(fs.existsSync(join(root,'github-write.dpapi')));
   assert.equal(JSON.parse(fs.readFileSync(join(replica,'lm-studio-v1.json'),'utf8')).url,'http://127.0.0.1:1235');
   assert.equal(JSON.parse(fs.readFileSync(join(root,'lm-studio-v1.json'),'utf8')).model,preference.model);
-  fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scope.grant.revision,branch:scope.grant.branch,
+  fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scope.grant.revision,branch:scope.grant.branch,externalMcp:{externalMethods,externalCalls},
    quotes:chosen.map(s=>s.locator),modelFixtureRequests:requests.length,restart:true,negativeCase:true,immutable:true,legacyHealth:health,deliveryFixtureWrites:gitWrites,modelsFixture:[model9,model35],portablePath:true,isolatedAppProfile:true},null,2));
   console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1 deny_expansion=1 revoke=1 private_protocol=1 github_bytes=1 github_cancel=1 dch_dpapi=1 no_lms=1 model_9b_fixture=1 model_35b_fixture=1 ports_1234_1235=1 moved_drive=1 separate_app_profile=1 stale_config=1');
  }catch(error){
@@ -422,7 +494,7 @@ async function main(){
  }finally{
   await closeDesktop();
   if(drive)try{execFileSync('subst.exe',[drive,'/D'],{stdio:'ignore'});}catch{}
-  fs.closeSync(log);for(const s of [model,bigger,github]){s.closeAllConnections();s.close();}
+  fs.closeSync(log);for(const s of [model,bigger,github,external]){s.closeAllConnections();s.close();}
  }
 }
 module.exports={listen,clickDialog,wait};

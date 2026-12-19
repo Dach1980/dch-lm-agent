@@ -20,6 +20,7 @@ import {schoolSource,schoolRepo,SchoolCredentialRequired} from './school-source'
 import {contradictingTestCounts} from './report-test-facts'
 import {comfyArtwork} from './lesson-media'
 import {schoolSvg,localWebP} from './lesson-media-electron'
+import {connectLocalReadMcp,localReadMcpUrl} from './local-read-mcp'
 
 declare const __GOOSE_DCH_BUILD__:{version:string;sha:string}
 type Scope=({kind:'public';url:string;grant:PublicGrant;directory:string;lessonFile?:string;lessonVisibility?:'public'|'private'}|{kind:'local';id:string})&{until:number}
@@ -67,6 +68,8 @@ export function installDch(profile:string){
   return fetch(fixtureGit.url+dest.pathname+dest.search,init)
  }:fetch
  const github=reportDelivery(profile,gitFetch)
+ let localMcp:{url:string;tools:string[];consumed:boolean;ctl:AbortController}|undefined
+ const localMcpStatus=()=>localMcp?{url:localMcp.url,tools:localMcp.tools,armed:!localMcp.consumed}:null
  const schoolConsent=new Map<string,number>()
  const lessonActions=new Map<string,{attempt:string;draft?:Parameters<LessonTurn['onDraft']>[0];grant:PublicGrant;visibility:'public'|'private';report?:string;ctl:AbortController}>()
  const draftReplies=new Map<string,{key:string;draft:Parameters<LessonTurn['onDraft']>[0];grant:PublicGrant;visibility:'public'|'private';expires:number}>()
@@ -143,6 +146,26 @@ export function installDch(profile:string){
  })
  ipcMain.handle('dch:model-select',async(event,raw:unknown)=>{trusted(event);return gateway!.select(z.string().max(180).parse(raw))})
  ipcMain.handle('dch:model-begin',async(event,raw:unknown)=>{trusted(event);return gateway!.begin(keys.parse(raw))})
+ ipcMain.handle('dch:local-mcp',async(event,raw:unknown)=>{
+  const win=trusted(event)
+  const arg=z.discriminatedUnion('action',[
+   z.object({action:z.literal('status')}).strict(),
+   z.object({action:z.literal('revoke')}).strict(),
+   z.object({action:z.literal('arm'),url:z.string().max(160),tools:z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/)).min(1).max(8)}).strict()
+  ]).parse(raw)
+  if(arg.action==='status')return localMcpStatus()
+  if(arg.action==='revoke'){localMcp?.ctl.abort();localMcp=undefined;return null}
+  localReadMcpUrl(arg.url)
+  const url=arg.url
+  const tools=[...new Set(arg.tools)]
+  const yes=await dialog.showMessageBox(win,{type:'warning',message:'Разрешить обнаружение локальных инструментов?',
+   detail:url+'\n'+tools.join(', ')+'\nТолько следующий обычный запрос, без файлов и без отправки текста чата. Вызов потребует отдельного подтверждения. Подключайте только сервер, которому доверяете: DCH не изолирует его процесс.',
+   buttons:['Разрешить поиск','Отмена'],defaultId:1,cancelId:1})
+  if(yes.response!==0)return localMcpStatus()
+  localMcp?.ctl.abort()
+  localMcp={url,tools,consumed:false,ctl:new AbortController()}
+  return localMcpStatus()
+ })
  ipcMain.handle('dch:attachment',async(event)=>{
   const win=trusted(event)
   const result=await dialog.showOpenDialog(win,{title:'Прикрепить один файл для чтения в чате (24 часа)',
@@ -190,6 +213,30 @@ export function installDch(profile:string){
   if(urls.length>1||(folder||attachment)&&urls.length)throw Error('Выберите один источник.')
   const abort=new AbortController();pending.set(key,abort)
   try{
+   const local=localMcp
+   if(local&&!local.consumed&&!current&&!urls.length&&!folder&&!attachment){
+    gateway!.assertLoopback(attempt)
+    local.consumed=true
+    const guard=()=>{
+     active(key);abort.signal.throwIfAborted();local.ctl.signal.throwIfAborted()
+     if(local!==localMcp)throw Error('Разрешение MCP отозвано.')
+    }
+    guard()
+    const found=await connectLocalReadMcp(local.url,local.tools,AbortSignal.any([abort.signal,local.ctl.signal]))
+    let asked=false
+    try{
+     guard()
+     gateway!.permitLocal(attempt,key,{source:found,guard,approve:async name=>{
+      guard();if(asked)return false
+      asked=true
+      const approval=await dialog.showMessageBox(win,{message:'Разрешить этот локальный MCP-вызов?',
+       detail:local.url+'\n'+name+'\nАргументы, текст чата и файлы не передаются. Сервер выполнит собственный инструмент от имени своего процесса.',
+       buttons:['Разрешить вызов','Отмена'],defaultId:1,cancelId:1})
+      guard()
+      return approval.response===0
+     }})
+    }catch(error){await found.close();throw error}
+   }
    let base:Omit<Turn,'key'|'goal'|'noData'>={title:'DCH',revision:digest(goal),sources:[],warnings:[],read:0,omitted:0,kind:'none'}
    let next:Scope|undefined
    let lessonRead:Awaited<ReturnType<typeof schoolSource>>['reader']|undefined

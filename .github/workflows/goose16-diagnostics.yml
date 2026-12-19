@@ -36,6 +36,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'LM Studio transport regression failed' }
           node integrations/goose-desktop/smoke-report-test-facts.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Report counter regression failed' }
+          node integrations/goose-desktop/smoke-local-read-mcp.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Read-only loopback MCP regression failed' }
   visual:
     runs-on: windows-latest
     timeout-minutes: 15

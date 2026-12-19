@@ -1,12 +1,12 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import {allowedToolName,serveLesson,type LessonTurn} from './lesson-tools'
+import {allowedToolName,serveLesson,type LessonTurn,type LocalReadLease} from './lesson-tools'
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 
 type Loaded={id:string;label:string}
 type Selection={url:string;model:string}
-type Active=Selection&{lesson?:{key:string;scope:LessonTurn};attempt:string;returned:Set<string>;requests:number;failed:boolean;seen:Set<string>;controller:AbortController}
+type Active=Selection&{lesson?:{key:string;scope:LessonTurn};local?:{key:string;lease:LocalReadLease};attempt:string;returned:Set<string>;requests:number;failed:boolean;seen:Set<string>;controller:AbortController}
 export type ModelStatus={url:string;models:Loaded[];selected:string|null;reason:string|null}
 const ports=['http://127.0.0.1:1234','http://127.0.0.1:1235']
 const validId=(x:unknown):x is string=>typeof x==='string'&&/^[\p{L}\p{N}][\p{L}\p{N}_.:/@+ -]{0,179}$/u.test(x)&&!/(?:embedding|(?:^|[-_])embed(?:[-_]|$)|^(?:github_pat_|gh[pousr]_|sk-))/i.test(x)
@@ -110,7 +110,8 @@ export function localModelGateway(root:string,fixture?:string){
      console.info('DCH16_MCP_METHOD',method)
     }
     const scope=active?.lesson
-    await serveLesson(req,res,scope?.key===lessonMatch[1]?scope.scope:undefined,message)
+    const local=active?.local
+    await serveLesson(req,res,scope?.key===lessonMatch[1]?scope.scope:undefined,message,fetch,local?.key===lessonMatch[1]?local.lease:undefined)
     return
    }
    if(req.method==='GET'&&req.url==='/v1/models'){
@@ -122,19 +123,22 @@ export function localModelGateway(root:string,fixture?:string){
    if(req.method!=='POST'||req.url!=='/v1/chat/completions'||!turn||got.length!==want.length||!timingSafeEqual(want,got))
     return reply(res,403,{error:{message:'DCH: требуется активный подтверждённый локальный запрос.'}})
    if(turn.failed)return reply(res,409,{error:{message:'Предыдущий вызов прерван. Повторите вручную.'}})
+   turn.local?.lease.guard()
    const raw=await collect(req,6_000_000),body=JSON.parse(raw.toString('utf8'))
    const fingerprint=createHash('sha256').update(raw).digest('hex')
    if(turn.seen.has(fingerprint))return reply(res,409,{error:{message:'Повтор запроса требует действия пользователя.'}})
    const provided=body?.tools
+   const localNames=turn.local?.lease.source.names.map(n=>'dchlesson__local_'+n)??[]
    if(body?.model!==turn.model||body.functions?.length||
-    provided!==undefined&&(!Array.isArray(provided)||provided.length>3||provided.some((t:any)=>t.type!=='function'||!allowedToolName(t.function?.name)))||
+    provided!==undefined&&(!Array.isArray(provided)||provided.length>(turn.local?8:3)||
+     provided.some((t:any)=>t.type!=='function'||!(turn.local?localNames.includes(t.function?.name):allowedToolName(t.function?.name))))||
     body.tool_choice&&body.tool_choice!=='none'&&body.tool_choice!=='auto'||
     turn.requests>= (turn.lesson?7:2))
     return reply(res,403,{error:{message:'DCH: запрос не совпадает с выбранной моделью или содержит инструменты.'}})
    // A scoped request must not silently degrade into chat without the native MCP lease.
    const required=turn.lesson?(turn.lesson.scope.directory==='__out_of_scope__'
     ?['dchlesson__preview_previous_report']:['dchlesson__read_lesson','dchlesson__draft_lesson']):[]
-   if(required.some(name=>!provided?.some((tool:any)=>tool.function.name===name))){
+   if([...required,...localNames].some(name=>!provided?.some((tool:any)=>tool.function.name===name))){
     if(fixtureUrl)console.info('DCH16_MCP_NOT_ADVERTISED',provided?.map((t:any)=>t.function.name).join(',')||'none')
     return reply(res,503,{error:{message:'DCH: инструменты для этого запроса не подключились. Изменения не внесены.'}})
    }
@@ -144,7 +148,7 @@ export function localModelGateway(root:string,fixture?:string){
     return reply(res,409,{error:{message:'Модель выгружена. Загрузите её в LM Studio и повторите вопрос.'}})
    signal.throwIfAborted()
    turn.seen.add(fingerprint);turn.requests++;forwarding=turn
-   if(!turn.lesson){delete body.tools;delete body.tool_choice}
+   if(!turn.lesson&&!turn.local){delete body.tools;delete body.tool_choice}
    else if(Array.isArray(body.tools)&&turn.lesson.scope.directory==='__out_of_scope__'){
     body.tools=body.tools.filter((t:any)=>t.function.name==='dchlesson__preview_previous_report')
     if(!body.tools.length){delete body.tools;delete body.tool_choice}
@@ -207,11 +211,21 @@ export function localModelGateway(root:string,fixture?:string){
    return s.selected
   },
   assertLoopback(attempt:string){
-   if(active?.attempt!==attempt||localAddress(active.url).external)throw Error('Для уроков школы используйте LM Studio на этом компьютере (127.0.0.1).')
+   if(active?.attempt!==attempt||localAddress(active.url).external)throw Error('Для этого запроса используйте LM Studio на этом компьютере (127.0.0.1).')
   },
   permitLessons(attempt:string,key:string,scope:LessonTurn){
-   if(active?.attempt!==attempt)throw Error('Запрос уже не активен.')
+   if(active?.attempt!==attempt||active.local)throw Error('Запрос уже не активен.')
    active.lesson={key,scope}
+  },
+  permitLocal(attempt:string,key:string,lease:LocalReadLease){
+   if(active?.attempt!==attempt||active.lesson||active.local||localAddress(active.url).external)
+    throw Error('Нет подходящего локального запроса.')
+   const turn=active
+   turn.controller.signal.addEventListener('abort',()=>{void lease.source.close().catch(()=>undefined)},{once:true})
+   turn.local={key,lease:{...lease,guard:()=>{
+    if(active!==turn||turn.controller.signal.aborted)throw Error('Разрешение этого запроса закончилось.')
+    lease.guard()
+   }}}
   },
   finish(attempt:string){
    if(active?.attempt!==attempt)return undefined
