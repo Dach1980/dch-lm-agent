@@ -105,9 +105,10 @@ export function localModelGateway(root:string,fixture?:string,diagnostics=false)
     if(req.method!=='POST'||req.headers.origin!==undefined||auth.length!==want.length||!timingSafeEqual(auth,want))
      return reply(res,403,{error:'DCH_LESSON_ACCESS_DENIED'})
     const message=JSON.parse((await collect(req,240_000)).toString('utf8'))
-    if(fixtureUrl&&typeof message?.method==='string'){
+    if((diagnostics||fixtureUrl)&&typeof message?.method==='string'){
      const method=['initialize','notifications/initialized','tools/list','tools/call'].includes(message.method)?message.method:'other'
-     console.info('DCH16_MCP_METHOD',method)
+     const scoped=active?.local?.key===lessonMatch[1]?'local_mcp':active?.lesson?.key===lessonMatch[1]?'lesson':'none'
+     console.info('DCH16_MCP_METHOD',method,scoped)
     }
     const scope=active?.lesson
     const local=active?.local

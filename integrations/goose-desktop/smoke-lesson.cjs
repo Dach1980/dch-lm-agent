@@ -63,8 +63,8 @@ const esbuild=require('esbuild');
   client=new Client({name:'dch-test',version:'1'});
   await client.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{Authorization:'Bearer '+ready.lessonToken}}}));
   const listed=(await client.listTools()).tools.map(x=>x.name).sort();
-  assert.deepEqual(listed,['draft_lesson','preview_previous_report','read_lesson']);
-  assert.ok((await client.callTool({name:'read_lesson',arguments:{query:'intro'}})).isError);
+  assert.deepEqual(listed,[],'Unscoped broker must not advertise tools');
+  await assert.rejects(client.callTool({name:'read_lesson',arguments:{query:'intro'}}), e=>e.code===-32601);
   const {InMemoryTransport}=require('@modelcontextprotocol/sdk/inMemory.js');
   const bytes=Buffer.from(source),blob=crypto.createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   const tree='a'.repeat(40),rev='b'.repeat(40),sourcePath='lessons/sample.html';
@@ -87,6 +87,7 @@ const esbuild=require('esbuild');
   await server.connect(b);
   await scopeClient.connect(a);
   try{
+   assert.deepEqual((await scopeClient.listTools()).tools.map(t=>t.name).sort(),['draft_lesson','preview_previous_report','read_lesson']);
    assert.ok((await scopeClient.callTool({name:'draft_lesson',arguments:{path:sourcePath,edits:[op]}})).isError);
    const reading=await scopeClient.callTool({name:'read_lesson',arguments:{path:sourcePath}});
    assert.equal(JSON.parse(reading.content[0].text).revision,rev);
@@ -110,7 +111,7 @@ const esbuild=require('esbuild');
   const allowed=lib.allowedToolName;
   assert.ok(allowed('dchlesson__read_lesson'));
   assert.ok(!allowed('developer__shell'));
-  console.log('DCH16_LESSON_CONTRACT_PASS safe_plaintext=1 exact_diff=1 mcp_list=3 unauthenticated=403 no_turn_blocked=1 unknown_tool_blocked=1 pinned_blob=1 actual_mcp_diff=1 revoked=1');
+  console.log('DCH16_LESSON_CONTRACT_PASS safe_plaintext=1 exact_diff=1 mcp_scoped_list=3 mcp_unscoped_list=0 unauthenticated=403 no_turn_blocked=1 unknown_tool_blocked=1 pinned_blob=1 actual_mcp_diff=1 revoked=1');
  }finally{
   await client?.close();gateway?.close();fs.rmSync(temp,{force:true,recursive:true});
  }

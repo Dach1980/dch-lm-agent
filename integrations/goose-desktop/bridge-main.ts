@@ -153,7 +153,7 @@ export function installDch(profile:string){
   const arg=z.discriminatedUnion('action',[
    z.object({action:z.literal('status')}).strict(),
    z.object({action:z.literal('revoke')}).strict(),
-   z.object({action:z.literal('arm'),url:z.string().max(160),tools:z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/)).min(1).max(8)}).strict()
+   z.object({action:z.literal('arm'),url:z.string().max(160),tools:z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,46}$/)).min(1).max(8)}).strict()
   ]).parse(raw)
   if(arg.action==='status')return localMcpStatus()
   if(arg.action==='revoke'){localMcp?.ctl.abort();localMcp=undefined;return null}

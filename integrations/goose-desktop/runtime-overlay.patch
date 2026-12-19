@@ -203,3 +203,26 @@ diff --git a/crates/oi-kit-agent/src/mcp/streamable_http.rs b/crates/oi-kit-agen
 +    };
 +    let ctx = &scoped_ctx;
      let credential_store = auth.as_ref().map(|auth| auth.credential_store(name));
+diff --git a/crates/oi-kit-agent/src/mcp/mod.rs b/crates/oi-kit-agent/src/mcp/mod.rs
+index b8971d8..5b375fc 100644
+--- a/crates/oi-kit-agent/src/mcp/mod.rs
++++ b/crates/oi-kit-agent/src/mcp/mod.rs
+@@ -263,6 +263,18 @@ impl<C: ExtensionSpec> Extension<C> {
+     /// `available_tools`, prefixed unless first-class, tagged with the owner,
+     /// schema-normalized.
+     async fn public_tools(&self, scope_id: &str) -> Arc<Vec<Tool>> {
++        // The authenticated DCH broker changes its catalog with user permission
++        // on each turn. Keep Goose's per-lease catalog, but never reuse an older
++        // turn's available tools for this built-in loopback extension.
++        if self.key == "dchlesson"
++            && matches!(
++                &self.resolved_config,
++                Some(TransportConfig::StreamableHttp { uri, .. })
++                    if uri.starts_with("http://127.0.0.1:") && uri.contains("/dch-lesson/")
++            )
++        {
++            return Arc::new(self.fetch_public_tools(scope_id).await);
++        }
+         let version;
+         {
+             let cache = self.tools.lock().await;

@@ -12,7 +12,7 @@ export function localReadMcpUrl(input:string){
  return new URL(input)
 }
 
-const namePattern=/^[A-Za-z][A-Za-z0-9_-]{0,47}$/
+const namePattern=/^[A-Za-z][A-Za-z0-9_-]{0,46}$/
 const maxBytes=48_000
 export async function connectLocalReadMcp(endpoint:string,allowed:readonly string[],lifetime:AbortSignal){
  const url=localReadMcpUrl(endpoint)
