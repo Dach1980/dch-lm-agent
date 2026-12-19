@@ -48,7 +48,7 @@ async function main(){
  const blobs=Object.entries({[lesson]:bytes,[scriptPath]:script,[catalogPath]:catalog,[tplPath]:Buffer.from(template)}).map(([path,data])=>
   ({path,data,sha:hash('sha1',Buffer.concat([Buffer.from('blob '+data.length+'\0'),data])),size:data.length,type:'blob',mode:'100644'}));
  const html=bytes.toString('utf8');
- let allowRead=false,branch='',content='',pr=null,fail,anchor='',section='';
+ let readStatus=403,branch='',content='',pr=null,fail,anchor='',section='';
  const writes=[],mcp=[],privateReads=[];
  const json=(res,x,n=200)=>res.writeHead(n,{'Content-Type':'application/json'}).end(JSON.stringify(x));
  const github=createServer(async(req,res)=>{
@@ -57,7 +57,7 @@ async function main(){
    const auth=req.headers.authorization;
    if(!auth){assert.equal(p,'');return json(res,{},404)}
    assert.equal(auth,'Bearer '+token);
-   if(!allowRead)return json(res,{},403);
+   if(readStatus!==200)return json(res,{},readStatus);
    if(req.method==='GET')privateReads.push(p);
    if(req.method==='POST')writes.push(p);
    if(p==='')return json(res,{full_name:school,private:true,visibility:'private',default_branch:'main'});
@@ -162,16 +162,24 @@ async function main(){
   consent=clickDialog(allowTitle,'Разрешить чтение');
   await ask(requestText);await consent;
   const authDialog=page.getByRole('dialog',{name:'Подключить GitHub'});
+  const noCredential=join(root,'github-write.dpapi');
+  await authDialog.getByRole('button',{name:'Отмена',exact:true}).click();
+  await page.getByText('Подключение GitHub отменено. Запрос к модели не отправлен.',{exact:true}).last().waitFor({timeout:20000});
+  assert.equal(modelRequests,0);assert.deepEqual(privateReads,[]);assert.ok(!fs.existsSync(noCredential));
+  await ask(requestText);
   await authDialog.getByLabel('Ключ GitHub для чтения').fill(token);
   await authDialog.getByRole('button',{name:'Подключить и продолжить'}).click();
   await page.getByText(/GitHub не подтвердил доступ к уроку/).last().waitFor({timeout:20000});
   assert.equal(modelRequests,0);
-  allowRead=true;
-  await page.evaluate(()=>window.electron.dchGitHub({action:'forget'}));
-  consent=clickDialog(allowTitle,'Разрешить чтение');
-  await ask(requestText);await consent;
-  await authDialog.getByLabel('Ключ GitHub для чтения').fill(token);
-  await authDialog.getByRole('button',{name:'Подключить и продолжить'}).click();
+  assert.ok(fs.existsSync(noCredential));
+  readStatus=401;
+  await ask(requestText);
+  await authDialog.getByText(/Сохранённый ключ не подтвердил доступ/).waitFor();
+  await authDialog.getByRole('button',{name:'Отмена',exact:true}).click();
+  await page.getByText('Подключение GitHub отменено. Запрос к модели не отправлен.',{exact:true}).last().waitFor({timeout:20000});
+  assert.equal(modelRequests,0);assert.deepEqual(privateReads,[]);
+  readStatus=200;
+  await ask(requestText);
   const summaries=page.locator('details > summary').filter({hasText:/^Черновик изменений урока · не опубликован$/});
   async function waitForDraft(count){
    for(let n=0;n<150&&await summaries.count()<count;n++){
@@ -233,7 +241,7 @@ async function main(){
   await page.getByText(/Доступ к источнику отозван/).last().waitFor({timeout:20000});
   assert.equal(modelRequests,n);
   fs.writeFileSync(join(evidence,'desktop16-tools.json'),JSON.stringify({sha:process.env.GITHUB_SHA,mcp,fixtureWrites:writes,privateReadRequests:privateReads.length,publicLessonSha:hash('sha256',bytes)},null,2));
-  console.log('DCH16_PACKAGED_CHAT_PASS private_scope consent denial revoke actual_tool_calls=8 pr_cancel=0 pr_fixture=1 public_lesson_diff=1 svg=1 catalog=1 comfy_disabled=1');
+  console.log('DCH16_PACKAGED_CHAT_PASS private_scope consent auth_cancel=1 auth_403=1 auth_401=1 persisted_key_reuse=1 revoke actual_tool_calls=8 pr_cancel=0 pr_fixture=1 public_lesson_diff=1 svg=1 catalog=1 comfy_disabled=1');
  }catch(e){
   if(page)await page.screenshot({path:join(evidence,'dch16-failure.png'),timeout:3500}).catch(()=>{});
   fs.writeFileSync(join(evidence,'desktop16-failure.txt'),String(fail??e)+'\n'+(page?await page.locator('body').innerText({timeout:3000}).catch(()=>''):''));

@@ -294,7 +294,7 @@ index 5281924..a53ff50 100644
  
    const sessionModel = session?.model_config?.model_name ?? null;
 diff --git a/ui/desktop/src/components/ChatInput.tsx b/ui/desktop/src/components/ChatInput.tsx
-index b466e51..f63a9e0 100644
+index b466e51..d772a89 100644
 --- a/ui/desktop/src/components/ChatInput.tsx
 +++ b/ui/desktop/src/components/ChatInput.tsx
 @@ -1,17 +1,14 @@
@@ -318,7 +318,7 @@ index b466e51..f63a9e0 100644
  import { cn } from '../utils';
  import { useModelAndProvider } from './ModelAndProviderContext';
  import { acpGetProviderDetails } from '../acp/providers';
-@@ -19,9 +16,6 @@ import { useAudioRecorder } from '../hooks/useAudioRecorder';
+@@ -19,10 +16,8 @@ import { useAudioRecorder } from '../hooks/useAudioRecorder';
  import { useFocusOnTyping } from '../hooks/useFocusOnTyping';
  import { toastError } from '../toasts';
  import MentionPopover, { DisplayItemWithMatch } from './MentionPopover';
@@ -326,9 +326,11 @@ index b466e51..f63a9e0 100644
 -import { CostTracker } from './bottom_menu/CostTracker';
 -import { ContextWindowIndicator } from './bottom_menu/ContextWindowIndicator';
  import { ContextXrayDialog } from './context_xray/ContextXrayDialog';
++import { ContextWindowIndicator } from './bottom_menu/ContextWindowIndicator';
  import { DroppedFile, useFileDrop } from '../hooks/useFileDrop';
  import { Recipe } from '../recipe';
-@@ -31,7 +25,7 @@ import { DiagnosticsModal } from './ui/Diagnostics';
+ import { MessageQueue, QueuedMessage } from './MessageQueue';
+@@ -31,7 +26,7 @@ import { DiagnosticsModal } from './ui/Diagnostics';
  import type { Message } from '../types/message';
  import { getInitialWorkingDir } from '../utils/workingDir';
  import { getPredefinedModelsFromEnv } from './settings/models/predefinedModelsUtils';
@@ -337,7 +339,7 @@ index b466e51..f63a9e0 100644
  import { getNavigationShortcutText } from '../utils/keyboardShortcuts';
  import { UserInput, ImageData } from '../types/message';
  import { compressImageDataUrl } from '../utils/conversionUtils';
-@@ -217,27 +211,18 @@ export default function ChatInput({
+@@ -217,27 +212,21 @@ export default function ChatInput({
    draftRef,
    droppedFiles = [],
    onFilesProcessed,
@@ -362,10 +364,13 @@ index b466e51..f63a9e0 100644
 -  latestInference,
 -  nextChatExtensionDraft,
 -  onNextChatExtensionDraftChange,
++  accumulatedInputTokens,
++  accumulatedOutputTokens,
++  accumulatedCost,
    liveVoice,
    appendQuote,
    onAppendQuoteConsumed,
-@@ -311,9 +296,6 @@ export default function ChatInput({
+@@ -311,9 +300,6 @@ export default function ChatInput({
      setLastInterruption(null);
    }, []);
  
@@ -375,7 +380,7 @@ index b466e51..f63a9e0 100644
    const intl = useIntl();
    const {
      getCurrentModelAndProvider,
-@@ -343,7 +325,7 @@ export default function ChatInput({
+@@ -343,7 +329,7 @@ export default function ChatInput({
        setModelOverride(null);
      }
    }, [sessionModel, sessionProvider, configModel, configProvider, sessionId, modelOverride]);
@@ -384,7 +389,7 @@ index b466e51..f63a9e0 100644
    const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
    const [contextXrayOpen, setContextXrayOpen] = useState(false);
    const [workingDirOverride, setWorkingDirOverride] = useState<string | null>(null);
-@@ -352,7 +334,7 @@ export default function ChatInput({
+@@ -352,7 +338,7 @@ export default function ChatInput({
    // Hide non-essential bottom-bar controls when the chat input is narrow.
    // Only the model selector, mic, and send button remain visible.
    const bottomBarRef = useRef<HTMLDivElement>(null);
@@ -393,7 +398,7 @@ index b466e51..f63a9e0 100644
    useEffect(() => {
      const el = bottomBarRef.current;
      if (!el) return;
-@@ -542,6 +524,29 @@ export default function ChatInput({
+@@ -542,6 +528,29 @@ export default function ChatInput({
    });
    const internalTextAreaRef = useRef<HTMLTextAreaElement>(null);
    const textAreaRef = inputRef || internalTextAreaRef;
@@ -423,7 +428,7 @@ index b466e51..f63a9e0 100644
    const timeoutRefsRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
  
    useEffect(() => {
-@@ -843,6 +848,7 @@ export default function ChatInput({
+@@ -843,6 +852,7 @@ export default function ChatInput({
      setDisplayValue('');
      setValue('');
      setPastedImages([]);
@@ -431,7 +436,7 @@ index b466e51..f63a9e0 100644
      if (draftRef) {
        draftRef.current = '';
      }
-@@ -1104,14 +1110,25 @@ export default function ChatInput({
+@@ -1104,14 +1114,25 @@ export default function ChatInput({
    const canSubmit =
      !isSubmissionBusy &&
      !queueProcessingBlocked &&
@@ -460,7 +465,7 @@ index b466e51..f63a9e0 100644
  
        if (textToSend || imageData.length > 0) {
          // Store original message in history
-@@ -1151,6 +1168,7 @@ export default function ChatInput({
+@@ -1151,6 +1172,7 @@ export default function ChatInput({
      [
        convertImagesToImageData,
        appendDroppedFilePaths,
@@ -468,7 +473,7 @@ index b466e51..f63a9e0 100644
        displayValue,
        allDroppedFiles,
        handleSubmit,
-@@ -1241,11 +1259,18 @@ export default function ChatInput({
+@@ -1241,11 +1263,18 @@ export default function ChatInput({
  
    const fileInputRef = React.useRef<HTMLInputElement>(null);
  
@@ -490,7 +495,7 @@ index b466e51..f63a9e0 100644
    const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
      const files = e.target.files;
      if (!files || files.length === 0) return;
-@@ -1665,121 +1690,34 @@ export default function ChatInput({
+@@ -1665,121 +1694,48 @@ export default function ChatInput({
          </div>
        )}
  
@@ -554,6 +559,20 @@ index b466e51..f63a9e0 100644
 -        {/* Spacer */}
 +        </details>
 +        <Button type="button" variant="ghost" onClick={()=>void updateModel(()=>window.electron.dchModelState())}>Проверить подключение</Button>
++        <details>
++          <summary className="cursor-pointer">Контекст и диагностика</summary>
++          <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
++            <dt>Модель</dt><dd className="break-all">{dchModel?.selected ?? 'Не выбрана'}</dd>
++            <dt>Контекст</dt><dd>{contextLimit && contextLimit > 0
++              ? <ContextWindowIndicator totalTokens={totalTokens ?? 0} tokenLimit={contextLimit}/>
++              : 'Данные о лимите недоступны'}</dd>
++            <dt>Токены</dt><dd>{accumulatedInputTokens == null && accumulatedOutputTokens == null
++              ? 'Нет данных' : `вход: ${accumulatedInputTokens ?? 'нет данных'}; выход: ${accumulatedOutputTokens ?? 'нет данных'}`}</dd>
++            {accumulatedCost != null && <><dt>Стоимость по данным Goose</dt><dd>{accumulatedCost.toFixed(4)} USD</dd></>}
++            <dt>Подключение</dt><dd className="break-all">{dchModel?.reason ?? (dchModel?.selected ? 'Локальная модель доступна' : 'Проверьте LM Studio')}</dd>
++          </dl>
++          {sessionId && <Button type="button" variant="outline" onClick={()=>setContextXrayOpen(true)}>Показать контекст чата</Button>}
++        </details>
 +      </div>}
 +      <div ref={bottomBarRef} className="flex flex-row items-center gap-2 px-3 py-2 relative">
 +        <Button type="button" variant="ghost" shape="round" size="sm" aria-label="Прикрепить файл" onClick={()=>void handleFileSelect()} disabled={isFilePickerOpen}>+</Button>
@@ -637,6 +656,15 @@ index b466e51..f63a9e0 100644
          {liveVoice && (
            <LiveVoiceButton
              availability={liveVoice.availability}
+@@ -1898,7 +1854,7 @@ export default function ChatInput({
+             sessionId={sessionId}
+             totalTokens={totalTokens || 0}
+             onCompact={() => handleSubmit({ msg: MANUAL_COMPACT_TRIGGER, images: [] })}
+-            compactDisabled={!totalTokens || isLoading}
++            compactDisabled={true}
+           />
+         )}
+         <MentionPopover
 diff --git a/ui/desktop/src/components/DchGitHubDelivery.tsx b/ui/desktop/src/components/DchGitHubDelivery.tsx
 new file mode 100644
 index 0000000..4791ce8
@@ -819,7 +847,7 @@ index 0000000..2da4b1d
 + </details>;
 +}
 diff --git a/ui/desktop/src/components/GooseMessage.tsx b/ui/desktop/src/components/GooseMessage.tsx
-index 0de588c..68a13ef 100644
+index 0de588c..1cad15a 100644
 --- a/ui/desktop/src/components/GooseMessage.tsx
 +++ b/ui/desktop/src/components/GooseMessage.tsx
 @@ -1,5 +1,9 @@
@@ -834,7 +862,7 @@ index 0de588c..68a13ef 100644
  import ImagePreview from './ImagePreview';
  import { formatMessageTimestamp } from '../utils/timeUtils';
  import MarkdownContent from './MarkdownContent';
-@@ -73,6 +77,30 @@ function GooseMessage({
+@@ -73,6 +77,32 @@ function GooseMessage({
    const displayText = isOutputTokenLimitFallback ? '' : textContent;
    const imagePaths = isOutputTokenLimitFallback ? [] : allImagePaths;
    const thinkingContent = isOutputTokenLimitFallback ? null : getThinkingContent(message);
@@ -842,16 +870,18 @@ index 0de588c..68a13ef 100644
 +  const [delivery, setDelivery] = useState('');
 +  const [preview, setPreview] = useState('');
 +  const longReport = !isStreaming && displayText.length > 1150 && Boolean(message.id);
-+  const [savedId, setSavedId] = useState('');
++  const [savedReport, setSavedReport] = useState<{id:string;ready:boolean;conflicts:string[]}>();
 +  useEffect(() => {
 +    if (isStreaming || !message.id || !window.electron?.dchReportReady) return;
 +    const id = message.id;
 +    let active = true;
 +    void window.electron.dchReportReady({key: sessionId, message: id})
-+      .then(ready => { if (active) setSavedId(ready ? id : ''); }).catch(() => undefined);
++      .then(result => { if (active) setSavedReport({id,...result}); }).catch(() => undefined);
 +    return () => { active = false; };
 +  }, [sessionId, message.id, isStreaming]);
-+  const hasReport = longReport || (!isStreaming && savedId !== '' && savedId === message.id);
++  const savedForMessage = !isStreaming && savedReport?.id === message.id ? savedReport : undefined;
++  const hasReport = longReport || savedForMessage?.ready;
++  const conflicts = savedForMessage?.conflicts ?? [];
 +
 +  const dchAction = async (action: 'md'|'docx'|'report'|'blind'|'revoke') => {
 +    if (actionBusy || !message.id || !displayText.trim()) return;
@@ -865,7 +895,7 @@ index 0de588c..68a13ef 100644
  
    const timestamp = useMemo(() => formatMessageTimestamp(message.created), [message.created]);
    const toolRequests = getToolRequests(message);
-@@ -113,7 +141,7 @@ function GooseMessage({
+@@ -113,7 +143,7 @@ function GooseMessage({
            <div className="group">
              <ThinkingContent content={thinkingContent} />
              {!displayText.trim() && imagePaths.length === 0 && toolRequests.length === 0 && (
@@ -874,7 +904,7 @@ index 0de588c..68a13ef 100644
                  <div
                    className={cn(
                      'text-xs text-text-secondary pt-1',
-@@ -136,11 +164,38 @@ function GooseMessage({
+@@ -136,11 +166,42 @@ function GooseMessage({
            </div>
          )}
  
@@ -890,13 +920,13 @@ index 0de588c..68a13ef 100644
 +                    <summary className="cursor-pointer rounded-md border border-border-primary px-3 py-2 font-medium focus-visible:outline-2">Открыть отчёт</summary>
 +                    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-md border border-border-primary bg-background-primary p-2" role="group" aria-label="Действия с отчётом">
 +                      <DropdownMenu>
-+                        <DropdownMenuTrigger asChild><Button type="button" variant="outline" disabled={actionBusy}><Download size={16}/>Сохранить<ChevronDown size={16}/></Button></DropdownMenuTrigger>
++                        <DropdownMenuTrigger asChild><Button type="button" variant="outline" disabled={actionBusy || conflicts.length > 0}><Download size={16}/>Сохранить<ChevronDown size={16}/></Button></DropdownMenuTrigger>
 +                        <DropdownMenuContent align="start">
 +                          <DropdownMenuItem onSelect={()=>void dchAction('docx')}>Сохранить Word</DropdownMenuItem>
 +                          <DropdownMenuItem onSelect={()=>void dchAction('md')}>Сохранить Markdown</DropdownMenuItem>
 +                        </DropdownMenuContent>
 +                      </DropdownMenu>
-+                      {message.id && <DchGitHubDelivery sessionId={sessionId} messageId={message.id} />}
++                      {message.id && !conflicts.length && <DchGitHubDelivery sessionId={sessionId} messageId={message.id} />}
 +                      <DropdownMenu>
 +                        <DropdownMenuTrigger asChild><Button type="button" variant="outline" disabled={actionBusy}><Ellipsis size={16}/>Ещё<ChevronDown size={16}/></Button></DropdownMenuTrigger>
 +                        <DropdownMenuContent align="start">
@@ -907,6 +937,10 @@ index 0de588c..68a13ef 100644
 +                        </DropdownMenuContent>
 +                      </DropdownMenu>
 +                    </div>
++                    {conflicts.length > 0 && <div role="alert" className="my-2 rounded-md border border-border-primary p-3">
++                      <strong>Экспорт и отправка заблокированы: вывод расходится с источником.</strong>
++                      <ul className="list-disc ps-6">{conflicts.map(conflict => <li key={conflict}>{conflict}</li>)}</ul>
++                    </div>}
 +                    <MarkdownContent content={markdownText.replace(/<sup>([0-9+\-=()]+)<\/sup>/gi, (_, value:string) => Array.from(value,c => '⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾'['0123456789+-=()'.indexOf(c)]).join(''))} />
 +                    {delivery && <p role="status">{delivery}</p>}
 +                    {preview && <section aria-label="Предпросмотр отчёта"><MarkdownContent content={preview} /></section>}
@@ -915,7 +949,7 @@ index 0de588c..68a13ef 100644
                </div>
              )}
  
-@@ -153,14 +208,14 @@ function GooseMessage({
+@@ -153,14 +214,14 @@ function GooseMessage({
              )}
  
              {toolRequests.length === 0 && (
@@ -1411,7 +1445,7 @@ index 6ee6ff8..308589c 100644
          loginShellPath,
          isPackaged: app.isPackaged,
 diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
-index efa7a5d..ffb5495 100644
+index efa7a5d..4ee0ed5 100644
 --- a/ui/desktop/src/preload.ts
 +++ b/ui/desktop/src/preload.ts
 @@ -41,6 +41,14 @@ function parseLocalStorageValue<K extends SettingKey>(
@@ -1447,7 +1481,7 @@ index efa7a5d..ffb5495 100644
 +  dchLessonPr:(data:{key:string;message:string;digest:string})=>Promise<DchLessonReceipt|null>;
 +  onDchDraft: (fn:(data:{key:string;message:string})=>void)=>()=>void;
 +  onDchReportPreview: (fn:(data:{key:string;message:string})=>void)=>()=>void;
-+  dchReportReady: (data: { key: string; message: string }) => Promise<boolean>;
++  dchReportReady: (data: { key: string; message: string }) => Promise<{ready:boolean;conflicts:string[]}>;
 +  dchReport: (data: { key: string; message: string; action: 'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
    platform: string;
    arch: string;

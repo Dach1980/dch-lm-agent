@@ -6,6 +6,11 @@ type Counts=Record<Field,number>
 const labels:Record<Field,string>={tests:'тесты',pass:'прошли',fail:'не прошли',skipped:'пропущены'}
 function sourceCounts(text:string){
  const entries:Counts[]=[]
+ // Also accept a complete contiguous summary embedded in a line (e.g. a
+ // Markdown audit quoting a runner). Do not combine disconnected counters.
+ const inline=/\btests\s*[:=]?\s*(\d{1,8})\s*[,;|]\s*pass\s*[:=]?\s*(\d{1,8})\s*[,;|]\s*fail\s*[:=]?\s*(\d{1,8})\s*[,;|]\s*skipped\s*[:=]?\s*(\d{1,8})\b/gi
+ for(const m of text.matchAll(inline))
+  entries.push({tests:Number(m[1]),pass:Number(m[2]),fail:Number(m[3]),skipped:Number(m[4])})
  for(const m of text.matchAll(/(?:^|\n)(?:[#>\s]*)(tests|pass|fail|skipped)\s*[:=]?\s*(\d{1,8})\s*(?=\r?\n|$)/gi)){
   const key=m[1].toLowerCase() as Field
   const last=entries.at(-1)
@@ -16,7 +21,8 @@ function sourceCounts(text:string){
 }
 export function contradictingTestCounts(answer:string,sources:Fragment[]):string[]{
  const result=new Set<string>()
- for(const line of answer.split(/\r?\n/)){
+ for(const original of answer.split(/\r?\n/)){
+  const line=original.replace(/\*\*|__|\x60/g,'')
   const cited=sources.filter(src=>line.includes('['+src.id+']')||(src.locator?.url&&line.includes(src.locator.url)))
   if(cited.length!==1)continue
   const rows=sourceCounts(cited[0].text)

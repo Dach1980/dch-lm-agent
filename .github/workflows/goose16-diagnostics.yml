@@ -217,7 +217,7 @@ jobs:
         run: node integrations/goose-desktop/smoke-lesson-desktop.cjs upstream DCH16-unpacked
       - name: Confirm real Windows chat, public sources, consent and report preview
         shell: pwsh
-        run: node integrations/goose-desktop/smoke-dch.cjs upstream
+        run: node integrations/goose-desktop/smoke-dch.cjs upstream DCH16-unpacked
       - uses: actions/upload-artifact@v4
         if: always()
         with:

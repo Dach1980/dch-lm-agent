@@ -51,7 +51,7 @@ exit 1
 }
 async function main(){
  const desktop=resolve(process.argv[2],'ui','desktop');
- const appdir=join(desktop,'out','DCH Local-win32-x64');
+ const appdir=process.argv[3]?resolve(process.argv[3]):join(desktop,'out','DCH Local-win32-x64');
  const {chromium}=createRequire(join(desktop,'package.json'))('@playwright/test');
  const root=fs.mkdtempSync(join(os.tmpdir(),'dch-goose15-'));
  const evidence=resolve('goose15-dch-evidence');fs.mkdirSync(evidence,{recursive:true});

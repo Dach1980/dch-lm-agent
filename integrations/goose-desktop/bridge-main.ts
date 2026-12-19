@@ -379,9 +379,10 @@ export function installDch(profile:string){
  ipcMain.handle('dch:report-ready',async(event,raw:unknown)=>{
   trusted(event)
   const {key,message}=z.object({key:keys,message:keys}).strict().parse(raw)
-  if(fs.existsSync(path.join(sessionDir(key),'revoked')))return false
+  if(fs.existsSync(path.join(sessionDir(key),'revoked')))return {ready:false,conflicts:[]}
   const report=localReports(sessionDir(key),key,()=>true).read('10'+digest(key+'\0'+message).slice(0,30))
-  return !!report?.sources.length
+  // This is the same message-bound check enforced again at export/publication.
+  return {ready:!!report?.sources.length,conflicts:report?contradictingTestCounts(report.answer,report.sources):[]}
  })
  ipcMain.handle('dch:github',async(event,raw:unknown)=>{
   const win=trusted(event)
