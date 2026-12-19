@@ -6,7 +6,30 @@ on:
 permissions:
   contents: read
 jobs:
+  contracts:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Validate scoped MCP and draft PR byte contracts
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'DCH dependencies failed' }
+          node integrations/goose-desktop/smoke-lesson.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Lesson MCP contract failed' }
+          node integrations/goose-desktop/smoke-lesson-pr.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Draft PR contract failed' }
+          node integrations/goose-desktop/smoke-model.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'LM Studio transport regression failed' }
   desktop:
+    # Only explicit diagnostics dispatches rebuild Rust after the first candidate.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

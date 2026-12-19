@@ -2,8 +2,18 @@ import {createHash} from 'node:crypto'
 import {parse,type DefaultTreeAdapterTypes as T} from 'parse5'
 import {createTwoFilesPatch} from 'diff'
 import {z} from 'zod'
+import {projectLink} from '../../src/main/github'
 
 export const lessonPath=z.string().regex(/^lessons\/(?:[a-z0-9][a-z0-9_-]*\/){0,4}[a-z0-9][a-z0-9_-]{1,110}\.html$/)
+// History accepts repository URLs and one unambiguous blob form. Slash-containing
+// refs must be URL encoded; the validated file portion can never select another repo.
+export function lessonGitHubLink(input:string){
+ const m=/^https:\/\/github\.com\/([A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+)\/blob\/([^/\s?#]+)\/(lessons\/[^?#\s]+)(?:#L\d+(?:-L\d+)?)?$/.exec(input)
+ if(!m||!lessonPath.safeParse(m[3]).success)return null
+ const repoUrl='https://github.com/'+m[1]+'/tree/'+m[2]
+ const link=projectLink(repoUrl)
+ return {repoUrl,file:m[3],link}
+}
 const action=z.object({section:z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,80}$/),anchor:z.string().min(8).max(2800),
  prose:z.array(z.string().trim().min(3).max(1600)).min(1).max(4),
  operation:z.enum(['replace','append'])}).strict()

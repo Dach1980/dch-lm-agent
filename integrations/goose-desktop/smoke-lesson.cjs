@@ -15,6 +15,9 @@ const esbuild=require('esbuild');
   esbuild.buildSync({stdin:{contents:`export * from './lesson-draft'; export * from './lesson-tools'; export * from './model-local'`,
     resolveDir:__dirname,loader:'ts'},bundle:true,platform:'node',format:'cjs',outfile:bundle});
   const lib=require(bundle);
+  assert.equal(lib.lessonGitHubLink('https://github.com/Fixture/school/blob/main/lessons/sample.html').repoUrl,'https://github.com/Fixture/school/tree/main');
+  assert.equal(lib.lessonGitHubLink('https://github.com/Fixture/school/blob/fix%2Fissue/lessons/sample.html#L15').link.branch,'fix/issue');
+  assert.ok(!lib.lessonGitHubLink('https://github.com/Fixture/school/blob/main/lessons/../outside.html'));
   const an='This paragraph describes a prediction.';
   const source='<!doctype html>\n<html lang="en"><head><link rel="alternate" hreflang="ru" href="ru.html"><script src="../scripts/lesson.js"></script></head><body>'+
     '<main><section id="intro"><p>'+an+'</p><p><a href="source.html">Do not remove the link.</a></p></section>'+

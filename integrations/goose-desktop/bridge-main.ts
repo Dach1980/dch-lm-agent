@@ -14,11 +14,11 @@ import {legacyHealth} from './legacy-health'
 import {localAddress,localModelGateway} from './model-local'
 import type {LessonTurn} from './lesson-tools'
 import {lessonPackage} from './lesson-pr'
-import {lessonPath} from './lesson-draft'
+import {lessonGitHubLink} from './lesson-draft'
 import {reportDelivery} from './report-delivery'
 
 declare const __GOOSE_DCH_BUILD__:{version:string;sha:string}
-type Scope=({kind:'public';url:string;grant:PublicGrant;directory:string}|{kind:'local';id:string})&{until:number}
+type Scope=({kind:'public';url:string;grant:PublicGrant;directory:string;lessonFile?:string}|{kind:'local';id:string})&{until:number}
 type Turn={key:string;goal:string;destination?:string;title:string;revision:string;sources:Fragment[];warnings:string[];read:number;omitted:number;kind:'public'|'local'|'none';noData:boolean}
 const keys=z.string().regex(/^[A-Za-z0-9_-]{1,120}$/)
 const urlRe=/https:\/\/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+(?:\/[^\s<>"'\x60,;)]*)?/gi
@@ -63,7 +63,6 @@ export function installDch(profile:string){
   return fetch(fixtureGit.url+dest.pathname+dest.search,init)
  }:fetch)
  const lessonActions=new Map<string,{attempt:string;draft?:Parameters<LessonTurn['onDraft']>[0];grant:PublicGrant;report?:string;ctl:AbortController}>()
- const latestReport=new Map<string,string>()
  const draftReplies=new Map<string,{key:string;draft:Parameters<LessonTurn['onDraft']>[0];grant:PublicGrant;expires:number}>()
  const attachments=new Map<string,{file:string;sender:number;until:number}>()
  const delivering=new Map<string,AbortController>()
@@ -102,9 +101,9 @@ export function installDch(profile:string){
   if(r.response!==0)return 'Отзыв отменён.'
   fs.mkdirSync(home,{recursive:true})
   save(path.join(home,'revoked'),1)
-  pending.get(key)?.abort(noAccess());delivering.get(key)?.abort(noAccess());turns.delete(key);lessonActions.get(key)?.ctl.abort();lessonActions.delete(key);latestReport.delete(key)
+  pending.get(key)?.abort(noAccess());delivering.get(key)?.abort(noAccess());turns.delete(key);lessonActions.get(key)?.ctl.abort();lessonActions.delete(key)
   for(const [id,d] of draftReplies)if(d.key===key)draftReplies.delete(id)
-  for(const entry of ['grant.json','reports12','projects11'])fs.rmSync(path.join(home,entry),{recursive:true,force:true})
+  for(const entry of ['grant.json','previous-report.json','reports12','projects11'])fs.rmSync(path.join(home,entry),{recursive:true,force:true})
   return 'Доступ отозван.'
  }
  const findPublic=async(win:BrowserWindow,current:Extract<Scope,{kind:'public'}>|undefined,url:string,text:string,signal:AbortSignal)=>{
@@ -175,7 +174,8 @@ export function installDch(profile:string){
   const {key,attempt,text}=z.object({key:keys,attempt:keys,text:z.string().max(40_000)}).strict().parse(raw)
   if(/^\/(?:revoke|отозвать)$/iu.test(text.trim()))return {notice:await revoke(win,key)}
   if(pending.has(key)||turns.has(key))throw Error('Чтение уже выполняется.')
-  const urls=repoUrls(text),current=scope(key),home=sessionDir(key)
+  for(const d of draftReplies.values())if(d.key===key)d.expires=0
+  const urls=repoUrls(text),requestedLesson=urls.length===1?lessonGitHubLink(urls[0]):null,current=scope(key),home=sessionDir(key)
   const files=[...text.matchAll(attachMarker)]
   const attachment=files.length===1?attachments.get(files[0][1]):undefined
   if(files.length&&(!attachment||attachment.sender!==event.sender.id||attachment.until<Date.now()))throw Error('Прикрепите файл заново.')
@@ -211,7 +211,7 @@ export function installDch(profile:string){
      sources:ctx.excerpts.map((x,i)=>({id:'s_'+digest(JSON.stringify(x)).slice(0,20),start:i,text:x.text,locator:x.locator})),
      warnings:ctx.warnings.slice(0,10)}
    }else if(urls.length||current?.kind==='public'){
-    const url=urls[0]??(current as Extract<Scope,{kind:'public'}>).url
+    const url=requestedLesson?.repoUrl??urls[0]??(current as Extract<Scope,{kind:'public'}>).url
     if(current?.kind==='public'){
      const link=projectLink(url)
      if(link.repo.toLowerCase()!==current.grant.repo.toLowerCase()||link.branch&&link.branch!==current.grant.branch)
@@ -219,7 +219,7 @@ export function installDch(profile:string){
     }
     const result=await findPublic(win,current?.kind==='public'?current:undefined,url,goal,abort.signal)
     if(!result)return {declined:true}
-    next=result.grantToSave;base=result.data
+    next={...result.grantToSave,lessonFile:requestedLesson?.file??current?.lessonFile};base=result.data
    }
    active(key);abort.signal.throwIfAborted()
    if(next){
@@ -230,8 +230,8 @@ export function installDch(profile:string){
    // never enter the lesson editor. The original evidence route is unchanged elsewhere.
    const publicScope=next?.kind==='public'?next:undefined
    const canReadLesson=publicScope&&publicScope.grant.repo.toLowerCase()==='dach1980/ai-research-dch-school'&&(!publicScope.directory||publicScope.directory==='lessons'||publicScope.directory.startsWith('lessons/'))
-   const linkedFile=publicScope&&new URL(urls[0]??publicScope.url).pathname.split('/').slice(4).join('/')
-   const explicitLesson=typeof linkedFile==='string'&&lessonPath.safeParse(linkedFile).success
+   const linkedFile=publicScope?.lessonFile
+   const explicitLesson=typeof linkedFile==='string'
    if(publicScope&&canReadLesson){
     const ctl=new AbortController(),action:{attempt:string;ctl:AbortController;draft?:Parameters<LessonTurn['onDraft']>[0];grant:PublicGrant;report?:string}={attempt,ctl,grant:publicScope.grant}
     lessonActions.set(key,action)
@@ -240,7 +240,7 @@ export function installDch(profile:string){
      signal:AbortSignal.any([ctl.signal,AbortSignal.timeout(480_000)]),opened:new Map(),budget:8,
      guard:()=>{active(key);if(lessonActions.get(key)!==action||publicScope.until<=Date.now())throw noAccess()},
      onDraft:d=>{action.draft=d},
-     onReport:()=>{const previous=latestReport.get(key);if(!previous)throw Error('Предыдущий подтверждённый локальный отчёт не найден в этой сессии.');action.report=previous}
+     onReport:()=>{const previous=keys.safeParse(read<string>(path.join(home,'previous-report.json')));if(!previous.success)throw Error('Предыдущий локальный отчёт не найден в этом чате.');action.report=previous.data}
     })
    }
    const data:Turn={...base,key,goal,noData:base.kind!=='none'&&!base.sources.length&&!(canReadLesson&&explicitLesson)}
@@ -281,7 +281,7 @@ export function installDch(profile:string){
   storage.save({id,revision:digest(JSON.stringify([t.revision,t.goal,t.sources,text])),createdAt:new Date().toISOString(),
    goal:t.goal,answer:text,status:'PARTIAL',model:modelUse?.returnedModel??(modelUse?'Не подтверждена; запрошена '+modelUse.requestedModel:model??'LM Studio'),sourceDestination:t.destination,requests:modelUse?.modelRequests,sources:t.sources,evidence:matched(text,t.sources),
    warnings:[...t.warnings,'Привязка к фрагментам не подтверждает истинность выводов модели.']},t.title,__GOOSE_DCH_BUILD__)
-  if(t.sources.length&&(!lesson?.draft)){if(latestReport.size>=50)latestReport.delete(latestReport.keys().next().value!);latestReport.set(key,message)}
+  if(t.sources.length&&!lesson?.draft)replace(path.join(sessionDir(key),'previous-report.json'),message)
   protocol('answer',t,modelUse)
   return true
  })
