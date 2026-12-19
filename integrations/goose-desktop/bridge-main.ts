@@ -35,6 +35,8 @@ const folderQuery=/^\/(?:folder|папка)(?:\s+|$)/iu
 const duration=24*60*60*1000
 const expiry=(t:number)=>new Date(t).toISOString()
 const repoUrls=(text:string)=>[...new Set((text.match(urlRe)??[]).map(u=>u.replace(/[.»”’]+$/,'')))]
+const issueUrl=(url:string)=>/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues(?:[/?#]|$)/i.test(url)
+const issueNotice='DCH не читает задачи GitHub (Issues) и их комментарии. Вставьте нужный текст в чат. Запрос к модели не отправлен.'
 const noAccess=()=>Error('Доступ к источнику отозван. Для нового запроса откройте новый чат.')
 function read<T>(file:string):T|undefined{
  try{const st=fs.lstatSync(file);if(!st.isFile()||st.isSymbolicLink()||st.size>170_000)throw Error('Локальные данные повреждены.');return JSON.parse(fs.readFileSync(file,'utf8'))}
@@ -191,7 +193,7 @@ export function installDch(profile:string){
   trusted(event)
   const {key,text}=z.object({key:keys,text:z.string().max(40_000)}).strict().parse(raw)
   const urls=repoUrls(text),folder=folderQuery.test(text.trim())||[...text.matchAll(attachMarker)].length>0
-  if(urls.length!==1&&!folder)return false
+  if(urls.some(issueUrl)||urls.length!==1&&!folder)return false
   if(fs.existsSync(path.join(sessionDir(key),'revoked')))return true
   const current=scope(key)
   if(folder)return !!current
@@ -203,8 +205,10 @@ export function installDch(profile:string){
   const {key,attempt,text}=z.object({key:keys,attempt:keys,text:z.string().max(40_000)}).strict().parse(raw)
   if(/^\/(?:revoke|отозвать)$/iu.test(text.trim()))return {notice:await revoke(win,key)}
   if(pending.has(key)||turns.has(key))throw Error('Чтение уже выполняется.')
+  const urls=repoUrls(text)
+  if(urls.some(issueUrl))return {notice:issueNotice}
   for(const d of draftReplies.values())if(d.key===key)d.expires=0
-  const urls=repoUrls(text),requestedLesson=urls.length===1?lessonGitHubLink(urls[0]):null,current=scope(key),home=sessionDir(key)
+  const requestedLesson=urls.length===1?lessonGitHubLink(urls[0]):null,current=scope(key),home=sessionDir(key)
   const files=[...text.matchAll(attachMarker)]
   const attachment=files.length===1?attachments.get(files[0][1]):undefined
   if(files.length&&(!attachment||attachment.sender!==event.sender.id||attachment.until<Date.now()))throw Error('Прикрепите файл заново.')

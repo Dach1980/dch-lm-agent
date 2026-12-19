@@ -1,5 +1,5 @@
 import MiniSearch from 'minisearch'
-import {projectLink,request,target} from '../../src/main/github'
+import {projectLink,projectGitHubError,request,target} from '../../src/main/github'
 import {snapshotHead,snapshotTree,snapshotBlob,type BlobEntry} from '../../src/main/github-snapshot'
 import {projectIndexOptions,rankProject,term,tokenize} from '../../src/main/project-retrieval'
 
@@ -22,13 +22,15 @@ function ranked<T extends {id:string;name:string;body:string}>(docs:T[],q:string
 // The trusted caller may invoke this only after named-repository consent.
 // No auto-selection of credentials or fallback to another host.
 export async function grantPublic(url:string,signal:AbortSignal,fetcher:typeof fetch=fetch):Promise<PublicGrant>{
- const link=projectLink(url),base=target({githubRepo:link.repo,githubBranch:link.branch??'main'})
- const data=await request(base,'',signal,undefined,fetcher)
- if(data?.private!==false||typeof data.full_name!=='string'||data.full_name.toLowerCase()!==link.repo.toLowerCase()||
-  typeof (link.branch??data.default_branch)!=='string')throw Error('Репозиторий не подтверждён как публичный.')
- const branch:string=link.branch??data.default_branch
- const head=await snapshotHead({githubRepo:data.full_name,githubBranch:branch},'',signal,fetcher)
- return {repo:data.full_name,branch,revision:head.rev,tree:head.tree}
+ try{
+  const link=projectLink(url),base=target({githubRepo:link.repo,githubBranch:link.branch??'main'})
+  const data=await request(base,'',signal,undefined,fetcher)
+  if(data?.private!==false||typeof data.full_name!=='string'||data.full_name.toLowerCase()!==link.repo.toLowerCase()||
+   typeof (link.branch??data.default_branch)!=='string')throw Error('Репозиторий не подтверждён как публичный.')
+  const branch:string=link.branch??data.default_branch
+  const head=await snapshotHead({githubRepo:data.full_name,githubBranch:branch},'',signal,fetcher)
+  return {repo:data.full_name,branch,revision:head.rev,tree:head.tree}
+ }catch(error){return projectGitHubError(error)}
 }
 
 const fileHint=(goal:string)=>[...(goal.replace(/https?:\/\/\S+/gi,'').match(/[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*\.(?:md|txt|rst|adoc)\b/gi)??[])][0]

@@ -14,6 +14,10 @@ const assert=require('node:assert/strict');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const bionic='https://github.com/Dach1980/bionic-personal-expert-ai';
 const second='https://github.com/jgm/pandoc';
+const nextQuestion='Что будет после четверга? Ответь контрольной фразой.';
+const nextAnswer='DCH_NEXT_QUESTION_FRIDAY';
+const issueLink=bionic+'/issues/1#issuecomment-123456';
+const issueNotice='DCH не читает задачи GitHub (Issues) и их комментарии. Вставьте нужный текст в чат. Запрос к модели не отправлен.';
 const preservePrompt='Сохрани предыдущий отчёт в репозитории проекта.';
 const goal='Изучи '+bionic+', проверь по docs/audit, что реально испытано по RAG и CAD, и подготовь отчёт с источниками.';
 const fileA='docs/audit/03_dynamic/08_OFFICE_BATCH_RESULTS_2026-12-04.md';
@@ -159,6 +163,7 @@ async function main(){
     assert.ok(/\/blob\/[a-f0-9]{40}\//.test(current)&&current.includes(follow),'Missing pinned new document');
    }
    assert.ok(!current.includes(absent),'negative case sent to the model');
+   assert.ok(!input.includes(issueLink),'unsupported issue sent to the model');
    if(preserving&&!follow){
     const prior=body.messages.slice(requestIndex+1).find(x=>x.role==='tool');
     const name='dchlesson__preview_previous_report';
@@ -177,7 +182,7 @@ async function main(){
     res.setHeader('content-type','application/json');
     return res.end(JSON.stringify({...id,object:'chat.completion',choices:[{index:0,message:{role:'assistant',...msg},finish_reason:prior?'stop':'tool_calls'}]}));
    }
-   const answer=(follow?report+'\n\nФайл уточнения: '+follow:audit?report+'\n\nРезультат первоначального аудита Bionic.':input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
+   const answer=(current.includes(nextQuestion)?nextAnswer:follow?report+'\n\nФайл уточнения: '+follow:audit?report+'\n\nРезультат первоначального аудита Bionic.':input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
    const base={id:'chatcmpl-fixture-'+requests.length,created:Math.floor(Date.now()/1000),model:modelId+'-returned'};
    if(body.stream){
     res.writeHead(200,{'content-type':'text/event-stream'});
@@ -304,6 +309,18 @@ async function main(){
   await page.getByText('LOCAL_DCH_OK',{exact:true}).last().waitFor({timeout:30000});
   if(fixtureError)throw fixtureError;
   await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:15000});
+  const beforeNext=requests.length;
+  const priorReply=await page.getByText('LOCAL_DCH_OK',{exact:true}).count();
+  await ask(nextQuestion);
+  await page.getByText(nextAnswer,{exact:true}).last().waitFor({timeout:30000});
+  await page.locator('button[aria-label="Stop"]:visible').waitFor({state:'hidden',timeout:15000});
+  assert.ok(requests.slice(beforeNext).some(b=>JSON.stringify(b.messages.filter(m=>m.role==='user').at(-1)).includes(nextQuestion)));
+  assert.equal(await page.getByText('LOCAL_DCH_OK',{exact:true}).count(),priorReply,'Previous answer repeated for another question');
+  const beforeIssue=requests.length;
+  await ask('Открой задачу GitHub и скажи, что в комментарии: '+issueLink);
+  await page.getByText(issueNotice,{exact:true}).last().waitFor({timeout:15000});
+  assert.equal(requests.length,beforeIssue,'Unsupported GitHub issue must not hit the model');
+  assert.equal(await page.getByText(nextAnswer,{exact:true}).count(),1);
   await ask('Дай длинный контрольный ответ');
   const normal=page.getByText('Открыть отчёт',{exact:true}).last();
   await normal.waitFor({timeout:30000});
@@ -541,7 +558,7 @@ async function main(){
   assert.equal(JSON.parse(fs.readFileSync(join(root,'lm-studio-v1.json'),'utf8')).model,preference.model);
   fs.writeFileSync(join(evidence,'runtime.json'),JSON.stringify({bionicRevision:scope.grant.revision,branch:scope.grant.branch,externalMcp:{externalMethods,externalCalls},
    quotes:chosen.map(s=>s.locator),modelFixtureRequests:requests.length,restart:true,negativeCase:true,immutable:true,legacyHealth:health,deliveryFixtureWrites:gitWrites,modelsFixture:[model9,model35],portablePath:true,isolatedAppProfile:true},null,2));
-  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1 deny_expansion=1 revoke=1 private_protocol=1 github_bytes=1 github_cancel=1 dch_dpapi=1 no_lms=1 model_9b_fixture=1 model_35b_fixture=1 ports_1234_1235=1 moved_drive=1 separate_app_profile=1 stale_config=1');
+  console.log('DCH_GOOSE15_DESKTOP_PASS real_github=1 pinned_quotes=2 no_tools=1 fresh_reply=1 issue_unsupported=1 decline=1 preview=1 normal_long=1 second_repo=1 model_fixture=1 restart=1 followup=2 negative=1 legacy_health=1 deny_expansion=1 revoke=1 private_protocol=1 github_bytes=1 github_cancel=1 dch_dpapi=1 no_lms=1 model_9b_fixture=1 model_35b_fixture=1 ports_1234_1235=1 moved_drive=1 separate_app_profile=1 stale_config=1');
  }catch(error){
   if(page){
    const dom=await page.locator('body').innerText({timeout:3000}).catch(()=>null);

@@ -26,6 +26,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'DCH dependencies failed' }
           node integrations/goose-desktop/smoke-school-source.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Scoped private school read contract failed' }
+          node integrations/goose-desktop/smoke-public-grant.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Public grant contract failed' }
           node integrations/goose-desktop/smoke-lesson.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Lesson MCP contract failed' }
           node integrations/goose-desktop/smoke-lesson-pr.cjs
@@ -157,6 +159,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'DCH bridge failed' }
           node integrations/goose-desktop/smoke-school-source.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Scoped private school read contract failed' }
+          node integrations/goose-desktop/smoke-public-grant.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Public grant contract failed' }
           node integrations/goose-desktop/smoke-lesson.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Lesson MCP contract failed' }
           node integrations/goose-desktop/smoke-lesson-pr.cjs
