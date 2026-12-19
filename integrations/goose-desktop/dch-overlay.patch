@@ -611,93 +611,56 @@ index b466e51..5ed80c7 100644
          {liveVoice && (
            <LiveVoiceButton
              availability={liveVoice.availability}
-diff --git a/ui/desktop/src/components/DchGitHubDelivery.tsx b/ui/desktop/src/components/DchGitHubDelivery.tsx
+diff --git a/ui/desktop/src/components/DchLessonResult.tsx b/ui/desktop/src/components/DchLessonResult.tsx
 new file mode 100644
-index 0000000..711f138
+index 0000000..a235224
 --- /dev/null
-+++ b/ui/desktop/src/components/DchGitHubDelivery.tsx
-@@ -0,0 +1,68 @@
-+import {useState,useRef} from 'react';
-+import {Button} from './ui/button';
-+import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog';
-+import type {DchDeliveryAction,DchDeliveryDefaults,DchDeliveryPreview,DchDeliveryResult} from '../preload';
-+
-+export function DchGitHubDelivery({sessionId,messageId}:{sessionId:string;messageId:string}){
-+ const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[destination,setDestination]=useState('');
-+ const [authorized,setAuthorized]=useState(false),[preview,setPreview]=useState<DchDeliveryPreview|null>(null);
-+ const [result,setResult]=useState<DchDeliveryResult|null>(null),[error,setError]=useState('');
-+ const secret=useRef<HTMLInputElement>(null);
-+ const main=window.electron;
-+ const key={key:sessionId,message:messageId};
-+ const call=async<T,>(action:DchDeliveryAction)=>await main.dchGitHub(action) as T;
-+ const run=async(fn:()=>Promise<void>)=>{
-+  if(busy)return;
-+  setBusy(true);setError('');
-+  try{await fn();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
-+ };
-+ return <>
-+  <button type="button" onClick={()=>void run(async()=>{
-+   const saved=await call<DchDeliveryDefaults>({...key,action:'defaults'});
-+   setDestination(saved.destination);setAuthorized(saved.authorized);setPreview(null);setResult(null);setOpen(true);
-+  })}>Сохранить в GitHub</button>
-+  {!open&&error&&<p role="status">{error}</p>}
-+  <Dialog open={open} onOpenChange={show=>{if(!busy){setOpen(show);setPreview(null);if(secret.current)secret.current.value='';}}}>
-+   <DialogContent className="max-w-3xl max-h-[86vh] overflow-auto">
-+    <DialogHeader><DialogTitle>Сохранить отчёт в GitHub</DialogTitle>
-+      <DialogDescription>Исходный отчёт не меняется. Запись только после проверки текста и отдельного подтверждения.</DialogDescription>
-+    </DialogHeader>
-+    <label className="grid gap-1">Ссылка на репозиторий или ветку GitHub
-+      <input type="url" aria-label="Назначение GitHub" className="rounded border bg-background-primary p-2" value={destination}
-+        disabled={busy} onChange={event=>{setDestination(event.target.value);setPreview(null);setResult(null);}}
-+        placeholder="https://github.com/owner/repo/tree/branch"/>
-+    </label>
-+    {!authorized ? <div className="grid gap-2">
-+      <label className="grid gap-1">Персональный ключ GitHub (Contents: Read and write)
-+        <input ref={secret} type="password" aria-label="Ключ GitHub" autoComplete="off" className="rounded border bg-background-primary p-2"/>
-+      </label>
-+      <Button disabled={busy} onClick={()=>void run(async()=>{
-+        const token=secret.current?.value.trim()??'';if(secret.current)secret.current.value='';
-+        await call({action:'auth',token});setAuthorized(true);setPreview(null);
-+      })}>Сохранить ключ на этом ПК</Button>
-+    </div> : <div className="flex flex-wrap gap-2">
-+      <Button disabled={busy||!destination.trim()} onClick={()=>void run(async()=>{
-+        setPreview(null);setResult(null);
-+        setPreview(await call<DchDeliveryPreview>({...key,action:'preview',url:destination.trim()}));
-+      })}>Проверить назначение и текст</Button>
-+      <Button variant="ghost" disabled={busy} onClick={()=>void run(async()=>{
-+        await call({action:'forget'});setAuthorized(false);setPreview(null);setResult(null);
-+      })}>Забыть ключ GitHub</Button>
-+    </div>}
-+    {preview&&<section aria-label="Точные данные публикации" className="grid gap-2">
-+     <p>{preview.destination.githubRepo} · {preview.visibility} · {preview.destination.githubBranch}</p>
-+     <p>{preview.path}</p><p className="break-all">SHA-256: {preview.digest}</p>
-+     <pre className="max-h-64 overflow-auto whitespace-pre-wrap border rounded p-2">{preview.body}</pre>
-+     <Button disabled={busy} onClick={()=>void run(async()=>{
-+      setResult(await call<DchDeliveryResult|null>({...key,action:'commit',preview:preview.id,digest:preview.digest}));
-+      setPreview(null);
-+     })}>Подтвердить версию отчёта</Button>
-+    </section>}
-+    {result&&<div role="status" className="break-all">Файл сохранён. SHA: {result.sha}<br/>
-+     <button type="button" className="underline" onClick={()=>void main.openExternal(result.url)}>{result.url}</button>
-+    </div>}
-+    {error&&<p role="status" className="break-words">{error}</p>}
-+   </DialogContent>
-+  </Dialog>
-+ </>;
++++ b/ui/desktop/src/components/DchLessonResult.tsx
+@@ -0,0 +1,30 @@
++import {useEffect,useState} from 'react';
++import type {DchLessonDraft,DchLessonReceipt} from '../preload';
++export default function DchLessonResult({sessionId,messageId}:{sessionId:string;messageId:string}){
++ const [draft,setDraft]=useState<DchLessonDraft|null>(null);
++ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[receipt,setReceipt]=useState<DchLessonReceipt|null>(null);
++ useEffect(()=>{
++  let live=true;
++  const refresh=()=>void window.electron.dchLessonResult({key:sessionId,message:messageId}).then(d=>{if(live)setDraft(d);}).catch(()=>{if(live)setDraft(null);});
++  refresh();
++  const off=window.electron.onDchDraft(d=>{if(d.key===sessionId&&d.message===messageId)refresh();});
++  return()=>{live=false;off();};
++ },[sessionId,messageId]);
++ if(!draft)return null;
++ return <details className="mt-2 p-2 rounded border">
++  <summary>Черновик изменений урока · не опубликован</summary>
++  <p>{draft.destination} (public) · {draft.branch} → {draft.base}</p>
++  <p>{draft.path}</p>
++  <pre className="overflow-auto max-h-96 whitespace-pre-wrap">{draft.diff}</pre>
++  <p className="break-all">SHA-256: {draft.digest}</p>
++  {!receipt&&draft.canSubmit&&<button type="button" className="underline" disabled={busy} onClick={()=>{
++   setBusy(true);setError('');
++   void window.electron.dchLessonPr({key:sessionId,message:messageId,digest:draft.digest}).then(setReceipt)
++    .catch(e=>setError(String(e?.message??e))).finally(()=>setBusy(false));
++  }}>Создать черновой PR в GitHub</button>}
++  {receipt&&<div role="status">Черновик PR · {receipt.sha}<br/>
++    <button className="underline" type="button" onClick={()=>void window.electron.openExternal(receipt.url)}>{receipt.url}</button>
++  </div>}
++  {error&&<p role="status">{error}</p>}
++ </details>;
 +}
 diff --git a/ui/desktop/src/components/GooseMessage.tsx b/ui/desktop/src/components/GooseMessage.tsx
-index 0de588c..5bb59d1 100644
+index 0de588c..48d760d 100644
 --- a/ui/desktop/src/components/GooseMessage.tsx
 +++ b/ui/desktop/src/components/GooseMessage.tsx
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
 -import { memo, useMemo, useRef } from 'react';
 +import { memo, useEffect, useMemo, useRef, useState } from 'react';
  import { AlertTriangle } from 'lucide-react';
++import DchLessonResult from './DchLessonResult';
 +import {DchGitHubDelivery} from './DchGitHubDelivery';
  import ImagePreview from './ImagePreview';
  import { formatMessageTimestamp } from '../utils/timeUtils';
  import MarkdownContent from './MarkdownContent';
-@@ -73,6 +74,28 @@ function GooseMessage({
+@@ -73,6 +75,28 @@ function GooseMessage({
    const displayText = isOutputTokenLimitFallback ? '' : textContent;
    const imagePaths = isOutputTokenLimitFallback ? [] : allImagePaths;
    const thinkingContent = isOutputTokenLimitFallback ? null : getThinkingContent(message);
@@ -726,7 +689,13 @@ index 0de588c..5bb59d1 100644
  
    const timestamp = useMemo(() => formatMessageTimestamp(message.created), [message.created]);
    const toolRequests = getToolRequests(message);
-@@ -140,7 +163,23 @@ function GooseMessage({
+@@ -136,11 +160,28 @@ function GooseMessage({
+           </div>
+         )}
+ 
+-        {(displayText.trim() || imagePaths.length > 0) && (
++        {message.id && message.role === 'assistant' && <DchLessonResult sessionId={sessionId} messageId={message.id} />}
++    {(displayText.trim() || imagePaths.length > 0) && (
            <div className="flex flex-col group">
              {displayText.trim() && (
                <div ref={contentRef} className="agent-message-bubble w-full" dir={messageDir}>
@@ -1047,10 +1016,10 @@ index 28a88a4..9775651 100644
      '127.0.0.1',
      '--port',
 diff --git a/ui/desktop/src/main.ts b/ui/desktop/src/main.ts
-index 6ee6ff8..454301a 100644
+index 6ee6ff8..308589c 100644
 --- a/ui/desktop/src/main.ts
 +++ b/ui/desktop/src/main.ts
-@@ -180,6 +180,40 @@ function translateMenuLabels(items: MenuItem[]): void {
+@@ -180,6 +180,42 @@ function translateMenuLabels(items: MenuItem[]): void {
    }
  }
  
@@ -1072,7 +1041,9 @@ index 6ee6ff8..454301a 100644
 +process.env.GOOSE_TELEMETRY_OFF = '1';
 +process.env.GOOSE_DISABLE_AUTO_DOWNLOAD = '1';
 +delete process.env.GOOSE_ALLOWLIST;
-+const dchModelReady: Promise<{ host: string; placeholder: string; token: string } | undefined> =
++delete process.env.DCH_LESSON_PORT;
++delete process.env.DCH_LESSON_TOKEN;
++const dchModelReady: Promise<{ host: string; placeholder: string; token: string; lessonPort:number; lessonToken:string } | undefined> =
 +  app.isPackaged ? require(path.join(process.resourcesPath, 'bin', 'dch-main.cjs')).installDch(dchData) : Promise.resolve(undefined);
 +app.whenReady().then(() => {
 +  for (const partition of [session.defaultSession, session.fromPartition('persist:goose')]) {
@@ -1091,7 +1062,7 @@ index 6ee6ff8..454301a 100644
  // Settings management
  const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
  const STARTUP_LOGS_DIR = path.join(app.getPath('userData'), 'logs', 'startup');
-@@ -302,7 +336,7 @@ if (started) app.quit();
+@@ -302,7 +338,7 @@ if (started) app.quit();
  // The installer's shortcuts carry this AppUserModelID (electron-builder appId). The running app
  // must use the same one so Windows groups it with them on the taskbar and shows its notifications.
  if (process.platform === 'win32') {
@@ -1100,7 +1071,7 @@ index 6ee6ff8..454301a 100644
  }
  
  // Certificate trust for active backend leases. Renderer requests and
-@@ -421,7 +455,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
+@@ -421,7 +457,7 @@ if (process.env.ENABLE_PLAYWRIGHT) {
  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
    // Development mode - force registration
    console.log('[Main] Development mode: Forcing protocol registration for goose://');
@@ -1109,7 +1080,7 @@ index 6ee6ff8..454301a 100644
  
    if (process.platform === 'darwin') {
      try {
-@@ -436,7 +470,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+@@ -436,7 +472,7 @@ if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
    }
  } else {
    // Production mode - normal registration
@@ -1118,7 +1089,7 @@ index 6ee6ff8..454301a 100644
  }
  
  // Apply single instance lock on Windows and Linux where it's needed for deep links
-@@ -848,81 +882,8 @@ interface ExternalBackend {
+@@ -848,81 +884,8 @@ interface ExternalBackend {
    workingDir?: string;
  }
  
@@ -1202,7 +1173,7 @@ index 6ee6ff8..454301a 100644
  
  let appConfig = {
    GOOSE_DEFAULT_PROVIDER: defaultProvider,
-@@ -1057,7 +1018,7 @@ const createChat = async (
+@@ -1057,7 +1020,7 @@ const createChat = async (
    }
  
    const serverSecret = externalBackend ? externalBackend.secret : GENERATED_SECRET;
@@ -1211,7 +1182,7 @@ index 6ee6ff8..454301a 100644
    let gooseServeLease: GooseServeLease | null = null;
  
    if (externalBackend) {
-@@ -1154,12 +1115,14 @@ const createChat = async (
+@@ -1154,12 +1117,14 @@ const createChat = async (
  
      let gooseServeResult: Awaited<ReturnType<typeof startGooseServe>>;
      try {
@@ -1222,15 +1193,15 @@ index 6ee6ff8..454301a 100644
          tls: true,
          env: {
            GOOSE_PATH_ROOT: appConfig.GOOSE_PATH_ROOT as string | undefined,
-+          ...(connector ? {LMSTUDIO_HOST:connector.host, LMSTUDIO_API_KEY:connector.token, GOOSE_MODEL:connector.placeholder} : {}),
++          ...(connector ? {LMSTUDIO_HOST:connector.host, LMSTUDIO_API_KEY:connector.token, GOOSE_MODEL:connector.placeholder, DCH_LESSON_PORT:String(connector.lessonPort), DCH_LESSON_TOKEN:connector.lessonToken} : {}),
          },
          loginShellPath,
          isPackaged: app.isPackaged,
 diff --git a/ui/desktop/src/preload.ts b/ui/desktop/src/preload.ts
-index efa7a5d..1031021 100644
+index efa7a5d..223cc85 100644
 --- a/ui/desktop/src/preload.ts
 +++ b/ui/desktop/src/preload.ts
-@@ -41,6 +41,12 @@ function parseLocalStorageValue<K extends SettingKey>(
+@@ -41,6 +41,14 @@ function parseLocalStorageValue<K extends SettingKey>(
    }
  }
  
@@ -1239,11 +1210,13 @@ index efa7a5d..1031021 100644
 +  ({key:string;message:string}&({action:'defaults'}|{action:'preview';url:string}|{action:'commit';preview:string;digest:string}));
 +export type DchDeliveryPreview={id:string;destination:{githubRepo:string;githubBranch:string};visibility:string;path:string;body:string;digest:string};
 +export type DchDeliveryResult={status:'PUBLISHED'|'ALREADY_EXISTS';url:string;sha:string};
++export type DchLessonDraft={path:string;diff:string;digest:string;destination:string;base:string;branch:string;canSubmit:boolean};
++export type DchLessonReceipt={url:string;sha:string;branch:string};
 +export type DchDeliveryDefaults={destination:string;authorized:boolean};
  interface NotificationData {
    title: string;
    body: string;
-@@ -100,6 +106,18 @@ export interface CreateChatWindowOptions {
+@@ -100,6 +108,22 @@ export interface CreateChatWindowOptions {
  
  // Define the API types in a single place
  type ElectronAPI = {
@@ -1257,12 +1230,16 @@ index efa7a5d..1031021 100644
 +  dchModelBegin: (attempt:string) => Promise<string>;
 +  dchAttachment: () => Promise<{id:string;name:string;image?:string}|null>;
 +  dchGitHub: (data:DchDeliveryAction) => Promise<DchDeliveryPreview|DchDeliveryResult|DchDeliveryDefaults|null>;
++  dchLessonResult: (data:{key:string;message:string})=>Promise<DchLessonDraft|null>;
++  dchLessonPr:(data:{key:string;message:string;digest:string})=>Promise<DchLessonReceipt|null>;
++  onDchDraft: (fn:(data:{key:string;message:string})=>void)=>()=>void;
++  onDchReportPreview: (fn:(data:{key:string;message:string})=>void)=>()=>void;
 +  dchReportReady: (data: { key: string; message: string }) => Promise<boolean>;
 +  dchReport: (data: { key: string; message: string; action: 'md'|'docx'|'report'|'blind'|'revoke' }) => Promise<string | null>;
    platform: string;
    arch: string;
    reactReady: () => void;
-@@ -195,6 +213,18 @@ type AppConfigAPI = {
+@@ -195,6 +219,30 @@ type AppConfigAPI = {
  };
  
  const electronAPI: ElectronAPI = {
@@ -1276,6 +1253,18 @@ index efa7a5d..1031021 100644
 +  dchModelBegin: attempt => ipcRenderer.invoke('dch:model-begin',attempt),
 +  dchAttachment: () => ipcRenderer.invoke('dch:attachment'),
 +  dchGitHub: data => ipcRenderer.invoke('dch:github',data),
++  dchLessonResult: data => ipcRenderer.invoke('dch:lesson-result',data),
++  dchLessonPr: data => ipcRenderer.invoke('dch:lesson-pr',data),
++  onDchDraft: fn => {
++    const listener = (_event: unknown,data:{key:string;message:string})=>fn(data);
++    ipcRenderer.on('dch:lesson-draft',listener);
++    return ()=>{ipcRenderer.off('dch:lesson-draft',listener);};
++  },
++  onDchReportPreview: fn => {
++    const listener = (_event: unknown,data:{key:string;message:string})=>fn(data);
++    ipcRenderer.on('dch:report-preview',listener);
++    return ()=>{ipcRenderer.off('dch:report-preview',listener);};
++  },
 +  dchReportReady: (data) => ipcRenderer.invoke('dch:report-ready', data),
 +  dchReport: (data) => ipcRenderer.invoke('dch:report', data),
    platform: process.platform,

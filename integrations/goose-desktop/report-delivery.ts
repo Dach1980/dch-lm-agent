@@ -4,6 +4,7 @@ import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {z} from 'zod'
 import {projectLink,request,target} from '../../src/main/github'
+import {lessonPackage,publishLessonDraft} from './lesson-pr'
 import {cleanReport,type ProjectReport} from '../../src/main/project-report'
 import {deliverProjectReport,type BranchTarget,type RemotePackage} from '../../src/main/project-delivery'
 
@@ -60,6 +61,20 @@ export function reportDelivery(root:string,fetcher:typeof fetch=fetch){
  return {
   auth,
   forget(){invalidate();fs.rmSync(secret,{force:true})},
+  async lessonDraft(raw:Parameters<typeof lessonPackage>[0],digest:string,confirm:(p:ReturnType<typeof lessonPackage>)=>Promise<boolean>,
+   scopeGuard:()=>void,signal:AbortSignal){
+   const p=lessonPackage(raw),token=load(),authEpoch=epoch
+   const guard=()=>{
+    scopeGuard();signal.throwIfAborted()
+    if(epoch!==authEpoch)throw Error('Ключ или область доступа изменились.')
+   }
+   guard()
+   if(!token)throw Error('Для черновика PR нужен сохранённый ключ GitHub с Contents и Pull requests: Read and write.')
+   if(digest!==p.digest)throw Error('Черновик изменился. Откройте свежий diff.')
+   if(!await confirm(p))return null
+   guard()
+   return await publishLessonDraft(raw,digest,token,guard,signal,fetcher)
+  },
   defaults(work:Workspace){work.guard();return {destination:work.defaultDestination,authorized:!!load()}},
   async preview(windowId:number,key:string,message:string,url:string,work:Workspace){
    work.guard()

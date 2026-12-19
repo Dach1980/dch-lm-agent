@@ -1,0 +1,192 @@
+[
+  {
+    "file": "a-11-1-2-les-a-0189.html",
+    "stage": "before",
+    "width": 390,
+    "overflow": false,
+    "h1": "Якорные объяснения (Anchors)",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": true
+  },
+  {
+    "file": "a-11-1-2-les-a-0189.html",
+    "stage": "before",
+    "width": 1440,
+    "overflow": false,
+    "h1": "Якорные объяснения (Anchors)",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": true
+  },
+  {
+    "file": "a-11-1-2-les-a-0189.html",
+    "stage": "text",
+    "width": 390,
+    "overflow": false,
+    "h1": "Якорные объяснения (Anchors)",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": true
+  },
+  {
+    "file": "a-11-1-2-les-a-0189.html",
+    "stage": "text",
+    "width": 1440,
+    "overflow": false,
+    "h1": "Якорные объяснения (Anchors)",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": true
+  },
+  {
+    "file": "a-11-1-2-les-a-0189.html",
+    "stage": "svg",
+    "width": 390,
+    "overflow": false,
+    "h1": "Якорные объяснения (Anchors)",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": true
+  },
+  {
+    "file": "a-11-1-2-les-a-0189.html",
+    "stage": "svg",
+    "width": 1440,
+    "overflow": false,
+    "h1": "Якорные объяснения (Anchors)",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": true
+  },
+  {
+    "file": "a-11-1-1-les-a-0188.html",
+    "stage": "before",
+    "width": 390,
+    "overflow": false,
+    "h1": "Объяснения на основе правил",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": false
+  },
+  {
+    "file": "a-11-1-1-les-a-0188.html",
+    "stage": "before",
+    "width": 1440,
+    "overflow": false,
+    "h1": "Объяснения на основе правил",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": false
+  },
+  {
+    "file": "a-11-1-1-les-a-0188.html",
+    "stage": "text",
+    "width": 390,
+    "overflow": false,
+    "h1": "Объяснения на основе правил",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": false
+  },
+  {
+    "file": "a-11-1-1-les-a-0188.html",
+    "stage": "text",
+    "width": 1440,
+    "overflow": false,
+    "h1": "Объяснения на основе правил",
+    "languages": [
+      "ru",
+      "en",
+      "zh-Hans"
+    ],
+    "brokenImages": [],
+    "errors": [],
+    "blocked": [
+      "fonts.googleapis.com"
+    ],
+    "missing": [],
+    "threshold": false
+  }
+]

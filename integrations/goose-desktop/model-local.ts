@@ -1,11 +1,12 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
+import {allowedToolName,serveLesson,type LessonTurn} from './lesson-tools'
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 
 type Loaded={id:string;label:string}
 type Selection={url:string;model:string}
-type Active=Selection&{attempt:string;returned:Set<string>;requests:number;failed:boolean;seen:Set<string>;controller:AbortController}
+type Active=Selection&{lesson?:{key:string;scope:LessonTurn};attempt:string;returned:Set<string>;requests:number;failed:boolean;seen:Set<string>;controller:AbortController}
 export type ModelStatus={url:string;models:Loaded[];selected:string|null;reason:string|null}
 const ports=['http://127.0.0.1:1234','http://127.0.0.1:1235']
 const validId=(x:unknown):x is string=>typeof x==='string'&&/^[\p{L}\p{N}][\p{L}\p{N}_.:/@+ -]{0,179}$/u.test(x)&&!/(?:embedding|(?:^|[-_])embed(?:[-_]|$)|^(?:github_pat_|gh[pousr]_|sk-))/i.test(x)
@@ -55,6 +56,7 @@ async function loaded(url:string,signal:AbortSignal):Promise<Loaded[]>{
 const cleanId=(x:unknown):string|null=>validId(x)?x:null
 export function localModelGateway(root:string,fixture?:string){
  const file=path.join(root,'lm-studio-v1.json'),token=randomBytes(32).toString('hex')
+ const lessonToken=randomBytes(32).toString('hex')
  const placeholder='dch-unselected-'+randomBytes(8).toString('hex')
  let saved:{url?:string;model?:string;manual?:boolean}={}
  try{
@@ -96,6 +98,16 @@ export function localModelGateway(root:string,fixture?:string){
  const server=http.createServer(async(req,res)=>{
   let forwarding:Active|undefined
   try{
+   const lessonMatch=/^\/dch-lesson\/([A-Za-z0-9_-]{1,120})$/.exec(req.url??'')
+   if(lessonMatch){
+    const auth=Buffer.from(req.headers.authorization??''),want=Buffer.from('Bearer '+lessonToken)
+    if(req.method!=='POST'||req.headers.origin!==undefined||auth.length!==want.length||!timingSafeEqual(auth,want))
+     return reply(res,403,{error:'DCH_LESSON_ACCESS_DENIED'})
+    const message=JSON.parse((await collect(req,240_000)).toString('utf8'))
+    const scope=active?.lesson
+    await serveLesson(req,res,scope?.key===lessonMatch[1]?scope.scope:undefined,message)
+    return
+   }
    if(req.method==='GET'&&req.url==='/v1/models'){
     const state=active?{models:[{id:active.model}]}:await status()
     return reply(res,200,{object:'list',data:state.models.map(x=>({id:x.id,object:'model',owned_by:'lmstudio'}))})
@@ -108,7 +120,11 @@ export function localModelGateway(root:string,fixture?:string){
    const raw=await collect(req,6_000_000),body=JSON.parse(raw.toString('utf8'))
    const fingerprint=createHash('sha256').update(raw).digest('hex')
    if(turn.seen.has(fingerprint))return reply(res,409,{error:{message:'Повтор запроса требует действия пользователя.'}})
-   if(body?.model!==turn.model||body.tools?.length||body.functions?.length||body.tool_choice&&body.tool_choice!=='none')
+   const provided=body?.tools
+   if(body?.model!==turn.model||body.functions?.length||
+    provided!==undefined&&(!Array.isArray(provided)||provided.length>3||provided.some((t:any)=>t.type!=='function'||!allowedToolName(t.function?.name)))||
+    body.tool_choice&&body.tool_choice!=='none'&&body.tool_choice!=='auto'||
+    turn.requests>= (turn.lesson?7:2))
     return reply(res,403,{error:{message:'DCH: запрос не совпадает с выбранной моделью или содержит инструменты.'}})
    const signal=AbortSignal.any([turn.controller.signal,AbortSignal.timeout(480_000)])
    // Check loaded state again immediately before generation, not merely a downloaded entry.
@@ -116,7 +132,12 @@ export function localModelGateway(root:string,fixture?:string){
     return reply(res,409,{error:{message:'Модель выгружена. Загрузите её в LM Studio и повторите вопрос.'}})
    signal.throwIfAborted()
    turn.seen.add(fingerprint);turn.requests++;forwarding=turn
-   const upstream=await direct(turn.url,'/v1/chat/completions','POST',raw,signal)
+   if(!turn.lesson){delete body.tools;delete body.tool_choice}
+   else if(Array.isArray(body.tools)&&turn.lesson.scope.directory==='__out_of_scope__'){
+    body.tools=body.tools.filter((t:any)=>t.function.name==='dchlesson__preview_previous_report')
+    if(!body.tools.length){delete body.tools;delete body.tool_choice}
+   }
+   const upstream=await direct(turn.url,'/v1/chat/completions','POST',Buffer.from(JSON.stringify(body)),signal)
    res.on('close',()=>upstream.destroy())
    const code=upstream.statusCode??502
    if(code!==200){turn.failed=true;upstream.resume();return reply(res,409,{error:{message:'LM Studio отклонила запрос. Проверьте состояние модели и повторите действие.'}})}
@@ -143,8 +164,8 @@ export function localModelGateway(root:string,fixture?:string){
   }catch{if(forwarding)forwarding.failed=true;if(!res.headersSent)reply(res,409,{error:{message:'Потеряно подключение к LM Studio. Повторите вручную.'}});else res.destroy()}
  })
  return {
-  ready:new Promise<{host:string;placeholder:string;token:string}>((ok,fail)=>{
-   server.once('error',fail);server.listen(0,'127.0.0.1',()=>{const a=server.address();if(typeof a==='object'&&a)ok({host:'http://127.0.0.1:'+a.port,placeholder,token})})
+  ready:new Promise<{host:string;placeholder:string;token:string;lessonPort:number;lessonToken:string}>((ok,fail)=>{
+   server.once('error',fail);server.listen(0,'127.0.0.1',()=>{const a=server.address();if(typeof a==='object'&&a)ok({host:'http://127.0.0.1:'+a.port,placeholder,token,lessonPort:a.port,lessonToken})})
    server.unref()
   }),
   status,
@@ -172,6 +193,10 @@ export function localModelGateway(root:string,fixture?:string){
    if(!saved.manual&&saved.url!==s.url)save({url:s.url,manual:false})
    active={attempt,url:s.url,model:s.selected,returned:new Set(),requests:0,failed:false,seen:new Set(),controller:new AbortController()}
    return s.selected
+  },
+  permitLessons(attempt:string,key:string,scope:LessonTurn){
+   if(active?.attempt!==attempt)throw Error('Запрос уже не активен.')
+   active.lesson={key,scope}
   },
   finish(attempt:string){
    if(active?.attempt!==attempt)return undefined
