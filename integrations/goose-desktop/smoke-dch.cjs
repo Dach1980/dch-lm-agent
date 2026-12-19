@@ -274,7 +274,6 @@ async function main(){
   const details=auditDetails();
   const actions=details.getByRole('group',{name:'Действия с отчётом'});
   const size={width,height,deviceScaleFactor:scale,mobile:false};
-  await cdp.send('Emulation.setDeviceMetricsOverride',size);
   const label=theme+'-'+width+'-cdp-'+Math.round(100*scale);
   try{
    const summary=details.locator('summary').first();
@@ -282,6 +281,15 @@ async function main(){
    await page.mouse.move(1,1);
    const states=[];
    for(const at of ['top','bottom']){
+    // Keep metrics and capture on one CDP session. Playwright page.screenshot()
+    // temporarily changes its own viewport and can reset the target's override.
+    await cdp.send('Emulation.setDeviceMetricsOverride',size);
+    await page.waitForFunction(({width,height,deviceScaleFactor})=>
+     innerWidth===width&&innerHeight===height&&Math.abs(devicePixelRatio-deviceScaleFactor)<0.02,
+     size,{timeout:5000}).catch(async cause=>{
+      const measured=await page.evaluate(()=>({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,visualScale:visualViewport?.scale}));
+      throw Error('Device metrics did not settle: '+JSON.stringify({label,at,requested:size,measured}),{cause});
+     });
     const snapshot=await actions.evaluate(async(node,at)=>{
      let viewport=node.parentElement;
      while(viewport&&!(getComputedStyle(viewport).overflowY.match(/auto|scroll/)&&viewport.scrollHeight>viewport.clientHeight+30))viewport=viewport.parentElement;
@@ -305,7 +313,7 @@ async function main(){
     },at);
     assert.equal(snapshot.position,'sticky');
     assert.equal(snapshot.width,width);assert.equal(snapshot.height,height);
-    assert.ok(Math.abs(snapshot.scale-scale)<0.02);
+    assert.ok(Math.abs(snapshot.scale-scale)<0.02,JSON.stringify({label,at,snapshot}));
     assert.equal(snapshot.checks.length,3);
     assert.ok(snapshot.checks.every(v=>v.shown&&v.border),JSON.stringify(snapshot));
     if(at==='bottom'){
@@ -313,7 +321,10 @@ async function main(){
      assert.ok(Math.abs(snapshot.barY-snapshot.viewportY)<12,'Toolbar is not sticky: '+JSON.stringify(snapshot));
     }
     states.push(snapshot);
-    await page.screenshot({path:join(evidence,'dch16-report-'+label+'-'+at+'.png')});
+    const {data}=await cdp.send('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false});
+    const png=Buffer.from(data,'base64');
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[Math.round(width*scale),Math.round(height*scale)]);
+    fs.writeFileSync(join(evidence,'dch16-report-'+label+'-'+at+'.png'),png);
    }
    fs.writeFileSync(join(evidence,'dch16-report-'+label+'.json'),JSON.stringify(states,null,2));
   }finally{await cdp.send('Emulation.clearDeviceMetricsOverride');await cdp.detach();}
