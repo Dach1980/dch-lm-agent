@@ -100,10 +100,15 @@ export function localModelGateway(root:string,fixture?:string){
   try{
    const lessonMatch=/^\/dch-lesson\/([A-Za-z0-9_-]{1,120})$/.exec(req.url??'')
    if(lessonMatch){
+    if(fixtureUrl)res.once('finish',()=>console.info('DCH16_MCP_HTTP', req.method, res.statusCode))
     const auth=Buffer.from(req.headers.authorization??''),want=Buffer.from('Bearer '+lessonToken)
     if(req.method!=='POST'||req.headers.origin!==undefined||auth.length!==want.length||!timingSafeEqual(auth,want))
      return reply(res,403,{error:'DCH_LESSON_ACCESS_DENIED'})
     const message=JSON.parse((await collect(req,240_000)).toString('utf8'))
+    if(fixtureUrl&&typeof message?.method==='string'){
+     const method=['initialize','notifications/initialized','tools/list','tools/call'].includes(message.method)?message.method:'other'
+     console.info('DCH16_MCP_METHOD',method)
+    }
     const scope=active?.lesson
     await serveLesson(req,res,scope?.key===lessonMatch[1]?scope.scope:undefined,message)
     return
@@ -126,6 +131,13 @@ export function localModelGateway(root:string,fixture?:string){
     body.tool_choice&&body.tool_choice!=='none'&&body.tool_choice!=='auto'||
     turn.requests>= (turn.lesson?7:2))
     return reply(res,403,{error:{message:'DCH: запрос не совпадает с выбранной моделью или содержит инструменты.'}})
+   // A scoped request must not silently degrade into chat without the native MCP lease.
+   const required=turn.lesson?(turn.lesson.scope.directory==='__out_of_scope__'
+    ?['dchlesson__preview_previous_report']:['dchlesson__read_lesson','dchlesson__draft_lesson']):[]
+   if(required.some(name=>!provided?.some((tool:any)=>tool.function.name===name))){
+    if(fixtureUrl)console.info('DCH16_MCP_NOT_ADVERTISED',provided?.map((t:any)=>t.function.name).join(',')||'none')
+    return reply(res,503,{error:{message:'DCH: инструменты для этого запроса не подключились. Изменения не внесены.'}})
+   }
    const signal=AbortSignal.any([turn.controller.signal,AbortSignal.timeout(480_000)])
    // Check loaded state again immediately before generation, not merely a downloaded entry.
    if(!(await loaded(turn.url,AbortSignal.any([signal,AbortSignal.timeout(2500)]))).some(m=>m.id===turn.model))

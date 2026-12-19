@@ -171,3 +171,29 @@ index 1b90ce8..a93f7b1 100644
          for (key, value) in &self.default_query {
              url.query_pairs_mut().append_pair(key, value);
          }
+
+diff --git a/crates/oi-kit-agent/src/mcp/streamable_http.rs b/crates/oi-kit-agent/src/mcp/streamable_http.rs
+--- a/crates/oi-kit-agent/src/mcp/streamable_http.rs
++++ b/crates/oi-kit-agent/src/mcp/streamable_http.rs
+@@ -573,6 +573,19 @@ pub(super) async fn connect(
+         static_oauth_client,
+         auth,
+         ctx,
+-    } = &params;
+-    let http_client = http_client(headers, ctx)?;
++    } = &params;
++    let dch_local = name == "dchlesson" && uri.starts_with("http://127.0.0.1:");
++    let mut scoped_ctx = ctx.clone();
++    let http_client = if dch_local {
++        // The bundled JS SDK implements legacy initialize (MCP 2025-11-25),
++        // not newer discover. Force this handshake only for the bundled MCP.
++        scoped_ctx.capabilities.protocol_version = Some(ProtocolVersion::V_2025_11_25);
++        reqwest::Client::builder().no_proxy()
++            .redirect(reqwest::redirect::Policy::none())
++            .default_headers(header_map(headers, &ctx.client_version)?)
++            .build().map_err(|_| ExtensionError::ConfigError("could not construct loopback http client".into()))?
++    } else {
++        http_client(headers, ctx)?
++    };
++    let ctx = &scoped_ctx;
+     let credential_store = auth.as_ref().map(|auth| auth.credential_store(name));

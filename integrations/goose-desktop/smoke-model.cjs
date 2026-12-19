@@ -40,6 +40,11 @@ async function main(){
   assert.deepEqual(last,{auth:undefined,payload:wire});
   assert.equal((await post(binding.token)).status,409);
   assert.deepEqual(gateway.finish('trial'),{requestedModel:requested,returnedModel:returned,modelRequests:1});
+  await gateway.begin('lesson-without-tools');last=null;
+  gateway.permitLessons('lesson-without-tools','chat',{directory:'lessons'});
+  const missing=await post(binding.token);
+  assert.equal(missing.status,503);assert.match((await missing.json()).error.message,/инструменты/);assert.equal(last,null);
+  assert.deepEqual(gateway.finish('lesson-without-tools'),{requestedModel:requested,returnedModel:null,modelRequests:0});
   await gateway.begin('trial2');exists=false;last=null;
   assert.equal((await post(binding.token)).status,409);assert.equal(last,null);
   assert.deepEqual(gateway.finish('trial2'),{requestedModel:requested,returnedModel:null,modelRequests:0});

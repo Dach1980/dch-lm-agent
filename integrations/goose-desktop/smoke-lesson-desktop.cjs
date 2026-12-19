@@ -95,14 +95,16 @@ async function main(){
    if(req.method==='GET')return json(res,{models:[{type:'llm',display_name:modelId,key:modelId,loaded_instances:[{id:modelId}]}]});
    modelRequests++;
    const b=await read(req);assert.equal(b.model,modelId);assert.ok(!req.headers.authorization&&!JSON.stringify(b).includes(token));
-   const lastUser=b.messages.findLastIndex(x=>x.role==='user');
-   const who=b.messages.slice(0,lastUser+1).findLast(x=>x.role==='user'&&
+   // Goose can append its own user-role turn context. Match the actual
+   // latest fixture question before looking for native tool results.
+   const lastUser=b.messages.findLastIndex(x=>x.role==='user'&&
     ['Улучши объяснение Anchors',designText,createText,illustrationText].some(t=>JSON.stringify(x).includes(t)));
-   const current=JSON.stringify(who??'');
+   assert.notEqual(lastUser,-1,'Current chat question missing');
+   const current=JSON.stringify(b.messages[lastUser]);
    const design=current.includes(designText),createLesson=current.includes(createText),art=current.includes(illustrationText);
    const tail=b.messages.slice(lastUser+1),last=tail.filter(x=>x.role==='tool').at(-1);
    const names=b.tools?.map(x=>x.function.name)??[];
-   assert.ok(names.includes('dchlesson__read_lesson')&&names.includes('dchlesson__draft_lesson'));
+   assert.ok(names.includes('dchlesson__read_lesson')&&names.includes('dchlesson__draft_lesson'),'Unexpected advertised tools: '+JSON.stringify(names));
    assert.ok(names.every(n=>n.startsWith('dchlesson__'))&&!JSON.stringify(b.messages).includes('not-in-scope'));
    let use,answer;
    const content=last?(typeof last.content==='string'?last.content:last.content?.[0]?.text??''):'';
@@ -224,7 +226,7 @@ async function main(){
   console.log('DCH16_PACKAGED_CHAT_PASS private_scope consent denial revoke actual_tool_calls=8 pr_cancel=0 pr_fixture=1 public_lesson_diff=1 svg=1 catalog=1 comfy_disabled=1');
  }catch(e){
   if(page)await page.screenshot({path:join(evidence,'dch16-failure.png'),timeout:3500}).catch(()=>{});
-  if(page)fs.writeFileSync(join(evidence,'desktop16-failure.txt'),String(fail??e)+'\n'+(await page.locator('body').innerText({timeout:3000}).catch(()=>'')));
+  fs.writeFileSync(join(evidence,'desktop16-failure.txt'),String(fail??e)+'\n'+(page?await page.locator('body').innerText({timeout:3000}).catch(()=>''):''));
   throw fail??e;
  }finally{
   await browser?.close().catch(()=>{});
