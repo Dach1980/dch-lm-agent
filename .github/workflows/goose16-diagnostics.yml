@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: dch16-windows-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   contracts:
     runs-on: windows-latest
@@ -179,6 +182,7 @@ jobs:
           git config --global --add url."https://github.com/".insteadOf "git+ssh://git@github.com/"
           cd upstream/ui/desktop
           pnpm install --frozen-lockfile
+          pnpm run typecheck
           node scripts/build-main.js
           node scripts/prepare-platform-binaries.js
           pnpm run package --platform=win32 --arch=x64

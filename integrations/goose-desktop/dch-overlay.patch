@@ -653,7 +653,7 @@ new file mode 100644
 +   if(saved.authorized&&saved.destination) setPreview(await main.dchGitHub({key:sessionId,message:messageId,action:'preview',url:saved.destination}) as DchDeliveryPreview);
 +  })().catch(e=>setError(String(e?.message??e))).finally(()=>setBusy(false));
 + }),[main,sessionId,messageId]);
-++
++
 + return <>
 +  <button type="button" onClick={()=>void run(async()=>{
 +   const saved=await call<DchDeliveryDefaults>({...key,action:'defaults'});
