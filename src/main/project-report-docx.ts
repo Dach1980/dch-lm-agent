@@ -14,22 +14,26 @@ function plain(text:string){
  return text.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&')
 }
 type Run=TextRun|ExternalHyperlink
-function inline(tokens:Token[],bold=false,italic=false):Run[]{
+function inline(tokens:Token[],bold=false,italic=false,sup=false):Run[]{
  return tokens.flatMap((token):Run[]=>{
   const t=token as Token&{text?:string;tokens?:Token[];href?:string}
   if(t.type==='br'||t.type==='html'&&/^<br\s*\/?>$/i.test(t.raw))return [new TextRun({break:1})]
-  if(t.type==='html')return []
+  if(t.type==='html'){
+   if(/^<sup>$/i.test(t.raw))sup=true
+   if(/^<\/sup>$/i.test(t.raw))sup=false
+   return []
+  }
   if(t.type==='link'){
    const href=safeLink(t.href??''),label=plain(t.text??'Ссылка')
    return href?[new ExternalHyperlink({link:href,children:[new TextRun({text:label,style:'Hyperlink'})]})]:[new TextRun(label)]
   }
-  if(t.type==='strong'||t.type==='em')return inline(t.tokens??[],bold||t.type==='strong',italic||t.type==='em')
-  if(t.tokens?.length)return inline(t.tokens,bold,italic)
-  return [new TextRun({text:plain(t.text??t.raw),bold,italics:italic,...(t.type==='codespan'?{font:'Consolas'}:{})})]
+  if(t.type==='strong'||t.type==='em')return inline(t.tokens??[],bold||t.type==='strong',italic||t.type==='em',sup)
+  if(t.tokens?.length)return inline(t.tokens,bold,italic,sup)
+  return [new TextRun({text:plain(t.text??t.raw),bold,italics:italic,superScript:sup,...(t.type==='codespan'?{font:'Consolas'}:{})})]
  })
 }
 const headings=[HeadingLevel.HEADING_1,HeadingLevel.HEADING_2,HeadingLevel.HEADING_3,HeadingLevel.HEADING_4,HeadingLevel.HEADING_5,HeadingLevel.HEADING_6]
-function blocks(ts:Token[]):(Paragraph|Table)[]{
+function blocks(ts:Token[],level=0):(Paragraph|Table)[]{
  const out:(Paragraph|Table)[]=[]
  for(const raw of ts){
   if(raw.type==='space'||raw.type==='html')continue
@@ -49,8 +53,26 @@ function blocks(ts:Token[]):(Paragraph|Table)[]{
    const list=raw as Tokens.List
    for(const [i,t] of list.items.entries()){
     const lead=list.ordered?String(Number(list.start||1)+i)+'. ':'• '
-    const ts=t.tokens.flatMap(x=>('tokens' in x&&x.tokens?x.tokens:[x]) as Token[])
-    out.push(new Paragraph({children:[new TextRun(lead),...inline(ts)],indent:{left:260}}))
+    let started=false
+    const emit=(children:Run[])=>{
+     out.push(new Paragraph({children:[...(started?[]:[new TextRun(lead)]),...children],
+      indent:{left:260+level*280},spacing:{after:100}}))
+     started=true
+    }
+    for(const entry of t.tokens){
+     if(entry.type==='space')continue
+     if(entry.type==='list'){
+      if(!started)emit([])
+      out.push(...blocks([entry],level+1));continue
+     }
+     if(entry.type==='code'||entry.type==='table'||entry.type==='blockquote'){
+      if(!started)emit([])
+      out.push(...blocks([entry],level+1));continue
+     }
+     const part=entry as Token&{tokens?:Token[]}
+     emit(inline(part.tokens??[part]))
+    }
+    if(!started)emit([])
    }
    continue
   }

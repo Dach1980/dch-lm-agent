@@ -18,7 +18,7 @@ async function main(){
   const target=(action,msg='msg-1',key='session-A')=>sent.get('dch:report')(event,{key,message:msg,action});
   const evidence=(key,attempt,text)=>sent.get('dch:evidence')(event,{key,attempt,text});
   const complete=(key,attempt,message,text)=>sent.get('dch:complete')(event,{key,attempt,message,text,model:'fixture'});
-  const original='# Отчёт\n\n| Параметр | Результат |\n|---|---|\n| CAD | Тест |\n\nПути: D:/Private/demo.txt | D:\\Client Files\\demo.txt | Сохранён текст.';
+  const original='# Отчёт\n\n| Параметр | Результат |\n|---|---|\n| CAD | Тест |\n\nПути: D:/Private/demo.txt | D:\\Client Files\\demo.txt | Сохранён текст.\n\n- Первый пункт.\n\n  Второй абзац пункта.\n\n  1. Вложенный пункт.\n\nФормула: м<sup>2</sup>.';
   const key='session-A';
   await evidence(key,'attempt1','Проверить синтетический отчёт');
   assert.equal(await complete(key,'wrong','msg-2',original),false);
@@ -31,6 +31,8 @@ async function main(){
   assert.ok(bytes.toString().includes('Проверить синтетический отчёт'));
   const word=await mammoth.convertToHtml({buffer:fs.readFileSync(filename('docx'))});
   assert.ok(word.value.includes('<table>')&&word.value.includes('Сохранён текст'));
+  assert.match(word.value,/<sup>2<\/sup>/);
+  assert.match(word.value,/<p>[^<]*Первый пункт.<\/p><p>Второй абзац пункта.<\/p><p>[^<]*Вложенный пункт./);
   await assert.rejects(target('md'),/EEXIST/);
   await evidence(key,'attempt2','Второй вопрос');await complete(key,'attempt2','msg-2','Второй ответ');
   assert.ok((await target('report','msg-2')).includes('Второй ответ'));
