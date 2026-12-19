@@ -118,3 +118,25 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             Write-Output 'DCH_WINDOWS_BROWSER_DISCOVERY_EXPLICIT_PATH_PASS'
           }
+      - name: Exercise original Goose Desktop approvals in the isolated runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $b = Join-Path $env:DCH_LAB 'expanded'
+          $env:DCH_STOCK_NODE = Join-Path $b 'node/node.exe'
+          $env:DCH_STOCK_TEST_BUNDLE = Join-Path $b 'sidecar/dch-lesson-mcp.cjs'
+          $env:DCH_STOCK_DESKTOP = Join-Path $b 'goose/Goose.exe'
+          $env:DCH_DESKTOP_EVIDENCE = Join-Path $env:RUNNER_TEMP 'DCH-16-ui-evidence'
+          $env:DCH_STOCK_SYNTHETIC = '1'
+          $source = Resolve-Path "$env:INTEGRATION/portable/synthetic.html"
+          $tsx = Resolve-Path "$env:INTEGRATION/portable/node_modules/tsx/dist/loader.mjs"
+          & $env:DCH_STOCK_NODE --import ([System.Uri]::new($tsx.Path).AbsoluteUri) "$env:INTEGRATION/smoke-stock-cli.ts" (Join-Path $b 'goose/resources/bin/goose.exe') (Join-Path $env:DCH_LAB 'lesson-svg-renderer.js') $source.Path
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Keep synthetic Desktop evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Goose-stock-UI-test-evidence
+          path: ${{ runner.temp }}/DCH-16-ui-evidence/*.png
+          if-no-files-found: ignore
+          retention-days: 7

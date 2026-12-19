@@ -7,6 +7,7 @@ import type {AddressInfo} from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {exerciseDesktop} from './desktop-fixture'
 
 const markerModel='dch-fixture-not-qwen'
 const exactHash='28fa14d27b010c9f65b9e52d196c3ff86018a0f06f6ee363bb30650561a3d7e4'
@@ -35,6 +36,9 @@ async function main(){
  const bundled=process.env.DCH_STOCK_TEST_BUNDLE?path.resolve(process.env.DCH_STOCK_TEST_BUNDLE):null
  const profileCmd=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'portable/prepare-profile.cjs')
  const profile=bundled?path.join(dir,'prepared'):dir
+ const desktop=process.env.DCH_STOCK_DESKTOP?path.resolve(process.env.DCH_STOCK_DESKTOP):null
+ assert.ok(!desktop||bundled&&synthetic,'Desktop acceptance uses a bundled sidecar and synthetic inputs only')
+ let denialVerified=false
  let config=path.join(dir,'dch.json')
  if(bundled){
   const r=spawnSync(process.execPath,[profileCmd,profile,process.env.DCH_STOCK_NODE??process.execPath,bundled,source,renderer,
@@ -86,21 +90,26 @@ async function main(){
      diagram={section:sample.section,title:'Два шага',alt:'Два этапа проверки',caption:'Якори на примере писем',nodes:[{title:'Условие',detail:'Проверь слова письма'},{title:'Вывод',detail:'Не меняй правило'}]}
      call={name:choose('create_lesson_draft'),arguments:JSON.stringify({base:'source',edits:[{section:sample.section,operation:'append',anchor:sample.anchors.find(a=>a.length>=8),prose:['Пример: фильтр отмечает срочное письмо от неизвестного отправителя.','Вопрос: изменится ли объяснение при смене темы письма? Проверьте новый текст.']}],diagram})}
     }else{
-     assert.equal(data.draft,first!.draft)
-     call={name:choose('refine_lesson_diagram'),arguments:JSON.stringify({base:data.draft,diagram:{...diagram,title:'Уточняем якорь'}})}
+     assert.equal(data.draft,phase===1?first!.draft:second!.draft)
+     call={name:choose('refine_lesson_diagram'),arguments:JSON.stringify({base:data.draft,diagram:{...diagram,title:phase===1?'Уточняем якорь':'Этот вариант не сохранять'}})}
     }
    }else if(step===2){
+    if(phase===2){
+     assert.match(JSON.stringify(previous?.content??''),/denied|declined|reject|not approved|permission/i)
+     denialVerified=true
+    }else{
     const data=toolResult(previous?.content)
     assert.equal(data.published,false)
     if(data.status!=='LOCAL_DRAFT'){
      const code=(data as Result&{code?:string}).code
      toolFailure=code&&/^[A-Z_]+$/.test(code)?code:'DCH_UNEXPECTED_TOOL_FAILURE'
     }else if(phase===0)first=data;else second=data
+    }
    }else throw Error('DCH_FIXTURE_UNEXPECTED_RETRY')
    trace.push({phase,step,tool:call?.name??null,stream:json.stream===true});step++
    const id='chatcmpl-dch-local-'+phase+'-'+step
    const tool=call&&{id:'dch_call_'+phase+'_'+step,type:'function',function:call}
-   const content=toolFailure?'DCH_STOCK_TOOL_REJECTED':phase===0?'DCH_STOCK_DRAFT_OK':'DCH_STOCK_REFINE_OK'
+   const content=toolFailure?'DCH_STOCK_TOOL_REJECTED':phase===0?'DCH_STOCK_DRAFT_OK':phase===1?'DCH_STOCK_REFINE_OK':'DCH_STOCK_DENIAL_OK'
    const choice=tool?{role:'assistant',content:null,tool_calls:[tool]}:{role:'assistant',content}
    const finish=tool?'tool_calls':'stop', created=Math.floor(Date.now()/1000)
    const usage={prompt_tokens:10,completion_tokens:10,total_tokens:20}
@@ -116,8 +125,13 @@ async function main(){
  try{
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)})
   const endpoint='http://127.0.0.1:'+(server.address() as AddressInfo).port
-  for(phase=0;phase<2;phase++){
+  for(phase=0;phase<(desktop?3:2);phase++){
    step=0
+   if(desktop){
+    await exerciseDesktop({desktop,bundle:bundled!,profile,endpoint,model:markerModel,modePhase:phase,artifactDir:path.resolve(process.env.DCH_DESKTOP_EVIDENCE??'goose-desktop-evidence')})
+    assert.equal(errors.length,0,errors.join('\n'));assert.equal(step,3);assert.equal(toolFailure,undefined,'DCH_STOCK_TOOL_REJECTED '+toolFailure)
+    continue
+   }
    const cmd=[process.execPath,'--import','tsx',fileURLToPath(new URL('./stdio.ts',import.meta.url)),config].map(a=>a.includes(' ')?JSON.stringify(a):a).join(' ')
    // Real Win32 profile paths are needed by Edge and WebView bootstrap;
    // Goose data still lives under the explicit, separate GOOSE_PATH_ROOT.
@@ -139,9 +153,11 @@ async function main(){
    assert.equal(toolFailure,undefined,'DCH_STOCK_TOOL_REJECTED '+toolFailure)
    assert.match(Buffer.concat(log).toString(),phase===0?/DCH_STOCK_DRAFT_OK/:/DCH_STOCK_REFINE_OK/)
   }
+  if(desktop)assert.equal(denialVerified,true)
   assert.equal(first?.textSha256,second?.textSha256);assert.notEqual(first?.svgSha256,second?.svgSha256)
   assert.equal(digest(fs.readFileSync(source)),inputSha)
-  console.log(JSON.stringify({status:'DCH_STOCK_GOOSE_CLI_PASS',actualGoose:true,actualMcp:true,preparedProfile:!!bundled,source:synthetic?'synthetic':'pinned_anchors',fixtureModel:true,originalUnchanged:true,textUnchanged:true,svgChanged:true,published:false,trace}))
+  console.log(JSON.stringify({status:desktop?'DCH_STOCK_GOOSE_DESKTOP_PASS':'DCH_STOCK_GOOSE_CLI_PASS',nativeDesktop:!!desktop,denialVerified,actualGoose:true,actualMcp:true,preparedProfile:!!bundled,source:synthetic?'synthetic':'pinned_anchors',fixtureModel:true,originalUnchanged:true,textUnchanged:true,svgChanged:true,published:false,trace}))
  }finally{server.closeAllConnections();server.close();fs.rmSync(dir,{force:true,recursive:true})}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})
+
