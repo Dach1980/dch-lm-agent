@@ -54,7 +54,7 @@ async function loaded(url:string,signal:AbortSignal):Promise<Loaded[]>{
   .map(id=>({id,label:id}))
 }
 const cleanId=(x:unknown):string|null=>validId(x)?x:null
-export function localModelGateway(root:string,fixture?:string){
+export function localModelGateway(root:string,fixture?:string,diagnostics=false){
  const file=path.join(root,'lm-studio-v1.json'),token=randomBytes(32).toString('hex')
  const lessonToken=randomBytes(32).toString('hex')
  const placeholder='dch-unselected-'+randomBytes(8).toString('hex')
@@ -100,7 +100,7 @@ export function localModelGateway(root:string,fixture?:string){
   try{
    const lessonMatch=/^\/dch-lesson\/([A-Za-z0-9_-]{1,120})$/.exec(req.url??'')
    if(lessonMatch){
-    if(fixtureUrl)res.once('finish',()=>console.info('DCH16_MCP_HTTP', req.method, res.statusCode))
+    if(diagnostics||fixtureUrl)res.once('finish',()=>console.info('DCH16_MCP_HTTP', req.method, res.statusCode))
     const auth=Buffer.from(req.headers.authorization??''),want=Buffer.from('Bearer '+lessonToken)
     if(req.method!=='POST'||req.headers.origin!==undefined||auth.length!==want.length||!timingSafeEqual(auth,want))
      return reply(res,403,{error:'DCH_LESSON_ACCESS_DENIED'})
@@ -129,17 +129,21 @@ export function localModelGateway(root:string,fixture?:string){
    if(turn.seen.has(fingerprint))return reply(res,409,{error:{message:'Повтор запроса требует действия пользователя.'}})
    const provided=body?.tools
    const localNames=turn.local?.lease.source.names.map(n=>'dchlesson__local_'+n)??[]
-   if(body?.model!==turn.model||body.functions?.length||
-    provided!==undefined&&(!Array.isArray(provided)||provided.length>(turn.local?8:3)||
-     provided.some((t:any)=>t.type!=='function'||!(turn.local?localNames.includes(t.function?.name):allowedToolName(t.function?.name))))||
-    body.tool_choice&&body.tool_choice!=='none'&&body.tool_choice!=='auto'||
-    turn.requests>= (turn.lesson?7:2))
+   const invalidTools=provided!==undefined&&(!Array.isArray(provided)||provided.length>(turn.local?8:3)||
+    provided.some((t:any)=>t?.type!=='function'||!(turn.local?localNames.includes(t.function?.name):allowedToolName(t.function?.name))))
+   const mismatch=body?.model!==turn.model?'model':body.functions?.length?'legacy_functions':invalidTools?'tool_set':
+    body.tool_choice&&body.tool_choice!=='none'&&body.tool_choice!=='auto'?'tool_choice':
+    turn.requests>=(turn.lesson?7:2)?'budget':undefined
+   if(mismatch){
+    if(diagnostics||fixtureUrl)console.info('DCH16_REQUEST_BLOCKED',mismatch,turn.local?'local_mcp':turn.lesson?'lesson':'chat',
+     turn.requests,Array.isArray(provided)?provided.length:-1)
     return reply(res,403,{error:{message:'DCH: запрос не совпадает с выбранной моделью или содержит инструменты.'}})
+   }
    // A scoped request must not silently degrade into chat without the native MCP lease.
    const required=turn.lesson?(turn.lesson.scope.directory==='__out_of_scope__'
     ?['dchlesson__preview_previous_report']:['dchlesson__read_lesson','dchlesson__draft_lesson']):[]
    if([...required,...localNames].some(name=>!provided?.some((tool:any)=>tool.function.name===name))){
-    if(fixtureUrl)console.info('DCH16_MCP_NOT_ADVERTISED',provided?.map((t:any)=>t.function.name).join(',')||'none')
+    if(diagnostics||fixtureUrl)console.info('DCH16_MCP_NOT_ADVERTISED',provided?.map((t:any)=>t.function.name).join(',')||'none')
     return reply(res,503,{error:{message:'DCH: инструменты для этого запроса не подключились. Изменения не внесены.'}})
    }
    const signal=AbortSignal.any([turn.controller.signal,AbortSignal.timeout(480_000)])
@@ -149,7 +153,7 @@ export function localModelGateway(root:string,fixture?:string){
    signal.throwIfAborted()
    turn.seen.add(fingerprint);turn.requests++;forwarding=turn
    if(!turn.lesson&&!turn.local){delete body.tools;delete body.tool_choice}
-   else if(Array.isArray(body.tools)&&turn.lesson.scope.directory==='__out_of_scope__'){
+   else if(Array.isArray(body.tools)&&turn.lesson?.scope.directory==='__out_of_scope__'){
     body.tools=body.tools.filter((t:any)=>t.function.name==='dchlesson__preview_previous_report')
     if(!body.tools.length){delete body.tools;delete body.tool_choice}
    }

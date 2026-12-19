@@ -60,7 +60,7 @@ export function installDch(profile:string){
  const active=(key:string)=>{if(fs.existsSync(path.join(sessionDir(key),'revoked')))throw noAccess()}
  const scope=(key:string)=>{active(key);return read<Scope>(path.join(sessionDir(key),'grant.json'))}
  const fixtures=process.env.ENABLE_PLAYWRIGHT==='true'&&!!process.env.DCH_CI_ROOT
- const gateway=app?localModelGateway(profile,fixtures?process.env.DCH_CI_LMSTUDIO:undefined):undefined
+ const gateway=app?localModelGateway(profile,fixtures?process.env.DCH_CI_LMSTUDIO:undefined,fixtures):undefined
  app?.once('before-quit',()=>gateway?.close())
  const fixtureGit=fixtures&&process.env.DCH_CI_DELIVERY?localAddress(process.env.DCH_CI_DELIVERY):undefined
  if(fixtureGit?.external)throw Error('DCH_GITHUB_FIXTURE_LOOPBACK_ONLY')

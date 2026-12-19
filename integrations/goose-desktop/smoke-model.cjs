@@ -34,7 +34,7 @@ async function main(){
   assert.equal(privateDenied.selected,null);
   await gateway.begin('trial');
   const wire={model:requested,messages:[{role:'user',content:'sentinel'}]};
-  const post=token=>fetch(binding.host+'/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(wire)});
+  const post=(token,payload=wire)=>fetch(binding.host+'/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});
   assert.equal((await post('wrong')).status,403);assert.equal(last,null);
   const reply=await post(binding.token);assert.equal(reply.status,200);assert.equal((await reply.json()).model,returned);
   assert.deepEqual(last,{auth:undefined,payload:wire});
@@ -45,11 +45,27 @@ async function main(){
   const missing=await post(binding.token);
   assert.equal(missing.status,503);assert.match((await missing.json()).error.message,/инструменты/);assert.equal(last,null);
   assert.deepEqual(gateway.finish('lesson-without-tools'),{requestedModel:requested,returnedModel:null,modelRequests:0});
+  await gateway.begin('local-mcp');last=null;
+  let closed=0;
+  gateway.permitLocal('local-mcp','chat',{source:{names:['read_marker'],close:async()=>{closed++}},
+   guard:()=>{},approve:async()=>false});
+  const declared=name=>({type:'function',function:{name,parameters:{type:'object',properties:{},additionalProperties:false}}});
+  const scoped={...wire,tools:[declared('dchlesson__local_read_marker')],tool_choice:'auto'};
+  assert.equal((await post(binding.token)).status,503);
+  assert.equal((await post(binding.token,{...scoped,tools:[...scoped.tools,declared('dchlesson__read_lesson')]})).status,403);
+  assert.equal(last,null);
+  assert.equal((await post(binding.token,scoped)).status,200);
+  assert.deepEqual(last,{auth:undefined,payload:scoped});
+  const follow={...scoped,messages:[...wire.messages,{role:'user',content:'second phase'}]};
+  assert.equal((await post(binding.token,follow)).status,200);
+  assert.equal((await post(binding.token,{...follow,stream:true})).status,403);
+  assert.deepEqual(gateway.finish('local-mcp'),{requestedModel:requested,returnedModel:returned,modelRequests:2});
+  assert.equal(closed,1);
   await gateway.begin('trial2');exists=false;last=null;
   assert.equal((await post(binding.token)).status,409);assert.equal(last,null);
   assert.deepEqual(gateway.finish('trial2'),{requestedModel:requested,returnedModel:null,modelRequests:0});
   assert.equal((await gateway.status()).selected,null);
-  console.log('DCH_MODEL_TRANSPORT_PASS loaded_only=1 expired_loaded=1 private_decline=1 no_redirect_target=1 no_credential_forward=1 manual_retry_only=1 requested_actual_fields=1');
+  console.log('DCH_MODEL_TRANSPORT_PASS loaded_only=1 expired_loaded=1 private_decline=1 no_redirect_target=1 no_credential_forward=1 manual_retry_only=1 requested_actual_fields=1 local_only_tools=1 local_budget=2');
  }finally{gateway?.close();app.closeAllConnections();app.close();fs.rmSync(home,{recursive:true,force:true});}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

@@ -62,9 +62,12 @@ index 8bd553f..55bf715 100644
          // A pinned provider may not be in the registry at all, so it answers
          // for itself when there is one.
          let provider_runs_tool_loop = match self.providers.pinned(session).await {
-@@ -599,9 +634,13 @@ impl StateMachineServices {
+@@ -599,9 +634,15 @@ impl StateMachineServices {
              goose_platform: config.goose_platform,
-             disable_session_naming: config.disable_session_naming,
+-            disable_session_naming: config.disable_session_naming,
++            // An autonomous name-generation request would share the
++            // approved turn's provider credentials and compete for its budget.
++            disable_session_naming: super::DCH_LOCKED_RUNTIME || config.disable_session_naming,
              runtime: SessionRuntime::new(config.max_sessions),
 -            hook_manager: config.hooks.unwrap_or_else(|| {
 -                crate::hooks::HookManager::load(std::env::current_dir().ok().as_deref())
