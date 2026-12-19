@@ -6,20 +6,25 @@ const {spawn,execFileSync}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {createServer}=require('node:http');
 const {createRequire}=require('node:module');
+const {applyPatch,parsePatch}=require('diff');
 const {clickDialog,listen,wait}=require('./smoke-dch.cjs');
 const school='Dach1980/ai-research-dch-school';
 const lesson='lessons/a-11-1-2-les-a-0189.html';
-const original='https://dchai.ru/'+lesson;
+const secondLesson='lessons/a-11-1-1-les-a-0188.html';
 const source='https://github.com/'+school+'/blob/main/'+lesson;
 const gitRoot='/repos/'+school;
 const rev='a'.repeat(40),tree='b'.repeat(40),written='c'.repeat(40);
 const token='ghp_'+'N'.repeat(36),modelId='fixture/qwen3.5-9b';
-const requestText='Улучши объяснение Anchors для начинающих и добавь короткий пример. '+source;
+const requestText='Улучши объяснение Anchors для начинающих, добавь короткий пример и вопрос с ответом. '+source;
+const secondText='Объясни новичку ограничение одиночного правила, покажи черновик. https://github.com/'+school+'/blob/main/'+secondLesson;
 const designText='Упрости только схему, остальной урок оставь.';
 const scriptPath='scripts/xai-anchors-1112-lesson.js';
 const catalogPath='data/catalog/catalog-v3.json';
 const tplPath='templates/lesson-page-template.html';
 const prose='Пример: якорь описывает, когда локальная модель оставляет то же решение.';
+const quiz='Вопрос: что меняется, если условие подходит меньшему числу примеров? Ответ: уменьшается охват.';
+const secondProse='Правило объясняет один класс ситуаций. Для остальных случаев нужны другие правила.';
+const added=(...paragraphs)=>paragraphs.map(x=>'\n<p>'+x+'</p>').join('');
 const createText='Подготовь новый урок на трёх языках и добавь его в черновой каталог.';
 const illustrationText='Добавь художественную иллюстрацию.';
 const hash=(name,b)=>createHash(name).update(b).digest('hex');
@@ -40,12 +45,13 @@ async function main(){
   const reply=await fetch('https://dchai.ru/'+path,{redirect:'error',signal:AbortSignal.timeout(20000)});
   assert.equal(reply.status,200);const buffer=Buffer.from(await reply.arrayBuffer());assert.equal(hash('sha256',buffer),sha);return buffer;
  };
- const [bytes,script,catalog]=await Promise.all([
+ const [bytes,script,catalog,secondBytes]=await Promise.all([
   download(lesson,'25b849828c333d4647f28ae9648c3a61c5359d3865364f3466da9a8501b7a300'),
   download(scriptPath,'7358e7e714903267019c6cee8325869a6fdb4fed27aeda377be886857a99641a'),
-  download(catalogPath,'f46f4025e62c0f568bcf93b28d6426feaef99ad57f762a416d9750fb65fe32d2')
+  download(catalogPath,'f46f4025e62c0f568bcf93b28d6426feaef99ad57f762a416d9750fb65fe32d2'),
+  download(secondLesson,'5430e88ab7c348bfff709c94278fb9e264f63ea5ba99ba3e1503b5ba356ef52d')
  ]);
- const blobs=Object.entries({[lesson]:bytes,[scriptPath]:script,[catalogPath]:catalog,[tplPath]:Buffer.from(template)}).map(([path,data])=>
+ const blobs=Object.entries({[lesson]:bytes,[secondLesson]:secondBytes,[scriptPath]:script,[catalogPath]:catalog,[tplPath]:Buffer.from(template)}).map(([path,data])=>
   ({path,data,sha:hash('sha1',Buffer.concat([Buffer.from('blob '+data.length+'\0'),data])),size:data.length,type:'blob',mode:'100644'}));
  const html=bytes.toString('utf8');
  let readStatus=403,branch='',content='',pr=null,fail,anchor='',section='';
@@ -75,7 +81,7 @@ async function main(){
     const {input}= (await read(req)).variables;assert.equal(input.expectedHeadOid,rev);assert.equal(input.branch.branchName,branch);
     const files=input.fileChanges.additions;assert.equal(files.length,1);assert.equal(files[0].path,lesson);
     content=files[0].contents;
-    assert.equal(Buffer.from(content,'base64').toString('utf8').replace('\n<p>'+prose+'</p>',''),html);
+    assert.equal(Buffer.from(content,'base64').toString('utf8').replace(added(prose,quiz),''),html);
     return json(res,{data:{createCommitOnBranch:{commit:{oid:written}}}});
    }
    if(p==='/contents/'+lesson){assert.equal(u.searchParams.get('ref'),written);return json(res,{path:lesson,type:'file',encoding:'base64',content})}
@@ -98,25 +104,27 @@ async function main(){
    // Goose can append its own user-role turn context. Match the actual
    // latest fixture question before looking for native tool results.
    const lastUser=b.messages.findLastIndex(x=>x.role==='user'&&
-    ['Улучши объяснение Anchors',designText,createText,illustrationText].some(t=>JSON.stringify(x).includes(t)));
+    ['Улучши объяснение Anchors','Объясни новичку ограничение одиночного правила',designText,createText,illustrationText].some(t=>JSON.stringify(x).includes(t)));
    assert.notEqual(lastUser,-1,'Current chat question missing');
    const current=JSON.stringify(b.messages[lastUser]);
-   const design=current.includes(designText),createLesson=current.includes(createText),art=current.includes(illustrationText);
+   const design=current.includes(designText),createLesson=current.includes(createText),art=current.includes(illustrationText),second=current.includes(secondLesson);
+   const activeLesson=second?secondLesson:lesson;
    const tail=b.messages.slice(lastUser+1),last=tail.filter(x=>x.role==='tool').at(-1);
    const names=b.tools?.map(x=>x.function.name)??[];
    assert.ok(names.includes('dchlesson__read_lesson')&&names.includes('dchlesson__draft_lesson'),'Unexpected advertised tools: '+JSON.stringify(names));
    assert.ok(names.every(n=>n.startsWith('dchlesson__'))&&!JSON.stringify(b.messages).includes('not-in-scope'));
    let use,answer;
    const content=last?(typeof last.content==='string'?last.content:last.content?.[0]?.text??''):'';
-   if(!last){use=['dchlesson__read_lesson',{path:lesson,...(design?{sourceScript:scriptPath}:{})}];}
+   if(!last){use=['dchlesson__read_lesson',{path:activeLesson,...(design?{sourceScript:scriptPath}:{})}];}
    else if(content.includes('paragraphs')){
     const match=JSON.parse(content);
     const s=match.paragraphs.find(x=>x.anchors.length);
-    assert.ok(s&&match.path===lesson);anchor=s.anchors[0];section=s.section;
-    use=['dchlesson__draft_lesson',{path:lesson,...(design?{diagram:{section,sourceScript:scriptPath,figure:match.figureIds[0],title:'Точность и охват',
+    assert.ok(s&&match.path===activeLesson);anchor=s.anchors[0];section=s.section;
+    if(design)assert.equal(match.fromLocalDraft,true);
+    use=['dchlesson__draft_lesson',{path:activeLesson,...(design?{diagram:{section,sourceScript:scriptPath,figure:match.figureIds[0],title:'Точность и охват',
      alt:'Точность и охват на восьми вариантах',caption:'Точность / охват',nodes:[{title:'Только a=1',detail:'75% / 50%'},{title:'a=1 и b=1',detail:'100% / 25%'}]}}:
      createLesson?{create}:art?{artwork:{section,alt:'Учебный пример',caption:'Пример',prompt:'A small neutral diagram of an envelope and a checklist'}}:
-      {edits:[{section,anchor,operation:'append',prose:[prose]}]})}];
+      {edits:[{section,anchor,operation:'append',prose:second?[secondProse]:[prose,quiz]}]})}];
    }else if(art){assert.match(content,/ComfyUI/);answer='ComfyUI не настроен. SVG доступен.';}
    else{
     assert.match(content,/LOCAL_DRAFT/);
@@ -135,8 +143,8 @@ async function main(){
  });
  let child,browser,page;
  const log=fs.openSync(join(evidence,'desktop16.log'),'w');
- try{
-  const modelPort=await listen(model),gitPort=await listen(github),tmp=createServer();
+ async function startDesktop(modelPort,gitPort){
+  const tmp=createServer();
   const cdp=await listen(tmp);await new Promise(r=>tmp.close(r));
   child=spawn(join(app,'DCH Local.exe'),[],{cwd:root,env:{...process.env,ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(cdp),
    DCH_CI_ROOT:root,DCH_CI_LMSTUDIO:'http://127.0.0.1:'+modelPort,DCH_CI_DELIVERY:'http://127.0.0.1:'+gitPort,GOOSE_LOCALE:'en'},stdio:['ignore',log,log]});
@@ -150,6 +158,15 @@ async function main(){
    if(!page)await wait(400);
   }
   assert.ok(page);
+ }
+ async function closeDesktop(){
+  await browser?.close().catch(()=>{});
+  if(child?.pid)try{execFileSync('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});}catch{}
+  page=browser=child=undefined;
+ }
+ try{
+  const modelPort=await listen(model),gitPort=await listen(github);
+  await startDesktop(modelPort,gitPort);
   const allowTitle='Разрешить чтение этого урока GitHub?';
   const ask=async text=>{
    await page.locator('#dynamic-textarea:visible').fill(text);
@@ -199,6 +216,7 @@ async function main(){
   const card=await waitForDraft(1);
   await card.getByText(/\(private\)/).waitFor();
   assert.ok((await card.locator('pre').textContent()).includes('+'+'<p>'+prose+'</p>'));
+  assert.ok((await card.locator('pre').textContent()).includes('+'+'<p>'+quiz+'</p>'));
   await page.screenshot({path:join(evidence,'dch16-lesson-draft.png')});
   const prButton=card.getByRole('button',{name:'Создать черновой PR в GitHub'});
   const confirmTitle='Создать черновой PR с показанным diff?';
@@ -214,7 +232,14 @@ async function main(){
   const design=await waitForDraft(2);await readScript;
   const svg=design.getByRole('img',{name:'Точность и охват на восьми вариантах'});
   assert.equal(await svg.evaluate(async img=>{await img.decode();return img.naturalWidth;}),720);
-  assert.match(await design.locator('pre').textContent(),/scripts\/dch-[a-f0-9]+-lesson.js/);
+  const svgDiff=await design.locator('pre').textContent();
+  const svgPatches=parsePatch(svgDiff.split('\nДобавлен ресурс ')[0]);
+  assert.equal(svgPatches.length,2);
+  const svgPagePatch=svgPatches[0];
+  const svgPage=applyPatch(html,svgPagePatch);
+  assert.equal(typeof svgPage,'string');
+  assert.equal(svgPage.replace(/src="\.\.\/scripts\/dch-[a-f0-9]{24}-lesson\.js"/,'src="../'+scriptPath+'"'),
+   Buffer.from(content,'base64').toString('utf8'),'Only the illustration may differ from the previously edited lesson');
   await page.screenshot({path:join(evidence,'dch16-lesson-svg.png')});
   const readCatalog=clickDialog('Разрешить чтение шаблона и каталога школы?','Разрешить чтение');
   await ask(createText);
@@ -240,15 +265,32 @@ async function main(){
   await ask('Уточни предыдущую правку.');
   await page.getByText(/Доступ к источнику отозван/).last().waitFor({timeout:20000});
   assert.equal(modelRequests,n);
-  fs.writeFileSync(join(evidence,'desktop16-tools.json'),JSON.stringify({sha:process.env.GITHUB_SHA,mcp,fixtureWrites:writes,privateReadRequests:privateReads.length,publicLessonSha:hash('sha256',bytes)},null,2));
-  console.log('DCH16_PACKAGED_CHAT_PASS private_scope consent auth_cancel=1 auth_403=1 auth_401=1 persisted_key_reuse=1 revoke actual_tool_calls=8 pr_cancel=0 pr_fixture=1 public_lesson_diff=1 svg=1 catalog=1 comfy_disabled=1');
+  await closeDesktop();
+  await startDesktop(modelPort,gitPort);
+  assert.ok(fs.existsSync(noCredential),'Windows-protected credential missing after restart');
+  const boundary=privateReads.length;
+  const secondConsent=clickDialog(allowTitle,'Разрешить чтение');
+  await ask(secondText);await secondConsent;
+  const rules=await waitForDraft(1),rulesDiff=await rules.locator('pre').textContent();
+  assert.equal(await authDialog.isVisible(),false,'saved key was not reused after restart');
+  const ruleHtml=secondBytes.toString('utf8');
+  const patchedRules=applyPatch(ruleHtml,parsePatch(rulesDiff)[0]);
+  assert.equal(typeof patchedRules,'string');
+  assert.equal(patchedRules.replace(added(secondProse),''),ruleHtml);
+  assert.ok(patchedRules.includes(secondProse));
+  const firstBlob=blobs.find(b=>b.path===lesson);
+  assert.ok(!privateReads.slice(boundary).some(p=>p.endsWith('/'+firstBlob.sha)),'prior lesson crossed its scope');
+  assert.deepEqual(writes,['/git/refs','/graphql','/pulls']);
+  assert.equal(mcp.length,10);
+  await page.screenshot({path:join(evidence,'dch16-second-lesson.png')});
+  fs.writeFileSync(join(evidence,'desktop16-tools.json'),JSON.stringify({sha:process.env.GITHUB_SHA,mcp,fixtureWrites:writes,privateReadRequests:privateReads.length,publicLessonSha:hash('sha256',bytes),secondLessonSha:hash('sha256',secondBytes),persistedAfterRestart:true},null,2));
+  console.log('DCH16_PACKAGED_CHAT_PASS private_scope consent auth_cancel=1 auth_403=1 auth_401=1 persisted_key_restart=1 revoke actual_tool_calls=10 pr_cancel=0 pr_fixture=1 public_lesson_diff=2 svg_preserved_text=1 catalog=1 comfy_disabled=1');
  }catch(e){
   if(page)await page.screenshot({path:join(evidence,'dch16-failure.png'),timeout:3500}).catch(()=>{});
   fs.writeFileSync(join(evidence,'desktop16-failure.txt'),String(fail??e)+'\n'+(page?await page.locator('body').innerText({timeout:3000}).catch(()=>''):''));
   throw fail??e;
  }finally{
-  await browser?.close().catch(()=>{});
-  if(child?.pid)try{execFileSync('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});}catch{}
+  await closeDesktop();
   fs.closeSync(log);for(const s of [model,github]){s.closeAllConnections();s.close();}
  }
 }

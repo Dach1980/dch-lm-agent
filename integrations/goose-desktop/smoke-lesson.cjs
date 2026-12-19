@@ -70,8 +70,10 @@ const esbuild=require('esbuild');
   const tree='a'.repeat(40),rev='b'.repeat(40),sourcePath='lessons/sample.html';
   let action;
   const perm=new AbortController();
-  const server=lib.lessonTools({grant:{repo:'Fixture/school',branch:'main',tree,revision:rev},directory:'lessons',signal:perm.signal,
-    guard:()=>perm.signal.throwIfAborted(),opened:new Map(),budget:9,onDraft:d=>{action=d},onReport:()=>{throw Error('no prior report')}},
+  const turn={grant:{repo:'Fixture/school',branch:'main',tree,revision:rev},directory:'lessons',signal:perm.signal,
+    guard:()=>perm.signal.throwIfAborted(),opened:new Map(),budget:9,onDraft:d=>{action=d},onReport:()=>{throw Error('no prior report')},
+    media:{diagram:async()=>({svg:'<svg xmlns="http://www.w3.org/2000/svg"></svg>',width:720,height:200})}};
+  const server=lib.lessonTools(turn,
    async (url,init)=>{
     assert.equal(new URL(url).origin,'https://api.github.com');
     assert.equal(init?.method??'GET','GET');
@@ -91,6 +93,17 @@ const esbuild=require('esbuild');
    const result=await scopeClient.callTool({name:'draft_lesson',arguments:{path:sourcePath,edits:[op]}});
    assert.equal(JSON.parse(result.content[0].text).sha256,action.digest);
    assert.equal(action.diff,lib.lessonDiff(sourcePath,source,revised).diff);
+   turn.previousDraft=action;
+   turn.opened.clear();
+   const current=await scopeClient.callTool({name:'read_lesson',arguments:{path:sourcePath}});
+   assert.equal(JSON.parse(current.content[0].text).fromLocalDraft,true);
+   const figure=await scopeClient.callTool({name:'draft_lesson',arguments:{path:sourcePath,diagram:{
+    section:'intro',title:'Example and result',alt:'Two local steps',caption:'Read and compare',
+    nodes:[{title:'Read',detail:'First step'},{title:'Compare',detail:'Second step'}]}}});
+   assert.equal(JSON.parse(figure.content[0].text).status,'LOCAL_DRAFT');
+   assert.equal(action.body.replace(/<figure[^]*?<\/figure>/,''),revised,'SVG edit must preserve the previous draft');
+   assert.ok(action.diff.includes('Example: &lt;script&gt;'));
+   assert.equal(action.files.length,2);
    perm.abort();
    assert.ok((await scopeClient.callTool({name:'draft_lesson',arguments:{path:sourcePath,edits:[op]}})).isError);
   }finally{await scopeClient.close();await server.close()}
