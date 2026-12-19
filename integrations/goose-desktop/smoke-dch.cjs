@@ -243,7 +243,7 @@ async function main(){
    await page.getByRole('button',{name:/^(Send|Отправить)$/}).last().click({timeout:15000});
   };
   await ask('Скажи контрольную фразу');
-  await page.getByText('Запустите локальный сервер LM Studio и загрузите чат-модель.',{exact:true}).waitFor({timeout:20000});
+  await page.getByRole('region',{name:'Настройки LM Studio'}).getByRole('status').filter({hasText:'Запустите локальный сервер LM Studio и загрузите чат-модель.'}).waitFor({timeout:20000});
   assert.equal(await page.locator('#dynamic-textarea:visible').inputValue(),'Скажи контрольную фразу');
   assert.equal(requests.length,0);
   // Start the fallback listener only after proving absence; 1234 then serves 9B.
