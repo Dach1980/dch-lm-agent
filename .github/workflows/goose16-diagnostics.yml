@@ -21,10 +21,14 @@ jobs:
         run: |
           npm ci --ignore-scripts
           if ($LASTEXITCODE -ne 0) { throw 'DCH dependencies failed' }
+          node integrations/goose-desktop/smoke-school-source.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Scoped private school read contract failed' }
           node integrations/goose-desktop/smoke-lesson.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Lesson MCP contract failed' }
           node integrations/goose-desktop/smoke-lesson-pr.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Draft PR contract failed' }
+          node integrations/goose-desktop/smoke-lesson-media.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Lesson media/catalog contract failed' }
           node integrations/goose-desktop/smoke-model.cjs
           if ($LASTEXITCODE -ne 0) { throw 'LM Studio transport regression failed' }
   visual:
@@ -139,12 +143,19 @@ jobs:
           }
           npm ci --ignore-scripts
           if ($LASTEXITCODE -ne 0) { throw 'DCH dependencies failed' }
+          curl.exe -fsS --max-time 25 https://dchai.ru/scripts/lesson-svg-renderer.js -o upstream/ui/desktop/src/bin/dch-school-svg.js
+          if ($LASTEXITCODE -ne 0) { throw 'School SVG renderer unavailable' }
+          if ((Get-FileHash upstream/ui/desktop/src/bin/dch-school-svg.js).Hash.ToLowerInvariant() -ne '56dfedd86710c605382144ca679654297aeeb9cd527bd15695682a639850e5d2') { throw 'School SVG renderer changed' }
           node integrations/goose-desktop/build-bridge.cjs upstream/ui/desktop/src/bin
           if ($LASTEXITCODE -ne 0) { throw 'DCH bridge failed' }
+          node integrations/goose-desktop/smoke-school-source.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Scoped private school read contract failed' }
           node integrations/goose-desktop/smoke-lesson.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Lesson MCP contract failed' }
           node integrations/goose-desktop/smoke-lesson-pr.cjs
           if ($LASTEXITCODE -ne 0) { throw 'PR fixture contract failed' }
+          node integrations/goose-desktop/smoke-lesson-media.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Lesson media/catalog contract failed' }
           node integrations/goose-desktop/smoke-model.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Model transport contract failed' }
           node integrations/goose-desktop/smoke-report.cjs upstream/ui/desktop/src/bin/dch-main.cjs
@@ -173,6 +184,29 @@ jobs:
           pnpm run package --platform=win32 --arch=x64
           test -f 'out/DCH Local-win32-x64/DCH Local.exe'
           test -f 'out/DCH Local-win32-x64/resources/bin/dch-main.cjs'
+      - name: Assemble and extract the exact Windows candidate
+        shell: pwsh
+        run: |
+          $desktop='upstream/ui/desktop/out/DCH Local-win32-x64'
+          Copy-Item integrations/goose-desktop/GOOSE-LICENSE.txt,integrations/goose-desktop/NODE-LICENSE.txt "$desktop/"
+          Copy-Item integrations/goose-desktop/upstream.json "$desktop/goose-upstream.json"
+          Copy-Item upstream/crates/goose-mcp/licenses "$desktop/goose-mcp-licenses" -Recurse
+          Copy-Item docs/audit/issue-16/START-HERE-RU.md "$desktop/START-HERE-RU.md"
+          $env:GITHUB_SHA | Set-Content "$desktop/DCH-BUILD-SHA.txt"
+          $zip="DCH-Local-16-$($env:GITHUB_SHA.Substring(0,7))-Windows-x64.zip"
+          $z="C:/Program Files/7-Zip/7z.exe"
+          Push-Location $desktop
+          & $z a -tzip "$env:GITHUB_WORKSPACE/$zip" '*'
+          if ($LASTEXITCODE -ne 0) { throw 'ZIP build failed' }
+          Pop-Location
+          & $z t $zip
+          if ($LASTEXITCODE -ne 0) { throw 'ZIP invalid' }
+          & $z x $zip '-oDCH16-unpacked' -y
+          if ($LASTEXITCODE -ne 0) { throw 'ZIP extraction failed' }
+          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content "$zip.sha256"
+      - name: Exercise the exact unpacked app via regular chat and native tool approvals
+        shell: pwsh
+        run: node integrations/goose-desktop/smoke-lesson-desktop.cjs upstream DCH16-unpacked
       - name: Confirm real Windows chat, public sources, consent and report preview
         shell: pwsh
         run: node integrations/goose-desktop/smoke-dch.cjs upstream
@@ -183,3 +217,10 @@ jobs:
           path: goose15-dch-evidence/
           if-no-files-found: warn
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: dch-local-16-windows-x64
+          path: DCH-Local-16-*-Windows-x64.zip*
+          if-no-files-found: error
+          retention-days: 14

@@ -91,7 +91,7 @@ async function main(){
    assert.equal(req.method,'POST');assert.equal(req.url,'/v1/chat/completions');
    let bytes='';for await(const chunk of req)bytes+=chunk;
    const body=JSON.parse(bytes);requests.push(body);
-   assert.equal(body.model,modelId);assert.ok(!body.tools||body.tools.length===0,'model must not receive tools');
+   assert.equal(body.model,modelId);assert.ok(!body.tools||body.tools.every(t=>t.function?.name==='dchlesson__preview_previous_report'),'model must not receive general tools');
    assert.ok(!req.headers.authorization&&!bytes.includes(fakeToken));
    const input=JSON.stringify(body.messages);const audit=input.includes(bionic), switched=input.includes(second);
    if(switched)assert.ok(input.includes('jgm/pandoc')&&!input.includes(bionic),'session evidence must not mix');
@@ -106,6 +106,24 @@ async function main(){
     assert.ok(/\/blob\/[a-f0-9]{40}\//.test(current)&&current.includes(follow),'Missing pinned new document');
    }
    assert.ok(!current.includes(absent),'negative case sent to the model');
+   if(current.includes('Сохрани предыдущий отчёт в репозитории проекта')){
+    const prior=body.messages.slice(body.messages.lastIndexOf(latest)+1).find(x=>x.role==='tool');
+    const name='dchlesson__preview_previous_report';
+    assert.ok(body.tools?.some(t=>t.function?.name===name));
+    if(prior)assert.match(JSON.stringify(prior),/PREVIEW_REQUESTED/);
+    const call={id:'call_dch16_previous',type:'function',function:{name,arguments:'{}'}};
+    const msg=prior?{content:'Открыт предпросмотр предыдущего отчёта. Ничего не записано.'}:{tool_calls:[call],content:null};
+    const chunk=prior?{content:msg.content}:{tool_calls:[{index:0,...call}]};
+    const id={id:'chatcmpl-fixture-'+requests.length,created:Math.floor(Date.now()/1000),model:modelId+'-returned'};
+    if(body.stream){
+     res.writeHead(200,{'Content-Type':'text/event-stream'});
+     for(const [delta,finish_reason] of [[{role:'assistant'},null],[chunk,null],[{},prior?'stop':'tool_calls']])
+      res.write('data: '+JSON.stringify({...id,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+     return res.end('data: [DONE]\n\n');
+    }
+    res.setHeader('content-type','application/json');
+    return res.end(JSON.stringify({...id,object:'chat.completion',choices:[{index:0,message:{role:'assistant',...msg},finish_reason:prior?'stop':'tool_calls'}]}));
+   }
    const answer=(follow?report+'\n\nФайл уточнения: '+follow:audit?report+'\n\nРезультат первоначального аудита Bionic.':input.includes('длинный контрольный ответ')?report+'\n\nОбычный чат без источников.':'LOCAL_DCH_OK');
    const base={id:'chatcmpl-fixture-'+requests.length,created:Math.floor(Date.now()/1000),model:modelId+'-returned'};
    if(body.stream){
@@ -219,6 +237,21 @@ async function main(){
   const sessionId=async()=>page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')}).getAttribute('data-session-id');
   const previousSession=await sessionId();
   const first=await waitReport(previousSession,goal);
+  const savedBefore=saved(previousSession);
+  await ask('Сохрани предыдущий отчёт в репозитории проекта.');
+  const nativePreview=page.getByRole('dialog',{name:'Сохранить отчёт в GitHub'});
+  for(let n=0;n<100&&!await nativePreview.isVisible();n++){
+   if(fixtureError)throw fixtureError;
+   const approve=page.getByRole('button',{name:/Allow Once|Разрешить один раз/i}).first();
+   if(await approve.isVisible())await approve.click();
+   await wait(300);
+  }
+  await nativePreview.waitFor({timeout:8000});
+  assert.equal(await nativePreview.getByLabel('Назначение GitHub').inputValue(),bionic+'/tree/main');
+  assert.deepEqual(saved(previousSession),savedBefore);
+  assert.equal(gitWrites,0);
+  await page.keyboard.press('Escape');
+
   const scope=JSON.parse(fs.readFileSync(join(root,'dch-evidence-v2',previousSession,'grant.json'),'utf8'));
   const chosen=first.sources.filter(x=>x.locator.section==='RESULT_CANDIDATE').slice(0,2);
   assert.equal(chosen.length,2);
@@ -364,4 +397,5 @@ async function main(){
   fs.closeSync(log);for(const s of [model,bigger,github]){s.closeAllConnections();s.close();}
  }
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={listen,clickDialog,wait};
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});

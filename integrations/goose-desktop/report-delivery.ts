@@ -60,6 +60,10 @@ export function reportDelivery(root:string,fetcher:typeof fetch=fetch){
  }
  return {
   auth,
+  readCredential(){
+   const captured=epoch
+   return ()=>{if(captured!==epoch)throw Error('Ключ GitHub изменился или отозван.');return load()}
+  },
   forget(){invalidate();fs.rmSync(secret,{force:true})},
   async lessonDraft(raw:Parameters<typeof lessonPackage>[0],digest:string,confirm:(p:ReturnType<typeof lessonPackage>)=>Promise<boolean>,
    scopeGuard:()=>void,signal:AbortSignal){

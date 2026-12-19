@@ -10,7 +10,7 @@ const dependencies=new Map();
 for(const [name,file] of [['dch-main.cjs','bridge-main.ts'],['dch-mcp.cjs','mcp.ts']]){
  const result=esbuild.buildSync({entryPoints:[path.join(__dirname,file)],outfile:path.join(out,name),metafile:true,
   external:['electron','pdfjs-dist','pdfjs-dist/*'],platform:'node',bundle:true,target:'node22',format:'cjs',legalComments:'linked',
-  define:{__GOOSE_DCH_BUILD__:JSON.stringify({version:'15-preview',sha})}});
+  define:{__GOOSE_DCH_BUILD__:JSON.stringify({version:'16-preview',sha})}});
  for(const source of Object.keys(result.metafile.inputs).filter(x=>x.includes('node_modules/'))){
   let dir=path.dirname(path.resolve(source));
   while(dir.includes('node_modules')&&dir!==path.dirname(dir)){

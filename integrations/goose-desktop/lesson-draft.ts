@@ -70,3 +70,23 @@ export function lessonDiff(file:string,before:string,after:string){
  if(Buffer.byteLength(diff)>65_000)throw Error('Слишком большой diff; сократите изменение.')
  return {path:safe,diff,digest:createHash('sha256').update(JSON.stringify([safe,before,after])).digest('hex')}
 }
+
+
+export function figureInLesson(html:string,section:string,replaceId:string|undefined,asset:string,alt:string,caption:string,width:number,height:number){
+ const {main}=lesson(html)
+ const sections=list(main).filter(e=>e.tagName==='section'&&attr(e,'id')===section)
+ if(sections.length!==1||!sections[0].sourceCodeLocation?.endTag||
+  !/^(?:\.\.\/){0,4}assets\/dch-[a-f0-9]{24}\.(?:svg|webp)$/.test(asset)||
+  !Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>2500||height>2500)
+  throw Error('Не найдена секция для иллюстрации.')
+ const figures=replaceId?list(sections[0]).filter(e=>e.tagName==='figure'&&attr(e,'id')===replaceId):[]
+ if(replaceId&&figures.length!==1)throw Error('Найдена не статическая фигура. Динамическая схема не изменена.')
+ const previous=figures[0]?.sourceCodeLocation
+ if(replaceId&&!previous?.endTag)throw Error('Границы фигуры не подтверждены.')
+ if(replaceId&&list(figures[0]).some(e=>['script','form','input','button','canvas','iframe','video'].includes(e.tagName)||e.attrs.some(a=>a.name.startsWith('on'))))
+  throw Error('Схема интерактивна; автоматическая замена её сломает.')
+ const start=previous?.startOffset??sections[0].sourceCodeLocation.endTag.startOffset
+ const end=previous?.endOffset??start
+ const fig='<figure'+(replaceId?' id="'+escape(replaceId)+'"':'')+' class="pfi-figure pfi-figure--shared"><img src="'+asset+'" alt="'+escape(alt)+'" width="'+width+'" height="'+height+'" style="max-width:100%;height:auto" loading="lazy"><figcaption>'+escape(caption)+'</figcaption></figure>'
+ return html.slice(0,start)+fig+html.slice(end)
+}

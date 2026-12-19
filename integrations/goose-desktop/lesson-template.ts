@@ -66,3 +66,5 @@ export function renderReviewTemplate(template:string,input:unknown){
   return {locale:l,html,path:new URL(self).pathname.slice(1),status:'review' as const}
  })
 }
+
+export const newLessonInput=def

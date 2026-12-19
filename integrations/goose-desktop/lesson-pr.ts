@@ -2,19 +2,34 @@ import {createHash} from 'node:crypto'
 import {target,type GitTarget} from '../../src/main/github'
 import {lessonPath} from './lesson-draft'
 
-export type LessonFile={path:string;body:string}
+export type LessonFile={path:string;body:string;encoding?:'base64'}
 type Draft={destination:GitTarget;visibility:'public'|'private'|'internal';expectedBase:string;files:LessonFile[]}
 const oid=/^[a-f0-9]{40}$/
-const assetPath=/^lessons\/assets\/[a-z0-9][a-z0-9_-]{1,90}\.svg$/
+const figureScript=/^scripts\/dch-[a-f0-9]{24}-lesson\.js$/
+const assetPath=/^lessons\/assets\/[a-z0-9][a-z0-9_-]{1,90}\.(?:svg|webp)$/
+export const catalogPath='data/catalog/catalog-v3.json'
+const bytes=(f:LessonFile)=>Buffer.from(f.body,f.encoding??'utf8')
 export function lessonPackage(d:Draft){
+ const pages=d.files.filter(f=>lessonPath.safeParse(f.path).success)
+ const catalog=d.files.find(f=>f.path===catalogPath)
  if(!['public','private','internal'].includes(d.visibility)||!oid.test(d.expectedBase)||d.files.length<1||d.files.length>5||
-    d.files.filter(f=>lessonPath.safeParse(f.path).success).length!==1||
-    d.files.some(f=>!lessonPath.safeParse(f.path).success&&!assetPath.test(f.path)||!f.body.trim()||f.body.includes('\0')||Buffer.byteLength(f.body)>130_000)||
+    (catalog?(d.visibility!=='private'||pages.length!==3||!pages.some(f=>f.path.endsWith('-en.html'))||!pages.some(f=>f.path.endsWith('-zh.html'))):pages.length!==1)||
+    (d.files.some(f=>figureScript.test(f.path))&&(!d.files.some(f=>f.path.endsWith('.svg')&&assetPath.test(f.path))||d.files.filter(f=>figureScript.test(f.path)).length!==1))||
+    d.files.some(f=>{
+     if(!f.body.trim()||f.body.includes('\0'))return true
+     if(f.path===catalogPath)return !!f.encoding||Buffer.byteLength(f.body)>1_350_000
+     if(lessonPath.safeParse(f.path).success)return !!f.encoding||Buffer.byteLength(f.body)>130_000
+     if(figureScript.test(f.path))return !!f.encoding||Buffer.byteLength(f.body)>105_000
+     if(!assetPath.test(f.path))return true
+     if(f.path.endsWith('.svg'))return !!f.encoding||Buffer.byteLength(f.body)>40_000
+     const raw=bytes(f)
+     return f.encoding!=='base64'||raw.toString('base64')!==f.body||raw.length>700_000||raw.toString('ascii',0,4)!=='RIFF'||raw.toString('ascii',8,12)!=='WEBP'
+    })||
     new Set(d.files.map(f=>f.path.toLowerCase())).size!==d.files.length)
   throw Error('LESSON_PACKAGE_INVALID')
  target(d.destination)
  const digest=createHash('sha256').update(JSON.stringify([d.destination.githubRepo,d.destination.githubBranch,d.visibility,d.expectedBase,d.files])).digest('hex')
- return {digest,branch:'dch/lesson-'+digest.slice(0,24),destination:{...d.destination},visibility:d.visibility,expectedBase:d.expectedBase,files:d.files.map(f=>({path:f.path,body:f.body}))}
+ return {digest,branch:'dch/lesson-'+digest.slice(0,24),destination:{...d.destination},visibility:d.visibility,expectedBase:d.expectedBase,files:d.files.map(f=>({...f}))}
 }
 // Shared GitHub transport. Only callable by a trusted caller after exact full-diff approval;
 // deliberately not registered as an MCP tool or exposed through a renderer API.
@@ -36,7 +51,7 @@ export async function publishLessonDraft(raw:Draft,acceptedDigest:string,token:s
   for(const file of d.files){
    const f=await call(base+'/contents/'+file.path.split('/').map(encodeURIComponent).join('/')+'?ref='+sha,'GET',undefined,true)
    if(!f||f.path!==file.path||f.type!=='file'||f.encoding!=='base64'||typeof f.content!=='string'||
-      f.content.length>190_000||!Buffer.from(f.content,'base64').equals(Buffer.from(file.body)))return false
+      f.content.length>Math.ceil(bytes(file).length*1.5+128)||!Buffer.from(f.content,'base64').equals(bytes(file)))return false
   }
   return true
  }
@@ -63,7 +78,7 @@ export async function publishLessonDraft(raw:Draft,acceptedDigest:string,token:s
  if(sha===d.expectedBase){
   const input={branch:{repositoryNameWithOwner:ownerRepo,branchName:d.branch},expectedHeadOid:d.expectedBase,
    message:{headline:'docs: draft lesson changes [skip ci]'},
-   fileChanges:{additions:d.files.map(f=>({path:f.path,contents:Buffer.from(f.body).toString('base64')}))}}
+   fileChanges:{additions:d.files.map(f=>({path:f.path,contents:bytes(f).toString('base64')}))}}
   try{
    await call('https://api.github.com/graphql','POST',{query:'mutation DchLesson($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }',variables:{input}})
   }catch(e){if(String(e).includes('LESSON_PERMISSION_DENIED'))throw e}

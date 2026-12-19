@@ -1,0 +1,235 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const {join,resolve}=require('node:path');
+const {spawn,execFileSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
+const {createServer}=require('node:http');
+const {createRequire}=require('node:module');
+const {clickDialog,listen,wait}=require('./smoke-dch.cjs');
+const school='Dach1980/ai-research-dch-school';
+const lesson='lessons/a-11-1-2-les-a-0189.html';
+const original='https://dchai.ru/'+lesson;
+const source='https://github.com/'+school+'/blob/main/'+lesson;
+const gitRoot='/repos/'+school;
+const rev='a'.repeat(40),tree='b'.repeat(40),written='c'.repeat(40);
+const token='ghp_'+'N'.repeat(36),modelId='fixture/qwen3.5-9b';
+const requestText='Улучши объяснение Anchors для начинающих и добавь короткий пример. '+source;
+const designText='Упрости только схему, остальной урок оставь.';
+const scriptPath='scripts/xai-anchors-1112-lesson.js';
+const catalogPath='data/catalog/catalog-v3.json';
+const tplPath='templates/lesson-page-template.html';
+const prose='Пример: якорь описывает, когда локальная модель оставляет то же решение.';
+const createText='Подготовь новый урок на трёх языках и добавь его в черновой каталог.';
+const illustrationText='Добавь художественную иллюстрацию.';
+const hash=(name,b)=>createHash(name).update(b).digest('hex');
+const template='<!doctype html><html lang="{{LOCALE}}"><head><link rel="canonical" href="{{CANONICAL_URL}}"></head><body><main><h1>{{LESSON_TITLE}}</h1>{{LECTURE_CONTENT}}{{GLOSSARY_CARDS}}{{SELF_CHECK_QUESTIONS}}</main></body></html>';
+const material={title:'Practice report',description:'Draft, not a release',lead:'Basic example',metadata:['Track A','Practice','Draft'],
+ outcomes:['Plan a test','Read the result','Explain variation'],sections:Array.from({length:3},(_,i)=>({title:'Section '+i,paragraphs:['Plain text only.']})),
+ glossary:[{term:'Scope',definition:'Allowed example'},{term:'Metric',definition:'Measured quantity'}],
+ questions:[{question:'How much?',answer:'There is no number here.'},{question:'Why?',answer:'Use a source.'}],sources:[{url:'https://dchai.ru/',label:'School'}]};
+const create={track:'A',code:'11.1.3',id:'les-a-9997',locales:{ru:{...material,title:'Проверка объяснения'},en:material,zh:{...material,title:'解释检查'}}};
+
+const read=async r=>{let b='';for await(const s of r)b+=s;return JSON.parse(b)};
+async function main(){
+ const desk=resolve(process.argv[2],'ui','desktop'),app=resolve(process.argv[3]);
+ const {chromium}=createRequire(join(desk,'package.json'))('@playwright/test');
+ const root=fs.mkdtempSync(join(os.tmpdir(),'goose16-unpacked-'));
+ const evidence=resolve('goose15-dch-evidence');fs.mkdirSync(evidence,{recursive:true});
+ const download=async(path,sha)=>{
+  const reply=await fetch('https://dchai.ru/'+path,{redirect:'error',signal:AbortSignal.timeout(20000)});
+  assert.equal(reply.status,200);const buffer=Buffer.from(await reply.arrayBuffer());assert.equal(hash('sha256',buffer),sha);return buffer;
+ };
+ const [bytes,script,catalog]=await Promise.all([
+  download(lesson,'25b849828c333d4647f28ae9648c3a61c5359d3865364f3466da9a8501b7a300'),
+  download(scriptPath,'7358e7e714903267019c6cee8325869a6fdb4fed27aeda377be886857a99641a'),
+  download(catalogPath,'f46f4025e62c0f568bcf93b28d6426feaef99ad57f762a416d9750fb65fe32d2')
+ ]);
+ const blobs=Object.entries({[lesson]:bytes,[scriptPath]:script,[catalogPath]:catalog,[tplPath]:Buffer.from(template)}).map(([path,data])=>
+  ({path,data,sha:hash('sha1',Buffer.concat([Buffer.from('blob '+data.length+'\0'),data])),size:data.length,type:'blob',mode:'100644'}));
+ const html=bytes.toString('utf8');
+ let allowRead=false,branch='',content='',pr=null,fail,anchor='',section='';
+ const writes=[],mcp=[],privateReads=[];
+ const json=(res,x,n=200)=>res.writeHead(n,{'Content-Type':'application/json'}).end(JSON.stringify(x));
+ const github=createServer(async(req,res)=>{
+  try{
+   const u=new URL(req.url,'http://127.0.0.1'),p=u.pathname.replace(gitRoot,'');
+   const auth=req.headers.authorization;
+   if(!auth){assert.equal(p,'');return json(res,{},404)}
+   assert.equal(auth,'Bearer '+token);
+   if(!allowRead)return json(res,{},403);
+   if(req.method==='GET')privateReads.push(p);
+   if(req.method==='POST')writes.push(p);
+   if(p==='')return json(res,{full_name:school,private:true,visibility:'private',default_branch:'main'});
+   if(p==='/commits/main')return json(res,{sha:rev,commit:{tree:{sha:tree}}});
+   if(p==='/git/trees/'+tree)return json(res,{sha:tree,truncated:false,tree:[
+    ...blobs.map(({data,...rest})=>rest),{...blobs.map(({data,...rest})=>rest)[0],path:'lessons/not-in-scope.html'}]});
+   if(p.startsWith('/git/blobs/')){
+    const found=blobs.find(r=>p.endsWith('/'+r.sha));assert.ok(found);
+    return json(res,{sha:found.sha,encoding:'base64',content:found.data.toString('base64')});
+   }
+   if(p==='/git/ref/heads/main')return json(res,{object:{sha:rev}});
+   if(p.startsWith('/git/ref/heads/dch/lesson-'))return branch?json(res,{object:{sha:content?written:rev}}):json(res,{},404);
+   if(p==='/git/refs'){const r=await read(req);assert.equal(r.sha,rev);branch=r.ref.slice('refs/heads/'.length);return json(res,{})}
+   if(p==='/graphql'){
+    const {input}= (await read(req)).variables;assert.equal(input.expectedHeadOid,rev);assert.equal(input.branch.branchName,branch);
+    const files=input.fileChanges.additions;assert.equal(files.length,1);assert.equal(files[0].path,lesson);
+    content=files[0].contents;
+    assert.equal(Buffer.from(content,'base64').toString('utf8').replace('\n<p>'+prose+'</p>',''),html);
+    return json(res,{data:{createCommitOnBranch:{commit:{oid:written}}}});
+   }
+   if(p==='/contents/'+lesson){assert.equal(u.searchParams.get('ref'),written);return json(res,{path:lesson,type:'file',encoding:'base64',content})}
+   if(p==='/commits/'+written)return json(res,{sha:written,parents:[{sha:rev}],files:[{filename:lesson,status:'modified'}]});
+   if(p==='/pulls'&&req.method==='GET')return json(res,pr?[pr]:[]);
+   if(p==='/pulls'&&req.method==='POST'){
+    const r=await read(req);assert.equal(r.draft,true);assert.equal(r.head,branch);assert.equal(r.base,'main');
+    pr={number:6,draft:true,state:'open',head:{sha:written,ref:branch,repo:{full_name:school}},base:{ref:'main',repo:{full_name:school}}};
+    return json(res,pr,201);
+   }
+   throw Error('Unexpected GitHub fixture route '+p);
+  }catch(e){fail=e;json(res,{error:String(e)},500)}
+ });
+ let modelRequests=0;
+ const model=createServer(async(req,res)=>{
+  try{
+   if(req.method==='GET')return json(res,{models:[{type:'llm',display_name:modelId,key:modelId,loaded_instances:[{id:modelId}]}]});
+   modelRequests++;
+   const b=await read(req);assert.equal(b.model,modelId);assert.ok(!req.headers.authorization&&!JSON.stringify(b).includes(token));
+   const lastUser=b.messages.findLastIndex(x=>x.role==='user');
+   const who=b.messages.slice(0,lastUser+1).findLast(x=>x.role==='user'&&
+    ['Улучши объяснение Anchors',designText,createText,illustrationText].some(t=>JSON.stringify(x).includes(t)));
+   const current=JSON.stringify(who??'');
+   const design=current.includes(designText),createLesson=current.includes(createText),art=current.includes(illustrationText);
+   const tail=b.messages.slice(lastUser+1),last=tail.filter(x=>x.role==='tool').at(-1);
+   const names=b.tools?.map(x=>x.function.name)??[];
+   assert.ok(names.includes('dchlesson__read_lesson')&&names.includes('dchlesson__draft_lesson'));
+   assert.ok(names.every(n=>n.startsWith('dchlesson__'))&&!JSON.stringify(b.messages).includes('not-in-scope'));
+   let use,answer;
+   const content=last?(typeof last.content==='string'?last.content:last.content?.[0]?.text??''):'';
+   if(!last){use=['dchlesson__read_lesson',{path:lesson,...(design?{sourceScript:scriptPath}:{})}];}
+   else if(content.includes('paragraphs')){
+    const match=JSON.parse(content);
+    const s=match.paragraphs.find(x=>x.anchors.length);
+    assert.ok(s&&match.path===lesson);anchor=s.anchors[0];section=s.section;
+    use=['dchlesson__draft_lesson',{path:lesson,...(design?{diagram:{section,sourceScript:scriptPath,figure:match.figureIds[0],title:'Точность и охват',
+     alt:'Точность и охват на восьми вариантах',caption:'Точность / охват',nodes:[{title:'Только a=1',detail:'75% / 50%'},{title:'a=1 и b=1',detail:'100% / 25%'}]}}:
+     createLesson?{create}:art?{artwork:{section,alt:'Учебный пример',caption:'Пример',prompt:'A small neutral diagram of an envelope and a checklist'}}:
+      {edits:[{section,anchor,operation:'append',prose:[prose]}]})}];
+   }else if(art){assert.match(content,/ComfyUI/);answer='ComfyUI не настроен. SVG доступен.';}
+   else{
+    assert.match(content,/LOCAL_DRAFT/);
+    answer='Локальный черновик готов. Не опубликовано.';
+   }
+   if(use)mcp.push(use[0]);
+   const call=use?{id:'call_dch16_'+modelRequests,type:'function',function:{name:use[0],arguments:JSON.stringify(use[1])}}:null;
+   const base={id:'chatcmpl-fixture-'+modelRequests,created:Math.floor(Date.now()/1000),model:modelId};
+   const end=call?'tool_calls':'stop';
+   if(!b.stream)return json(res,{...base,object:'chat.completion',choices:[{index:0,message:{role:'assistant',content:answer??null,...(call?{tool_calls:[call]}:{})},finish_reason:end}],usage:{prompt_tokens:130,completion_tokens:35,total_tokens:165}});
+   res.writeHead(200,{'Content-Type':'text/event-stream'});
+   for(const [delta,finish_reason] of [[{role:'assistant'},null],[call?{tool_calls:[{index:0,...call}]}:{content:answer},null],[{},end]])
+    res.write('data: '+JSON.stringify({...base,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason}]})+'\n\n');
+   res.end('data: [DONE]\n\n');
+  }catch(e){fail=e;json(res,{error:String(e)},500)}
+ });
+ let child,browser,page;
+ const log=fs.openSync(join(evidence,'desktop16.log'),'w');
+ try{
+  const modelPort=await listen(model),gitPort=await listen(github),tmp=createServer();
+  const cdp=await listen(tmp);await new Promise(r=>tmp.close(r));
+  child=spawn(join(app,'DCH Local.exe'),[],{cwd:root,env:{...process.env,ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(cdp),
+   DCH_CI_ROOT:root,DCH_CI_LMSTUDIO:'http://127.0.0.1:'+modelPort,DCH_CI_DELIVERY:'http://127.0.0.1:'+gitPort,GOOSE_LOCALE:'en'},stdio:['ignore',log,log]});
+  for(let n=0;n<100&&!browser;n++){
+   if(child.exitCode!==null)throw Error('Desktop exit '+child.exitCode);
+   try{browser=await chromium.connectOverCDP('http://127.0.0.1:'+cdp,{timeout:850})}catch{await wait(300)}
+  }
+  assert.ok(browser);
+  for(let n=0;n<100&&!page;n++){
+   for(const c of browser.contexts())for(const p of c.pages())if(await p.locator('#dynamic-textarea').count())page=p;
+   if(!page)await wait(400);
+  }
+  assert.ok(page);
+  await page.evaluate(key=>window.electron.dchGitHub({action:'auth',token:key}),token);
+  const allowTitle='Разрешить чтение этого урока GitHub?';
+  const ask=async text=>{
+   await page.locator('#dynamic-textarea:visible').fill(text);
+   await page.getByRole('button',{name:/^(Send|Отправить)$/}).last().click();
+  };
+  let consent=clickDialog(allowTitle,'Отмена');
+  await ask(requestText);await consent;
+  await page.getByText('Чтение отменено. Запрос к модели не отправлен.',{exact:true}).last().waitFor({timeout:26000});
+  assert.equal(modelRequests,0);assert.deepEqual(privateReads,[]);
+  consent=clickDialog(allowTitle,'Разрешить чтение');
+  await ask(requestText);await consent;
+  await page.getByText(/GitHub HTTP 403/).last().waitFor({timeout:20000});
+  assert.equal(modelRequests,0);
+  allowRead=true;
+  await ask(requestText);
+  const summaries=page.getByText('Черновик изменений урока · не опубликован',{exact:true});
+  async function waitForDraft(count){
+   for(let n=0;n<150&&await summaries.count()<count;n++){
+    if(fail)throw fail;
+    const approve=page.getByRole('button',{name:/^(Allow Once|Разрешить один раз)$/}).first();
+    if(await approve.isVisible())await approve.click();
+    await wait(300);
+   }
+   assert.equal(await summaries.count(),count);
+   const summary=summaries.last();await summary.click();
+   return page.locator('details[open]').filter({has:summary});
+  }
+  const card=await waitForDraft(1);
+  await card.getByText(/\(private\)/).waitFor();
+  assert.ok((await card.locator('pre').textContent()).includes('+'+'<p>'+prose+'</p>'));
+  await page.screenshot({path:join(evidence,'dch16-lesson-draft.png')});
+  const prButton=card.getByRole('button',{name:'Создать черновой PR в GitHub'});
+  const confirmTitle='Создать черновой PR с показанным diff?';
+  let confirmation=clickDialog(confirmTitle,'Отмена');
+  await prButton.click();await confirmation;assert.deepEqual(writes,[]);
+  confirmation=clickDialog(confirmTitle,'Создать черновик PR');
+  await prButton.click();await confirmation;
+  await card.getByText('https://github.com/'+school+'/pull/6',{exact:true}).waitFor({timeout:20000});
+  assert.deepEqual(writes,['/git/refs','/graphql','/pulls']);
+  assert.deepEqual(mcp,['dchlesson__read_lesson','dchlesson__draft_lesson']);
+  const readScript=clickDialog('Разрешить чтение связанного скрипта урока?','Разрешить чтение');
+  await ask(designText);
+  const design=await waitForDraft(2);await readScript;
+  const svg=design.getByRole('img',{name:'Точность и охват на восьми вариантах'});
+  assert.equal(await svg.evaluate(async img=>{await img.decode();return img.naturalWidth;}),720);
+  assert.match(await design.locator('pre').textContent(),/scripts\/dch-[a-f0-9]+-lesson.js/);
+  await page.screenshot({path:join(evidence,'dch16-lesson-svg.png')});
+  const readCatalog=clickDialog('Разрешить чтение шаблона и каталога школы?','Разрешить чтение');
+  await ask(createText);
+  const newLesson=await waitForDraft(3);await readCatalog;
+  const delta=await newLesson.locator('pre').textContent();
+  for(const name of [catalogPath,'les-a-9997.html','les-a-9997-en.html','les-a-9997-zh.html'])assert.ok(delta.includes(name));
+  await page.screenshot({path:join(evidence,'dch16-trilingual-draft.png')});
+  await ask(illustrationText);
+  for(let n=0;n<150;n++){
+   if(fail)throw fail;
+   const approve=page.getByRole('button',{name:/^(Allow Once|Разрешить один раз)$/}).first();
+   if(await approve.isVisible())await approve.click();
+   if(await page.getByText('ComfyUI не настроен. SVG доступен.',{exact:true}).last().isVisible())break;
+   await wait(300);
+  }
+  await page.getByText('ComfyUI не настроен. SVG доступен.',{exact:true}).last().waitFor({timeout:8000});
+  assert.equal(await summaries.count(),3);
+  assert.equal(writes.length,3);
+  assert.equal(mcp.length,8);
+
+  const revoke=clickDialog('Отозвать чтение источников для этого чата?','Отозвать');
+  await ask('/revoke');await revoke;const n=modelRequests;
+  await ask('Уточни предыдущую правку.');
+  await page.getByText(/Доступ к источнику отозван/).last().waitFor({timeout:20000});
+  assert.equal(modelRequests,n);
+  fs.writeFileSync(join(evidence,'desktop16-tools.json'),JSON.stringify({sha:process.env.GITHUB_SHA,mcp,fixtureWrites:writes,privateReadRequests:privateReads.length,publicLessonSha:hash('sha256',bytes)},null,2));
+  console.log('DCH16_PACKAGED_CHAT_PASS private_scope consent denial revoke actual_tool_calls=8 pr_cancel=0 pr_fixture=1 public_lesson_diff=1 svg=1 catalog=1 comfy_disabled=1');
+ }catch(e){
+  if(page)await page.screenshot({path:join(evidence,'dch16-failure.png'),timeout:3500}).catch(()=>{});
+  if(page)fs.writeFileSync(join(evidence,'desktop16-failure.txt'),String(fail??e)+'\n'+(await page.locator('body').innerText({timeout:3000}).catch(()=>'')));
+  throw fail??e;
+ }finally{
+  await browser?.close().catch(()=>{});
+  if(child?.pid)try{execFileSync('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});}catch{}
+  fs.closeSync(log);for(const s of [model,github]){s.closeAllConnections();s.close();}
+ }
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

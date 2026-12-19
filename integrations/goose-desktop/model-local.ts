@@ -194,6 +194,9 @@ export function localModelGateway(root:string,fixture?:string){
    active={attempt,url:s.url,model:s.selected,returned:new Set(),requests:0,failed:false,seen:new Set(),controller:new AbortController()}
    return s.selected
   },
+  assertLoopback(attempt:string){
+   if(active?.attempt!==attempt||localAddress(active.url).external)throw Error('Для уроков школы используйте LM Studio на этом компьютере (127.0.0.1).')
+  },
   permitLessons(attempt:string,key:string,scope:LessonTurn){
    if(active?.attempt!==attempt)throw Error('Запрос уже не активен.')
    active.lesson={key,scope}

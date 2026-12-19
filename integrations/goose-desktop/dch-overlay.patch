@@ -709,7 +709,7 @@ new file mode 100644
 index 0000000..a235224
 --- /dev/null
 +++ b/ui/desktop/src/components/DchLessonResult.tsx
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,31 @@
 +import {useEffect,useState} from 'react';
 +import type {DchLessonDraft,DchLessonReceipt} from '../preload';
 +export default function DchLessonResult({sessionId,messageId}:{sessionId:string;messageId:string}){
@@ -725,8 +725,9 @@ index 0000000..a235224
 + if(!draft)return null;
 + return <details className="mt-2 p-2 rounded border">
 +  <summary>Черновик изменений урока · не опубликован</summary>
-+  <p>{draft.destination} (public) · {draft.branch} → {draft.base}</p>
++  <p>{draft.destination} ({draft.visibility}) · {draft.branch} → {draft.base}</p>
 +  <p>{draft.path}</p>
++  {draft.image&&<img src={draft.image.src} alt={draft.image.alt} className="max-w-full h-auto" />}
 +  <pre className="overflow-auto max-h-96 whitespace-pre-wrap">{draft.diff}</pre>
 +  <p className="break-all">SHA-256: {draft.digest}</p>
 +  {!receipt&&draft.canSubmit&&<button type="button" className="underline" disabled={busy} onClick={()=>{
@@ -1303,7 +1304,7 @@ index efa7a5d..223cc85 100644
 +  ({key:string;message:string}&({action:'defaults'}|{action:'preview';url:string}|{action:'commit';preview:string;digest:string}));
 +export type DchDeliveryPreview={id:string;destination:{githubRepo:string;githubBranch:string};visibility:string;path:string;body:string;digest:string};
 +export type DchDeliveryResult={status:'PUBLISHED'|'ALREADY_EXISTS';url:string;sha:string};
-+export type DchLessonDraft={path:string;diff:string;digest:string;destination:string;base:string;branch:string;canSubmit:boolean};
++export type DchLessonDraft={path:string;diff:string;digest:string;destination:string;visibility:string;base:string;branch:string;canSubmit:boolean;image?:{src:string;alt:string}};
 +export type DchLessonReceipt={url:string;sha:string;branch:string};
 +export type DchDeliveryDefaults={destination:string;authorized:boolean};
  interface NotificationData {
