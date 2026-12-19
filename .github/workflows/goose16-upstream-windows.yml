@@ -68,7 +68,7 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $lab 'stock-node/node-v24.24.0-win-x64') -Destination (Join-Path $base 'node') -Recurse
           node "$env:INTEGRATION/portable/build-sidecar.cjs" (Join-Path $base 'sidecar')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item -Path "$env:INTEGRATION/portable/launch-stock.cjs","$env:INTEGRATION/portable/prepare-profile.cjs","$env:INTEGRATION/portable/README.md" -Destination $base
+          Copy-Item -Path "$env:INTEGRATION/portable/launch-stock.cjs","$env:INTEGRATION/portable/prepare-profile.cjs","$env:INTEGRATION/portable/README.md","$env:INTEGRATION/PROJECTS-PROOF.md" -Destination $base
           Set-Content -LiteralPath (Join-Path $base 'DCH-BUILD-SHA.txt') -Value $env:GITHUB_SHA -Encoding ascii
           $zip = Join-Path $lab 'DCH-stock-windows-internal.zip'
           Compress-Archive -Path "$base/*" -DestinationPath $zip -CompressionLevel Fastest
@@ -118,6 +118,16 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             Write-Output 'DCH_WINDOWS_BROWSER_DISCOVERY_EXPLICIT_PATH_PASS'
           }
+      - name: Exercise bundled project documents and report export through Windows STDIO
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $b = Join-Path $env:DCH_LAB 'expanded'
+          $env:DCH_STOCK_NODE = Join-Path $b 'node/node.exe'
+          $env:DCH_PROJECT_TEST_BUNDLE = Join-Path $b 'sidecar/dch-project-mcp.cjs'
+          $tsx = Resolve-Path "$env:INTEGRATION/portable/node_modules/tsx/dist/loader.mjs"
+          & $env:DCH_STOCK_NODE --import ([System.Uri]::new($tsx.Path).AbsoluteUri) "$env:INTEGRATION/smoke-projects.ts"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exercise original Goose Desktop approvals in the isolated runner
         shell: pwsh
         run: |

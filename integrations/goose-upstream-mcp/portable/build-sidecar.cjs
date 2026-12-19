@@ -8,14 +8,15 @@ assert.ok(process.argv[2] && !fs.existsSync(out),'Pass a fresh sidecar output di
 const npmRoot=path.join(__dirname,'node_modules')
 fs.mkdirSync(out,{recursive:true})
 const meta=esbuild.buildSync({
-  entryPoints:[path.join(__dirname,'..','stdio.ts')],nodePaths:[npmRoot],
+  entryPoints:{'dch-lesson-mcp':path.join(__dirname,'..','stdio.ts'),'dch-project-mcp':path.join(__dirname,'..','project-stdio.ts')},nodePaths:[npmRoot],
   bundle:true,platform:'node',target:'node24',format:'cjs',metafile:true,
-  external:['playwright'],outfile:path.join(out,'dch-lesson-mcp.cjs'),legalComments:'external',
+  external:['playwright','pdfjs-dist'],outdir:out,outExtension:{'.js':'.cjs'},legalComments:'external',
 }).metafile
 const packages=new Map()
-for(const name of ['playwright','playwright-core']){
+for(const name of ['playwright','playwright-core','pdfjs-dist',...fs.readdirSync(path.join(npmRoot,'@napi-rs')).map(n=>'@napi-rs/'+n)]){
  const src=path.join(npmRoot,name)
  const dest=path.join(out,'node_modules',name)
+ fs.mkdirSync(path.dirname(dest),{recursive:true})
  fs.cpSync(src,dest,{recursive:true,errorOnExist:true})
  packages.set(name,src)
 }
@@ -35,10 +36,12 @@ const inventory=[]
 for(const [name,src] of [...packages].sort(([a],[b])=>a.localeCompare(b))){
  const pkg=JSON.parse(fs.readFileSync(path.join(src,'package.json'),'utf8'))
  const entries=fs.readdirSync(src).filter(n=>/^(licen[sc]e|copying|notice)(?:[._-].*)?$/i.test(n))
+ if(!entries.length&&name==='isarray'&&fs.existsSync(path.join(npmRoot,'isarray','LICENSE')))entries.push(path.join(npmRoot,'isarray','LICENSE'))
+ if(!entries.length&&/^@napi-rs\/canvas-/.test(name))entries.push(path.join(npmRoot,'@napi-rs/canvas','LICENSE'))
  const pkgOut=path.join(notices,name.replace(/[^a-z0-9._-]/ig,'_'))
  fs.mkdirSync(pkgOut)
- for(const f of entries)if(fs.statSync(path.join(src,f)).isFile())fs.copyFileSync(path.join(src,f),path.join(pkgOut,f))
+ for(const f of entries){const file=path.isAbsolute(f)?f:path.join(src,f);if(fs.statSync(file).isFile())fs.copyFileSync(file,path.join(pkgOut,path.basename(f)))}
  fs.copyFileSync(path.join(src,'package.json'),path.join(pkgOut,'package.json'))
- inventory.push({name,version:pkg.version,license:pkg.license??null,notices:entries})
+ inventory.push({name,version:pkg.version,license:pkg.license??null,notices:entries.map(f=>path.basename(f))})
 }
 fs.writeFileSync(path.join(notices,'inventory.json'),JSON.stringify(inventory,null,2)+'\n')
