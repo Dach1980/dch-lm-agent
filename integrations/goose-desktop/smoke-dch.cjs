@@ -5,6 +5,8 @@ const {createRequire}=require('node:module');
 const {spawn,execFileSync}=require('node:child_process');
 const net=require('node:net');
 const {createServer}=require('node:http');
+const {createHash}=require('node:crypto');
+const {buildSync}=require('esbuild');
 const assert=require('node:assert/strict');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const bionic='https://github.com/Dach1980/bionic-personal-expert-ai';
@@ -55,7 +57,7 @@ async function main(){
  const evidence=resolve('goose15-dch-evidence');fs.mkdirSync(evidence,{recursive:true});
  const requests=[],trace=[];let fixtureError=null,page,initialAuditEvidence=false;
  let enabled=false,selection35=false;const model9='fixture/qwen3.5-9b',model35='fixture/qwen4-35b-a3b',fakeToken='ghp_'+'F'.repeat(36);
- let gitHead='5'.repeat(40),gitFile=null,gitWrites=0,expectedPayload;
+ let gitHead='5'.repeat(40),gitFile=null,gitWrites=0,gitReadbacks=0,expectedPayload;
  const github=createServer(async(req,res)=>{
   res.setHeader('content-type','application/json');
   if(req.method==='GET'&&req.url==='/repos/Dach1980/bionic-personal-expert-ai'){
@@ -66,6 +68,7 @@ async function main(){
    if(req.method==='GET'&&req.url.endsWith('/commits/main'))return res.end(JSON.stringify({sha:gitHead}));
    if(req.method==='GET'&&req.url.includes('/contents/')){
     if(!gitFile){res.writeHead(404);return res.end('{}');}
+    gitReadbacks++;
     return res.end(JSON.stringify(gitFile));
    }
    assert.equal(req.url,'/graphql');assert.equal(req.method,'POST');
@@ -239,11 +242,16 @@ async function main(){
   await pre.waitFor({timeout:10000});
   const preview=await pre.textContent();
   assert.ok(preview.includes('[путь скрыт]')&&!preview.includes('Private')&&!preview.includes('Client Files'),'path cleaning');
+  assert.equal(await pre.getByRole('heading',{name:'Контрольный отчёт',exact:true}).count(),1);
+  assert.equal(await pre.getByRole('table').getByRole('cell',{name:'Стенд',exact:true}).count(),1);
   assert.equal(requests.length,prior);
   assert.ok(!fixtureError);
   const sessionId=async()=>page.locator('[data-session-id]').filter({has:page.locator('#dynamic-textarea:visible')}).getAttribute('data-session-id');
   const previousSession=await sessionId();
   const first=await waitReport(previousSession,goal);
+  const reference=join(root,'reference-report.cjs');
+  buildSync({entryPoints:[join(__dirname,'../../src/main/project-report.ts')],outfile:reference,platform:'node',bundle:true,format:'cjs'});
+  const expectedReport=require(reference).cleanReport(first,'report',[]);
   const savedBefore=saved(previousSession);
   await ask(preservePrompt);
   const nativePreview=page.getByRole('dialog',{name:'Сохранить отчёт в GitHub'});
@@ -310,7 +318,8 @@ async function main(){
   const payload=publish.getByLabel('Точные данные публикации');
   await payload.waitFor({timeout:20000});
   expectedPayload={body:await payload.locator('pre').textContent(),path:await payload.getByText(/^docs\/audit\/reports\//).textContent()};
-  assert.equal(expectedPayload.body,preview);
+  assert.deepEqual(expectedPayload,{body:expectedReport.body,path:expectedReport.path});
+  assert.equal(createHash('sha256').update(expectedPayload.body,'utf8').digest('hex'),expectedReport.digest);
   const rejectWrite=clickDialog('Записать именно эту версию отчёта в GitHub?','Отмена');
   await publish.getByRole('button',{name:'Подтвердить версию отчёта'}).click();await rejectWrite;
   await payload.waitFor({state:'hidden',timeout:15000});
@@ -320,6 +329,7 @@ async function main(){
   await publish.getByRole('button',{name:'Подтвердить версию отчёта'}).click();await approveWrite;
   await publish.getByText(/Файл сохранён. SHA:/).waitFor({timeout:15000});
   assert.equal(gitWrites,1);
+  assert.ok(gitReadbacks>=1,'published bytes were not read back');
   const encrypted=fs.readFileSync(join(root,'github-write.dpapi'));
   assert.ok(!encrypted.includes(fakeToken));
   await publish.getByRole('button',{name:'Забыть ключ GitHub'}).click();
