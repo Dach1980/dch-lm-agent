@@ -27,6 +27,54 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Draft PR contract failed' }
           node integrations/goose-desktop/smoke-model.cjs
           if ($LASTEXITCODE -ne 0) { throw 'LM Studio transport regression failed' }
+  visual:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preview two public DCH School lessons in an isolated browser
+        shell: pwsh
+        run: |
+          New-Item 'school16/lessons' -ItemType Directory -Force | Out-Null
+          $pages = @{
+            'a-11-1-2-les-a-0189.html' = '25b849828c333d4647f28ae9648c3a61c5359d3865364f3466da9a8501b7a300'
+            'a-11-1-1-les-a-0188.html' = '5430e88ab7c348bfff709c94278fb9e264f63ea5ba99ba3e1503b5ba356ef52d'
+          }
+          foreach ($page in $pages.Keys) {
+            curl.exe -fsS --max-time 25 "https://dchai.ru/lessons/$page" -o "school16/lessons/$page"
+            if ($LASTEXITCODE -ne 0) { throw 'Public page unavailable' }
+            if ((Get-FileHash "school16/lessons/$page").Hash.ToLowerInvariant() -ne $pages[$page]) { throw 'Published page changed; refresh the evidence deliberately' }
+          }
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'Node dependencies failed' }
+          node integrations/goose-desktop/smoke-lesson.cjs school16 school16-after
+          if ($LASTEXITCODE -ne 0) { throw 'Text draft failed' }
+          python -m pip install playwright==1.62.0
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright install failed' }
+          $edge = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+          if (Test-Path $edge) {
+            $env:DCH_CHROMIUM = $edge
+          } else {
+            python -m playwright install chromium --only-shell
+            if ($LASTEXITCODE -ne 0) { throw 'Browser install failed' }
+          }
+          $env:PYTHONUTF8='1'
+          python docs/audit/issue-16/reproduce-visual.py
+          if ($LASTEXITCODE -ne 0) { throw 'Visual contract failed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: dch-16-public-lesson-visual-proof
+          path: school16-proof/
+          retention-days: 7
   desktop:
     # Only explicit diagnostics dispatches rebuild Rust after the first candidate.
     if: github.event_name == 'workflow_dispatch'
