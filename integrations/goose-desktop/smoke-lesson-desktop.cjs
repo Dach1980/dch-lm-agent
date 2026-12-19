@@ -142,26 +142,55 @@ async function main(){
   }catch(e){fail=e;json(res,{error:String(e)},500)}
  });
  let child,browser,page;
+ let launchRecord;
+ const events=[];
+ const mark=(event,detail='')=>events.push({event,detail,when:Date.now()});
+ async function selectChatPage(){
+  for(const context of browser.contexts())for(const candidate of context.pages()){
+   if(candidate.isClosed())continue;
+   if(await candidate.locator('#dynamic-textarea:visible').count().catch(e=>{
+    if(!candidate.isClosed()&&!/Target page, context or browser has been closed/.test(String(e)))throw e;
+    return 0;
+   }))return candidate;
+  }
+ }
+
  const log=fs.openSync(join(evidence,'desktop16.log'),'w');
  async function startDesktop(modelPort,gitPort){
   const tmp=createServer();
   const cdp=await listen(tmp);await new Promise(r=>tmp.close(r));
   child=spawn(join(app,'DCH Local.exe'),[],{cwd:root,env:{...process.env,ENABLE_PLAYWRIGHT:'true',PLAYWRIGHT_DEBUG_PORT:String(cdp),
    DCH_CI_ROOT:root,DCH_CI_LMSTUDIO:'http://127.0.0.1:'+modelPort,DCH_CI_DELIVERY:'http://127.0.0.1:'+gitPort,GOOSE_LOCALE:'en'},stdio:['ignore',log,log]});
+  const proc=child;
+  launchRecord={exit:null};
+  const record=launchRecord;
+  proc.once('exit',(code,signal)=>{record.exit={code,signal};mark('desktop-exit',record.exit);});
+  proc.once('error',error=>mark('desktop-process-error',String(error)));
   for(let n=0;n<100&&!browser;n++){
    if(child.exitCode!==null)throw Error('Desktop exit '+child.exitCode);
    try{browser=await chromium.connectOverCDP('http://127.0.0.1:'+cdp,{timeout:850})}catch{await wait(300)}
   }
   assert.ok(browser);
+  browser.on('disconnected',()=>mark('cdp-disconnected'));
   for(let n=0;n<100&&!page;n++){
-   for(const c of browser.contexts())for(const p of c.pages())if(await p.locator('#dynamic-textarea').count())page=p;
+   page=await selectChatPage();
    if(!page)await wait(400);
   }
   assert.ok(page);
+  page.on('close',()=>mark('chat-page-closed'));
+  page.on('crash',()=>mark('chat-page-crashed'));
  }
  async function closeDesktop(){
+  const proc=child;
+  if(proc?.pid&&proc.exitCode===null&&proc.signalCode===null){
+   const done=new Promise(ok=>proc.once('exit',ok));
+   try{execFileSync('taskkill.exe',['/PID',String(proc.pid),'/T','/F'],{stdio:'ignore',timeout:12000});}catch(e){
+    mark('taskkill',String(e));
+   }
+   await Promise.race([done,wait(5000)]);
+   assert.ok(proc.exitCode!==null||proc.signalCode!==null,'Previous desktop did not exit');
+  }
   await browser?.close().catch(()=>{});
-  if(child?.pid)try{execFileSync('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});}catch{}
   page=browser=child=undefined;
  }
  try{
@@ -197,16 +226,32 @@ async function main(){
   assert.equal(modelRequests,0);assert.deepEqual(privateReads,[]);
   readStatus=200;
   await ask(requestText);
-  const summaries=page.locator('details > summary').filter({hasText:/^Черновик изменений урока · не опубликован$/});
+  const summaries=()=>page.locator('details > summary').filter({hasText:/^Черновик изменений урока · не опубликован$/});
   async function waitForDraft(count){
-   for(let n=0;n<150&&await summaries.count()<count;n++){
+   for(let n=0;n<150;n++){
     if(fail)throw fail;
-    const approve=page.getByRole('button',{name:/^(Allow Once|Разрешить один раз)$/}).first();
-    if(await approve.isVisible())await approve.click();
+    assert.ok(browser.isConnected()&&!launchRecord.exit,'Desktop closed before draft: '+JSON.stringify(events));
+    try{
+     const visible=await summaries().count();
+     if(visible===count)break;
+     assert.ok(visible<count,'Unexpected extra lesson draft');
+     const approve=page.getByRole('button',{name:/^(Allow Once|Разрешить один раз)$/}).first();
+     if(await approve.isVisible())await approve.click({timeout:2500});
+    }catch(e){
+     if(!/Target page, context or browser has been closed/.test(String(e))||!browser.isConnected()||launchRecord.exit)throw e;
+     let replacement;
+     for(let i=0;i<10&&!replacement;i++){
+      const next=await selectChatPage();
+      if(next&&next!==page)replacement=next;else await wait(250);
+     }
+     if(!replacement)throw e;
+     mark('renderer-replaced');
+     page=replacement;
+    }
     await wait(300);
    }
-   assert.equal(await summaries.count(),count);
-   const summary=summaries.nth(count-1);
+   assert.equal(await summaries().count(),count);
+   const summary=summaries().nth(count-1);
    const card=summary.locator('..');
    await summary.click();
    assert.equal(await card.count(),1);
@@ -256,7 +301,7 @@ async function main(){
    await wait(300);
   }
   await page.getByText('ComfyUI не настроен. SVG доступен.',{exact:true}).last().waitFor({timeout:8000});
-  assert.equal(await summaries.count(),3);
+  assert.equal(await summaries().count(),3);
   assert.equal(writes.length,3);
   assert.equal(mcp.length,8);
 
@@ -287,7 +332,7 @@ async function main(){
   console.log('DCH16_PACKAGED_CHAT_PASS private_scope consent auth_cancel=1 auth_403=1 auth_401=1 persisted_key_restart=1 revoke actual_tool_calls=10 pr_cancel=0 pr_fixture=1 public_lesson_diff=2 svg_preserved_text=1 catalog=1 comfy_disabled=1');
  }catch(e){
   if(page)await page.screenshot({path:join(evidence,'dch16-failure.png'),timeout:3500}).catch(()=>{});
-  fs.writeFileSync(join(evidence,'desktop16-failure.txt'),String(fail??e)+'\n'+(page?await page.locator('body').innerText({timeout:3000}).catch(()=>''):''));
+  fs.writeFileSync(join(evidence,'desktop16-failure.txt'),String(fail??e)+'\n'+JSON.stringify(events,null,2)+'\n'+(page?await page.locator('body').innerText({timeout:3000}).catch(()=>''):''));
   throw fail??e;
  }finally{
   await closeDesktop();
