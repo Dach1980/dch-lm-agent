@@ -9,6 +9,7 @@ const assert=require('node:assert/strict');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const bionic='https://github.com/Dach1980/bionic-personal-expert-ai';
 const second='https://github.com/jgm/pandoc';
+const preservePrompt='Сохрани предыдущий отчёт в репозитории проекта.';
 const goal='Изучи '+bionic+', проверь по docs/audit, что реально испытано по RAG и CAD, и подготовь отчёт с источниками.';
 const fileA='docs/audit/03_dynamic/08_OFFICE_BATCH_RESULTS_2026-12-04.md';
 const fileB='docs/audit/03_dynamic/09_ENGINEERING_FOLLOWUP_RESULTS_2026-12-04.md';
@@ -52,7 +53,7 @@ async function main(){
  const {chromium}=createRequire(join(desktop,'package.json'))('@playwright/test');
  const root=fs.mkdtempSync(join(os.tmpdir(),'dch-goose15-'));
  const evidence=resolve('goose15-dch-evidence');fs.mkdirSync(evidence,{recursive:true});
- const requests=[],trace=[];let fixtureError=null,page;
+ const requests=[],trace=[];let fixtureError=null,page,initialAuditEvidence=false;
  let enabled=false,selection35=false;const model9='fixture/qwen3.5-9b',model35='fixture/qwen4-35b-a3b',fakeToken='ghp_'+'F'.repeat(36);
  let gitHead='5'.repeat(40),gitFile=null,gitWrites=0,expectedPayload;
  const github=createServer(async(req,res)=>{
@@ -98,7 +99,12 @@ async function main(){
    const latest=body.messages.filter(m=>m.role==='user').at(-1);
    const current=JSON.stringify(latest);
    const follow=[fileA,fileB].find(p=>current.includes(p));
-   if(audit&&!follow&&current.includes(bionic)&&current.includes('DCH: ИСТОЧНИКИ')){
+   // Identify the new user intent; the broker may still append repository
+   // context for a save request, which is not an initial audit.
+   const requestIndex=body.messages.findLastIndex(m=>m.role==='user'&&JSON.stringify(m).includes(preservePrompt));
+   const preserving=requestIndex!==-1&&(requestIndex===body.messages.lastIndexOf(latest)||JSON.stringify(latest).includes(preservePrompt));
+   if(audit&&!preserving&&!follow&&current.includes(bionic)&&current.includes('DCH: ИСТОЧНИКИ')){
+    initialAuditEvidence=true;
     assert.ok(current.includes('REMAINING_RESEARCH_CHECKLIST.md')&&current.includes('11_RAG_CAD_DATA_MCP_EXECUTION')&&current.includes('16_RAG_CAD_DATA_MCP_EXECUTION')&&current.includes('TASK_NOT_RESULT'));
     assert.ok(!input.includes('dch-git-fixture-secret'));
    }
@@ -106,8 +112,8 @@ async function main(){
     assert.ok(/\/blob\/[a-f0-9]{40}\//.test(current)&&current.includes(follow),'Missing pinned new document');
    }
    assert.ok(!current.includes(absent),'negative case sent to the model');
-   if(current.includes('Сохрани предыдущий отчёт в репозитории проекта')){
-    const prior=body.messages.slice(body.messages.lastIndexOf(latest)+1).find(x=>x.role==='tool');
+   if(preserving&&!follow){
+    const prior=body.messages.slice(requestIndex+1).find(x=>x.role==='tool');
     const name='dchlesson__preview_previous_report';
     assert.ok(body.tools?.some(t=>t.function?.name===name));
     if(prior)assert.match(JSON.stringify(prior),/PREVIEW_REQUESTED/);
@@ -224,7 +230,7 @@ async function main(){
    await wait(450);
   }
   assert.ok(await reports.count()>reportCount,'no new audit report after the approved read');
-  assert.ok(requests.some(r=>JSON.stringify(r.messages).includes('TASK_NOT_RESULT')),'audit evidence did not reach the model');
+  assert.ok(initialAuditEvidence,'initial audit evidence did not reach the model');
   await reports.last().click();
   const prior=requests.length;
   await page.getByRole('button',{name:'Предпросмотр для GitHub'}).last().click();
@@ -238,7 +244,7 @@ async function main(){
   const previousSession=await sessionId();
   const first=await waitReport(previousSession,goal);
   const savedBefore=saved(previousSession);
-  await ask('Сохрани предыдущий отчёт в репозитории проекта.');
+  await ask(preservePrompt);
   const nativePreview=page.getByRole('dialog',{name:'Сохранить отчёт в GitHub'});
   for(let n=0;n<100&&!await nativePreview.isVisible();n++){
    if(fixtureError)throw fixtureError;
