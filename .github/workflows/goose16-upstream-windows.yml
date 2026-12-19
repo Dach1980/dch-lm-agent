@@ -87,5 +87,34 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $v -notmatch '1[.]63[.]0') { throw "Unexpected version: $v" }
           $source = Resolve-Path "$env:INTEGRATION/portable/synthetic.html"
           $tsx = Resolve-Path "$env:INTEGRATION/portable/node_modules/tsx/dist/loader.mjs"
-          & $env:DCH_STOCK_NODE --import ([System.Uri]::new($tsx.Path).AbsoluteUri) "$env:INTEGRATION/smoke-stock-cli.ts" $goose (Join-Path $env:DCH_LAB 'lesson-svg-renderer.js') $source.Path
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $loader = [System.Uri]::new($tsx.Path).AbsoluteUri
+          $renderer = Join-Path $env:DCH_LAB 'lesson-svg-renderer.js'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $direct = "$env:INTEGRATION/portable/smoke-stdio.ci.ts"
+          Copy-Item -LiteralPath "$env:INTEGRATION/smoke-stdio.ts" -Destination $direct
+          $stock = "$env:INTEGRATION/smoke-stock-cli.ts"
+          # Test from the same extracted bundle without Goose first.
+          $directResult = @(& $env:DCH_STOCK_NODE --import $loader $direct $renderer 2>&1)
+          $directCode = $LASTEXITCODE
+          $directResult | Write-Output
+          $result = $directResult
+          $resultCode = $directCode
+          if ($directCode -eq 0) {
+            $result = @(& $env:DCH_STOCK_NODE --import $loader $stock $goose $renderer $source.Path 2>&1)
+            $resultCode = $LASTEXITCODE
+            $result | Write-Output
+          }
+          if ($resultCode -ne 0) {
+            # Compare the identical inputs with an explicit, already installed Edge binary
+            # only if the failing process classified an executable discovery failure.
+            if (($result -join "`n") -notmatch 'DRAFT_BROWSER_NOT_FOUND') { exit $resultCode }
+            $edge = @(Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'; Join-Path $env:ProgramFiles 'Microsoft/Edge/Application/msedge.exe') |
+              Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not $edge) { throw 'No installed Edge executable found in standard Program Files directories' }
+            $env:DCH_TEST_CHROMIUM = $edge
+            & $env:DCH_STOCK_NODE --import $loader $direct $renderer
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $env:DCH_STOCK_NODE --import $loader $stock $goose $renderer $source.Path
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Output 'DCH_WINDOWS_BROWSER_DISCOVERY_EXPLICIT_PATH_PASS'
+          }

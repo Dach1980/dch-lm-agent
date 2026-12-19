@@ -50,7 +50,7 @@ async function main(){
   fs.mkdirSync(draftRoot)
   fs.writeFileSync(config,JSON.stringify({scope:{repo,path:lesson,revision:rev,sourceSha:inputSha},source,renderer,draftRoot,browserExecutable:process.env.DCH_TEST_CHROMIUM}))
  }
- let phase=0,step=0,first:Result|undefined,second:Result|undefined
+ let phase=0,step=0,first:Result|undefined,second:Result|undefined,toolFailure:string|undefined
  let diagram:Record<string,unknown>
  const trace:unknown[]=[]
  const errors:string[]=[]
@@ -91,14 +91,16 @@ async function main(){
     }
    }else if(step===2){
     const data=toolResult(previous?.content)
-    assert.equal(data.status,'LOCAL_DRAFT',JSON.stringify(data).slice(0,260))
     assert.equal(data.published,false)
-    if(phase===0)first=data;else second=data
+    if(data.status!=='LOCAL_DRAFT'){
+     const code=(data as Result&{code?:string}).code
+     toolFailure=code&&/^[A-Z_]+$/.test(code)?code:'DCH_UNEXPECTED_TOOL_FAILURE'
+    }else if(phase===0)first=data;else second=data
    }else throw Error('DCH_FIXTURE_UNEXPECTED_RETRY')
    trace.push({phase,step,tool:call?.name??null,stream:json.stream===true});step++
    const id='chatcmpl-dch-local-'+phase+'-'+step
    const tool=call&&{id:'dch_call_'+phase+'_'+step,type:'function',function:call}
-   const content=phase===0?'DCH_STOCK_DRAFT_OK':'DCH_STOCK_REFINE_OK'
+   const content=toolFailure?'DCH_STOCK_TOOL_REJECTED':phase===0?'DCH_STOCK_DRAFT_OK':'DCH_STOCK_REFINE_OK'
    const choice=tool?{role:'assistant',content:null,tool_calls:[tool]}:{role:'assistant',content}
    const finish=tool?'tool_calls':'stop', created=Math.floor(Date.now()/1000)
    const usage={prompt_tokens:10,completion_tokens:10,total_tokens:20}
@@ -126,6 +128,7 @@ async function main(){
    assert.equal(code,0,errors.join('\n')+'\n'+Buffer.concat(log).toString().slice(-3300))
    assert.equal(errors.length,0,errors.join('\n'))
    assert.equal(step,3,Buffer.concat(log).toString().slice(-3300))
+   assert.equal(toolFailure,undefined,'DCH_STOCK_TOOL_REJECTED '+toolFailure)
    assert.match(Buffer.concat(log).toString(),phase===0?/DCH_STOCK_DRAFT_OK/:/DCH_STOCK_REFINE_OK/)
   }
   assert.equal(first?.textSha256,second?.textSha256);assert.notEqual(first?.svgSha256,second?.svgSha256)

@@ -3,7 +3,7 @@ import path from 'node:path'
 import {z} from 'zod'
 import {chromium,type Browser} from 'playwright'
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'
-import {draftStore} from './draft-store'
+import {DraftError,draftStore} from './draft-store'
 import {lessonMcp} from './lesson-mcp'
 import {schoolBrowserRenderer} from './school-browser-renderer'
 
@@ -26,13 +26,27 @@ async function main(){
   // No browser launch for read/status; reviewed local configuration only, not MCP inputs.
   if(!launching)launching=chromium.launch({headless:true,
    ...(config.browserExecutable?{executablePath:config.browserExecutable}:process.platform==='win32'?{channel:'msedge' as const}:{}),
-   args:['--disable-background-networking','--disable-sync','--no-first-run']}).catch(e=>{launching=undefined;throw e})
+   args:['--disable-background-networking','--disable-sync','--no-first-run']}).catch((e:unknown)=>{
+    launching=undefined
+    const msg=e instanceof Error?e.message:''
+    const failure=/executable (?:doesn.t exist|not found)|distribution .*not found|cannot find .*msedge/i.test(msg)?'DRAFT_BROWSER_NOT_FOUND':
+     /timed out|timeout/i.test(msg)?'DRAFT_BROWSER_TIMEOUT':
+     /closed|process did exit/i.test(msg)?'DRAFT_BROWSER_EXITED':'DRAFT_BROWSER_LAUNCH_FAILED'
+    throw new DraftError(failure)
+   })
   const browser=await launching
   if(!render){
-   render=schoolBrowserRenderer(browser,renderer)
+   try{render=schoolBrowserRenderer(browser,renderer)}
+   catch{throw new DraftError('SCHOOL_RENDERER_SHA')}
    browser.once('disconnected',()=>{launching=undefined;render=undefined})
   }
-  return await render(d)
+  try{return await render(d)}
+  catch(e){
+   const msg=e instanceof Error?e.message:''
+   if(msg.includes('SVG_LABEL_OVERFLOW'))throw new DraftError('SVG_LABEL_OVERFLOW')
+   if(msg.includes('SVG_ASSET_UNVERIFIED'))throw new DraftError('SVG_ASSET_UNVERIFIED')
+   throw new DraftError('DRAFT_SVG_RENDER_FAILED')
+  }
  })
  const transport=new StdioServerTransport(),server=lessonMcp(store)
  await server.connect(transport)

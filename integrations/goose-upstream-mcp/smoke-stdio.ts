@@ -22,7 +22,15 @@ async function main(){
  const edits=[{section:'method',operation:'append',anchor:'Исходный абзац с описанием метода.',prose:['Пример: сравните два похожих решения.','Вопрос: что изменилось? Ответ: исходное условие.']}]
  let client:Client|undefined
  async function connect(){
-  const t=new StdioClientTransport({command:process.execPath,args:['--import','tsx',fileURLToPath(new URL('./stdio.ts',import.meta.url)),config]})
+  const bundle=process.env.DCH_STOCK_TEST_BUNDLE
+  const t=new StdioClientTransport({command:process.env.DCH_STOCK_NODE??process.execPath,
+   args:bundle?[path.resolve(bundle),config]:['--import','tsx',fileURLToPath(new URL('./stdio.ts',import.meta.url)),config],stderr:'pipe'})
+  t.stderr?.on('data',(b:Buffer)=>{
+   for(const line of b.toString().split(/\r?\n/)){
+    const marker=line.match(/"code":"([A-Z_]+)"|DCH_DRAFT_TMP_CLEANUP_FAILED/)
+    if(marker)console.error('DCH_STDIO_PHASE '+(marker[1]??marker[0]))
+   }
+  })
   client=new Client({name:'dch-real-stdio-test',version:'1'})
   await client.connect(t)
  }
@@ -40,6 +48,13 @@ async function main(){
   if(!exact)assert.equal(editable.section,'method')
   diagram.section=editable.section;edits[0].section=editable.section;edits[0].anchor=editable.anchors.find((a:string)=>a.length>=8)
   if(exact)edits[0].prose=['Пример: фильтр отмечает письма как спам, когда в них есть призыв срочно перевести деньги и неизвестный адрес отправителя. Проверьте, сохранится ли метка при изменении темы письма.','Вопрос: якорь объясняет прогноз для любого письма? Ответ: нет, только в проверенных вариациях при сохранении условий.']
+  if(process.env.DCH_EXPECT_BROWSER_MISSING==='1'){
+   const first=await call('create_lesson_draft',{base:'source',edits,diagram})
+   assert.equal(first.code,'DRAFT_BROWSER_NOT_FOUND',JSON.stringify(first))
+   assert.equal((await call('lesson_draft_status')).status,'NO_DRAFT')
+   assert.equal((await call('create_lesson_draft',{base:'source',edits,diagram})).status,'STOP_IDENTICAL_ERROR')
+   console.log('DCH_BROWSER_NOT_FOUND_NO_DRAFT_NO_RETRY_PASS');return
+  }
   const first=await call('create_lesson_draft',{base:'source',edits,diagram})
   assert.equal(first.status,'LOCAL_DRAFT',JSON.stringify(first))
   await client!.close();await connect()

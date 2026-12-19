@@ -31,6 +31,12 @@ type Packet=z.infer<typeof packetSchema>
 export class DraftError extends Error{constructor(readonly code:string){super(code)}}
 const insist=(ok:unknown,code:string)=>{if(!ok)throw new DraftError(code)}
 function code(e:unknown){return (e as NodeJS.ErrnoException)?.code}
+const phaseFailure=(e:unknown,phase:string)=>{
+ if(e instanceof DraftError)return e
+ const known=new Set(['EACCES','EPERM','ENOENT','ENOSPC','EBUSY','EXDEV','ENOTSUP','EROFS'])
+ const op=code(e)
+ return new DraftError(op&&known.has(op)?phase+'_'+op:phase)
+}
 function regular(file:string,limit:number){
  const st=fs.lstatSync(file)
  insist(st.isFile()&&st.size<=limit,'DRAFT_STORAGE_UNSAFE')
@@ -83,17 +89,25 @@ export function draftStore(root:string,rawScope:unknown,original:string,render:(
   insist(req.base===(previous?.digest??'source'),'DRAFT_CONFLICT_READ_STATUS')
   insist(req.kind==='create'?!previous:previous?.section===req.diagram.section,'DRAFT_SECTION_CONFLICT')
   insist(all.length<100,'DRAFT_HISTORY_LIMIT')
-  const textHtml=req.kind==='create'?reviseLesson(original,req.edits):previous!.textHtml
-  const svg=assetSchema.parse(await render(req.diagram))
+  let textHtml:string
+  try{textHtml=req.kind==='create'?reviseLesson(original,req.edits):previous!.textHtml}
+  catch(e){throw phaseFailure(e,'DRAFT_EDIT_REJECTED')}
+  let svg:z.infer<typeof assetSchema>
+  try{svg=assetSchema.parse(await render(req.diagram))}
+  catch(e){throw phaseFailure(e,'DRAFT_RENDER_REJECTED')}
   insist(!/<\/?(?:script|image|foreignObject)\b|(?:href|onload)=|var\(/i.test(svg.svg),'SVG_ASSET_UNVERIFIED')
   const filename='dch-'+hash(svg.svg).slice(0,24)+'.svg'
   const href='../'.repeat(scope.path.split('/').length-2)+'assets/'+filename
   // Rebuild exactly one DCH figure from the immutable text layer; no duplicate and no text drift.
-  const body=figureInLesson(textHtml,req.diagram.section,undefined,href,req.diagram.alt,req.diagram.caption,svg.width,svg.height)
+  let body:string
+  try{body=figureInLesson(textHtml,req.diagram.section,undefined,href,req.diagram.alt,req.diagram.caption,svg.width,svg.height)}
+  catch(e){throw phaseFailure(e,'DRAFT_FIGURE_INSERT_REJECTED')}
   const unsigned={scopeKey,number:all.length+1,base:req.base,op,section:req.diagram.section,textHtml,body,svg,
    file:'lessons/assets/'+filename}
   const packet={...unsigned,digest:itemHash(unsigned)}
-  const result=reply(packet) // validate diff size before any write
+  let result:ReturnType<typeof reply>
+  try{result=reply(packet)} // validate diff size before any write
+  catch(e){throw phaseFailure(e,'DRAFT_DIFF_REJECTED')}
   const serialized=JSON.stringify(packet)
   insist(Buffer.byteLength(serialized)<=550_000,'DRAFT_STORAGE_LIMIT')
   insist(fs.lstatSync(dir).isDirectory()&&fs.realpathSync(dir)===dir,'DRAFT_STORAGE_UNSAFE')
@@ -109,7 +123,8 @@ export function draftStore(root:string,rawScope:unknown,original:string,render:(
     throw new DraftError('DRAFT_CONFLICT_READ_STATUS')
    }
    return result
-  }finally{fs.rmSync(tmp,{force:true})}
+  }catch(e){throw phaseFailure(e,'DRAFT_STORAGE_WRITE_FAILED')}
+  finally{try{fs.rmSync(tmp,{force:true})}catch{console.error('DCH_DRAFT_TMP_CLEANUP_FAILED')}}
  }
  return {apply,status:()=>{const p=journal().at(-1);return p?reply(p):{status:'NO_DRAFT',revision:scope.revision,published:false}},
   read:()=>({scope,...readLesson(original),draft:journal().at(-1)?.digest??null})}
