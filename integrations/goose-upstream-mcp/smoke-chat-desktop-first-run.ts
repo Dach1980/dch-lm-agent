@@ -40,7 +40,7 @@ async function main(){
  assert.deepEqual(fs.readdirSync(folder),[],'No link or content may be seeded before a user sends a message')
  // Only the isolated test extension process uses dependency injection. No staged HTML/source/digest is written as input.
  setup.extensions.dch_lessons.args[0]=testBundle
- setup.extensions.dch_lessons.envs={GITHUB_ACTIONS:'true'}
+ setup.extensions.dch_lessons.envs={GITHUB_ACTIONS:'true',NODE_PATH:path.join(base,'sidecar','node_modules')}
  setup.extensions.dch_lessons.timeout=35
  fs.writeFileSync(configPath,JSON.stringify(setup))
  fs.mkdirSync(out,{recursive:true})
@@ -131,22 +131,22 @@ async function main(){
     await input.fill(prompt);await input.press('Enter')
     const ready=page.getByText(done[phase],{exact:true}).first()
     const accept=page.getByRole('button',{name:'Allow Once',exact:true}).filter({visible:true}).last()
-    const cancel=page.getByRole('button',{name:'Cancel',exact:true}).filter({visible:true}).last()
+    const submitFalse=page.getByRole('button',{name:'Submit',exact:true}).filter({visible:true}).last()
     const deadline=Date.now()+58_000
     let cancelled=false
     while(Date.now()<deadline&&!(await ready.isVisible())){
      if(failure)throw Error(failure)
      if(await accept.isVisible()&&await accept.isEnabled()){await accept.click();await sleep(400)}
-     else if(phase===2&&approvedBranch&&!cancelled&&await cancel.isVisible()){
+     else if(phase===2&&approvedBranch&&!cancelled&&await submitFalse.isVisible()){
       const exact=page.getByText(/Создать черновой PR/).filter({visible:true}).first()
       await exact.waitFor({timeout:7000})
       assert.ok((await exact.innerText()).includes(approvedBranch))
       await page.screenshot({path:path.join(out,'dch-native-mcp-exact-preview.png')})
-      await cancel.click();cancelled=true
+      await submitFalse.click();cancelled=true
      }else await sleep(125)
     }
     await ready.waitFor({timeout:2000})
-    if(phase===2)assert.equal(cancelled,true,'No native explicit cancellation')
+    if(phase===2)assert.equal(cancelled,true,'No native explicit refusal')
     await page.screenshot({path:path.join(out,`dch-from-clean-launch-phase-${phase}.png`)})
    }catch(e){await page?.screenshot({path:path.join(out,`diagnostic-clean-${phase}.png`)}).catch(()=>{});throw e}
    finally{await browser?.close().catch(()=>{});if(child.pid&&child.exitCode===null)spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore',timeout:9000});await sleep(1300)}
@@ -155,7 +155,7 @@ async function main(){
   assert.equal(seen.length,8)
   const revisions=fs.readdirSync(folder,{recursive:true,withFileTypes:true}).filter(e=>e.isFile()&&/^revision-\d{3}\.json$/.test(e.name))
   assert.equal(revisions.length,2)
-  console.log('DCH_ACTUAL_DESKTOP_SINGLE_LINK_PASS pinned=1 restart=1 svg_only=1 native_cancel=1 writes=0 fixture_github_and_model=1')
+  console.log('DCH_ACTUAL_DESKTOP_SINGLE_LINK_PASS pinned=1 restart=1 svg_only=1 native_refusal=1 writes=0 fixture_github_and_model=1')
  }finally{
   fs.writeFileSync(configPath,JSON.stringify({...setup,extensions:{...setup.extensions,dch_lessons:{...setup.extensions.dch_lessons,args:[path.join(base,'sidecar','dch-chat-mcp.cjs'),...setup.extensions.dch_lessons.args.slice(1)],envs:{},timeout:300}}}))
   endpoint.closeAllConnections();endpoint.close()
