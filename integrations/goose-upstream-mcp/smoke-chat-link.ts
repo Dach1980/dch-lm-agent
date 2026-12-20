@@ -17,13 +17,22 @@ async function main(){
  const original=Buffer.from('<!doctype html><html><body><main><section id="method"><p>Исходный абзац с описанием метода.</p></section></main></body></html>')
  const blob=createHash('sha1').update('blob '+original.length+'\0').update(original).digest('hex')
  const reqs:string[]=[],posts:string[]=[]
- let branch='',working='',pr=false,fields:Record<string,string>={}
- const written='c'.repeat(40), auth='fixture-write-only'
+ let branch='',working='',pr=false,privateStand=false,readSecret='',fields:Record<string,string>={}
+ const written='c'.repeat(40), auth='fixture-write-only',readAuth='synthetic-fixture-read-only'
 
  const fetcher:typeof fetch=async(u,init)=>{
   const url=String(u)
   assert.equal(init?.redirect,'error')
   const authorization=new Headers(init?.headers).get('authorization')
+  if(privateStand&&(url===api||url.startsWith(api+'/'))){
+   assert.equal(init?.method,'GET')
+   if(authorization!=='Bearer '+readAuth)return new Response('{}',{status:authorization?401:404})
+   if(url===api)return Response.json({full_name:repo,private:true,visibility:'private'})
+   if(url===api+'/commits/main')return Response.json({sha:rev,commit:{tree:{sha:tree}}})
+   if(url===api+'/git/trees/'+tree+'?recursive=1')return Response.json({sha:tree,truncated:false,tree:[{type:'blob',mode:'100644',size:original.length,path:file,sha:blob}]})
+   if(url===api+'/git/blobs/'+blob)return Response.json({sha:blob,encoding:'base64',content:original.toString('base64')})
+   throw Error('Unexpected private request')
+  }
   if(authorization){
    assert.equal(authorization,'Bearer '+auth)
    const method=init?.method
@@ -70,7 +79,7 @@ async function main(){
  let allow=false,elicits=0,screen=''
  async function connect(write=false,native=true){
   const [it,st]=InMemoryTransport.createLinkedPair()
-  const s=chatMcp(root,async d=>({width:720,height:268,svg:'<svg viewBox="0 0 720 268"><text>'+d.title+'</text></svg>'}),never,fetcher,write?{credential:()=>auth}:undefined)
+  const s=chatMcp(root,async d=>({width:720,height:268,svg:'<svg viewBox="0 0 720 268"><text>'+d.title+'</text></svg>'}),privateStand?()=>readSecret:never,fetcher,write?{credential:()=>auth}:undefined)
   await s.connect(st)
   client=new Client({name:'chat-link-fixture',version:'0.1'},write&&native?{capabilities:{elicitation:{form:{}}}}:{})
   const consentClient=client as unknown as {setRequestHandler:(schema:unknown,callback:
@@ -121,6 +130,22 @@ async function main(){
    assert.equal(createHash('sha256').update(Buffer.from(fields[row.path],'base64')).digest('hex'),row.sha256)
   }
   console.log('DCH_PUBLICATION_FIXTURE_PASS no_native_consent=0_post declined=0_post replay=0_post approved_fixture=3_post exact_bytes_and_draft_readback=pass')
+  await client!.close();privateStand=true;await connect()
+  const absent=await call('open_github_lesson',{url:link})
+  assert.equal(absent.code,'GITHUB_CREDENTIAL_REQUIRED')
+  readSecret='wrong-fixture-key'
+  const denied=await call('open_github_lesson',{url:link})
+  assert.equal(denied.code,'GITHUB_CREDENTIAL_REJECTED')
+  assert.ok(!JSON.stringify(denied).includes(readSecret))
+  readSecret=readAuth
+  const authorized=await call('open_github_lesson',{url:link})
+  assert.equal(authorized.visibility,'private');assert.equal(authorized.scope.revision,rev)
+  assert.ok(!JSON.stringify(authorized).includes(readAuth))
+  readSecret=''
+  const revoked=await call('open_github_lesson',{url:link})
+  assert.equal(revoked.code,'GITHUB_CREDENTIAL_REQUIRED')
+  assert.equal(posts.length,3)
+  console.log('DCH_CHAT_PRIVATE_FIXTURE_PASS unauthenticated=404 wrong_key=401 authorized_pinned=1 credential_never_in_chat=1')
   console.log('DCH_CHAT_LINK_PASS input_url_only=1 github_get=4 snapshot_sha=1 restored=1 text_unchanged=1 svg_changed=1 live_github_writes=0')
  }finally{await client?.close();fs.rmSync(root,{recursive:true,force:true})}
 }
