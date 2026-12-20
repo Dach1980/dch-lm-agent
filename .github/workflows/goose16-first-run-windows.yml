@@ -203,3 +203,42 @@ jobs:
           path: ${{ runner.temp }}/DCH-16-ui-evidence/*.png
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Verify and stage the single tested Windows x64 ZIP
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lab = $env:DCH_LAB
+          $expanded = Join-Path $lab 'expanded'
+          $source = Join-Path $lab 'DCH-stock-windows-internal.zip'
+          if ((Get-Content -LiteralPath (Join-Path $expanded 'DCH-BUILD-SHA.txt') -Raw).Trim() -ne $env:GITHUB_SHA) { throw 'Expanded package revision mismatch' }
+          foreach ($name in @('DCH Goose.exe','goose/Goose.exe','goose/resources/bin/goose.exe','README.md','sidecar/dch-chat-mcp.cjs')) {
+            if (!(Test-Path -LiteralPath (Join-Path $expanded $name) -PathType Leaf)) { throw "Incomplete package: $name" }
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($source)
+          try {
+            $entry = $archive.GetEntry('DCH-BUILD-SHA.txt')
+            if (!$entry) { throw 'ZIP build revision missing' }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { if ($reader.ReadToEnd().Trim() -ne $env:GITHUB_SHA) { throw 'ZIP build revision mismatch' } }
+            finally { $reader.Dispose() }
+            if (@($archive.Entries | Where-Object { $_.FullName -match '(?i)(synthetic\.html|\.fixture\.|prepare-profile\.cjs|active-source\.json|revision-\d{3}\.json)$' }).Count) { throw 'Synthetic fixture accidentally included' }
+          } finally { $archive.Dispose() }
+          $dest = Join-Path $lab 'final'
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          $name = 'DCH-Goose-16-' + $env:GITHUB_SHA.Substring(0,7) + '-Windows-x64.zip'
+          $file = Join-Path $dest $name
+          Copy-Item -LiteralPath $source -Destination $file
+          $sha = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+          if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $sha) { throw 'Delivery bytes differ from the tested archive' }
+          Write-Output "DCH_FINAL_WINDOWS_ZIP sha256=$($sha.ToLowerInvariant()) bytes=$((Get-Item -LiteralPath $file).Length) sha=$env:GITHUB_SHA name=$name"
+      - name: Retain the verified Windows package
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DCH-Goose-16-Windows-x64
+          path: ${{ runner.temp }}/DCH-16-stock/final/*.zip
+          if-no-files-found: error
+          retention-days: 30
