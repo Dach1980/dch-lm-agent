@@ -112,6 +112,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Stock Goose Elicitation probe failed' }
 
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise one GitHub lesson link from launcher-generated profile in original Desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $b = Join-Path $env:DCH_LAB 'expanded'
+          $env:NODE_PATH = (Resolve-Path "$env:INTEGRATION/portable/node_modules").Path
+          $tsx = Join-Path $env:NODE_PATH 'tsx/dist/loader.mjs'
+          $loader = ([System.Uri]::new($tsx)).AbsoluteUri
+          $fixture = Join-Path $env:DCH_LAB 'chat-link-desktop-fixture.cjs'
+          $env:DCH_FIXTURE_ENTRY = (Resolve-Path "$env:INTEGRATION/chat-link-desktop-stdio.fixture.ts").Path
+          $env:DCH_FIXTURE_OUTPUT = $fixture
+          node -e "require('esbuild').buildSync({entryPoints:[process.env.DCH_FIXTURE_ENTRY],outfile:process.env.DCH_FIXTURE_OUTPUT,nodePaths:[process.env.NODE_PATH],platform:'node',format:'cjs',target:'node24',bundle:true,external:['playwright']})"
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to build the disposable MCP fixture' }
+          $env:DCH_DESKTOP_EVIDENCE = Join-Path $env:RUNNER_TEMP 'DCH-16-ui-evidence'
+          & (Join-Path $b 'node/node.exe') --import $loader "$env:INTEGRATION/smoke-chat-desktop-first-run.ts" $b $fixture $env:DCH_DESKTOP_EVIDENCE
+          if ($LASTEXITCODE -ne 0) { throw 'Native one-link Desktop flow did not pass' }
       - name: Exercise real Windows Goose from the unpacked ZIP
         shell: pwsh
         run: |
