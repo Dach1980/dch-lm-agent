@@ -1,0 +1,12 @@
+{
+  "zip": "DCH-Goose16-a768f76-Windows-x64.zip",
+  "bytes": 412994835,
+  "sha256": "cf9734b1bc2a14574411d96ce0bc88e6c29e0b981aee6c301ba7d833e9671237",
+  "sha": "a768f76deb7e75b2a64727b6af927b1cd09434ee",
+  "outerSha256": "20fd82a903eb3213437638f1dbd67ae3a128ab427645e805d33aabe602ed8dee",
+  "outerAndInnerCRC": true,
+  "windowsExeMachine": "x64",
+  "officialCoreHashesVerified": true,
+  "thirdPartyPackageCount": 47,
+  "fileCount": 3159
+}
