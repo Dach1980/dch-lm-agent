@@ -11,7 +11,7 @@ import type {Browser,Page} from 'playwright'
 const link='https://github.com/Dach1980/ai-research-dch-school/blob/main/lessons/a-11-1-2-les-a-0189.html'
 const model='qwen/fixture-9b'
 const diagram={section:'method',title:'Два шага',alt:'Два этапа проверки',caption:'Порядок проверки',nodes:[{title:'Шаг 1',detail:'Проверить ввод'},{title:'Шаг 2',detail:'Проверить вывод'}]}
-type Reply={status?:string;code?:string;scope?:{revision:string};draft?:string;textSha256?:string;svgSha256?:string;approvalDigest?:string;targetBranch?:string}
+type Reply={status?:string;code?:string;scope?:{revision:string};draft?:string;textSha256?:string;svgSha256?:string;approvalDigest?:string;targetBranch?:string;sha?:string;url?:string}
 function parseTool(value:unknown):Reply{
  if(typeof value==='string'){
   try{return parseTool(JSON.parse(value))}catch{throw Error('Invalid synthetic tool output')}
@@ -25,8 +25,9 @@ const modelPlan=[
  ['open_github_lesson','read_lesson','create_lesson_draft'],
  ['lesson_draft_status','refine_lesson_diagram'],
  ['lesson_draft_status','preview_github_draft','request_github_draft'],
+ ['lesson_draft_status','preview_github_draft','request_github_draft'],
 ]
-const done=['DCH_LINK_FIRST_PASS','DCH_LINK_RESTART_PASS','DCH_LINK_CONSENT_REFUSED']
+const done=['DCH_LINK_FIRST_PASS','DCH_LINK_RESTART_PASS','DCH_LINK_CONSENT_REFUSED','DCH_LINK_CONSENT_ACCEPTED']
 async function main(){
  assert.equal(process.platform,'win32');assert.equal(process.env.GITHUB_ACTIONS,'true')
  const base=path.resolve(process.argv[2]),testBundle=path.resolve(process.argv[3]),out=path.resolve(process.argv[4])
@@ -93,7 +94,8 @@ async function main(){
     }else{
      if(phase===0){assert.equal(value?.status,'LOCAL_DRAFT');before=value}
      else if(phase===1){assert.equal(value?.status,'LOCAL_DRAFT');after=value;assert.equal(after?.textSha256,before?.textSha256);assert.notEqual(after?.svgSha256,before?.svgSha256)}
-     else assert.equal(value?.code,'PUBLICATION_NOT_APPROVED')
+     else if(phase===2)assert.equal(value?.code,'PUBLICATION_NOT_APPROVED')
+     else{assert.equal(value?.status,'GITHUB_DRAFT_PR');assert.equal(value?.sha,'c'.repeat(40));assert.equal(value?.url,'https://github.com/Dach1980/ai-research-dch-school/pull/43')}
      answer=done[phase]
     }
     step++
@@ -111,8 +113,8 @@ async function main(){
  const allowPath=path.join(profile,'drafts','synthetic-github.log')
  try{
   await new Promise<void>((resolve,reject)=>{endpoint.once('error',reject);endpoint.listen(1234,'127.0.0.1',()=>resolve())})
-  for(phase=0;phase<3;phase++){
-   step=0
+  for(phase=0;phase<4;phase++){
+   step=0;approvedBranch=''
    const ports=allocate()
    const port=await new Promise<number>((resolve,reject)=>{ports.once('error',reject);ports.listen(0,'127.0.0.1',()=>{
     const a=ports.address();assert.ok(a&&typeof a==='object');ports.close(()=>resolve(a.port))
@@ -129,7 +131,7 @@ async function main(){
     while(Date.now()<limit&&!page){page=browser.contexts().flatMap(c=>c.pages()).find(p=>p.url()!=='about:blank');if(!page)await sleep(150)}
     assert.ok(page)
     const input=page.getByTestId('chat-input');await input.waitFor({timeout:25_000})
-    const prompt=[link+' Улучши текст и добавь схему. Только локальный черновик.','После перезапуска уточни только схему.','Покажи точные изменения и запроси согласие. Запись отклоняю.'][phase]
+    const prompt=[link+' Улучши текст и добавь схему. Только локальный черновик.','После перезапуска уточни только схему.','Покажи точные изменения и запроси согласие. Запись отклоняю.','Покажи этот черновик и запроси отдельное подтверждение.'][phase]
     await input.fill(prompt);await input.press('Enter')
     const ready=page.getByText(done[phase],{exact:true}).first()
     const accept=page.getByRole('button',{name:'Allow Once',exact:true}).filter({visible:true}).last()
@@ -139,25 +141,31 @@ async function main(){
     while(Date.now()<deadline&&!(await ready.isVisible())){
      if(failure)throw Error(failure)
      if(await accept.isVisible()&&await accept.isEnabled()){await accept.click();await sleep(400)}
-     else if(phase===2&&approvedBranch&&!cancelled&&await submitFalse.isVisible()){
+     else if(phase>=2&&approvedBranch&&!cancelled&&await submitFalse.isVisible()){
       const exact=page.getByText(/Создать черновой PR/).filter({visible:true}).first()
       await exact.waitFor({timeout:7000})
       assert.ok((await exact.innerText()).includes(approvedBranch))
-      await page.screenshot({path:path.join(out,'dch-native-mcp-exact-preview.png')})
+      assert.ok(!fs.readFileSync(allowPath,'utf8').includes('FIXTURE_WRITE_'),'Transport wrote before explicit approval')
+      await page.screenshot({path:path.join(out,'dch-native-mcp-exact-preview-'+phase+'.png')})
+      if(phase===3){
+       const yes=page.getByRole('checkbox',{name:'Подтверждаю точные файлы и ветку'}).filter({visible:true}).last()
+       await yes.check({timeout:5000})
+      }
       await submitFalse.click();cancelled=true
      }else await sleep(125)
     }
     await ready.waitFor({timeout:2000})
-    if(phase===2)assert.equal(cancelled,true,'No native explicit refusal')
+    if(phase>=2)assert.equal(cancelled,true,'No native explicit answer')
+    if(phase===2)assert.ok(!fs.readFileSync(allowPath,'utf8').includes('FIXTURE_WRITE_'))
     await page.screenshot({path:path.join(out,`dch-from-clean-launch-phase-${phase}.png`)})
    }catch(e){await page?.screenshot({path:path.join(out,`diagnostic-clean-${phase}.png`)}).catch(()=>{});throw e}
    finally{await browser?.close().catch(()=>{});if(child.pid&&child.exitCode===null)spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore',timeout:9000});await sleep(1300)}
   }
-  assert.deepEqual(fs.readFileSync(allowPath,'utf8').trim().split(/\r?\n/),['REPO_METADATA','REVISION_PIN','TREE_PIN','BLOB_FETCH'])
-  assert.equal(seen.length,8)
+  assert.deepEqual(fs.readFileSync(allowPath,'utf8').trim().split(/\r?\n/),['REPO_METADATA','REVISION_PIN','TREE_PIN','BLOB_FETCH','FIXTURE_WRITE_BRANCH','FIXTURE_WRITE_COMMIT','FIXTURE_WRITE_DRAFT_PR'])
+  assert.equal(seen.length,11)
   const revisions=fs.readdirSync(folder,{recursive:true,withFileTypes:true}).filter(e=>e.isFile()&&/^revision-\d{3}\.json$/.test(e.name))
   assert.equal(revisions.length,2)
-  console.log('DCH_ACTUAL_DESKTOP_SINGLE_LINK_PASS pinned=1 restart=1 svg_only=1 native_refusal=1 writes=0 fixture_github_and_model=1')
+  console.log('DCH_ACTUAL_DESKTOP_SINGLE_LINK_PASS pinned=1 restart=1 svg_only=1 native_refusal_writes=0 native_approval_fixture_writes=3 live_writes=0 fixture_github_and_model=1')
  }finally{
   fs.writeFileSync(stockBundle,backup)
   fs.rmSync(transportGate,{force:true})

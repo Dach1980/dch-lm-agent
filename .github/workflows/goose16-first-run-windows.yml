@@ -68,10 +68,9 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $lab 'stock-node/node-v24.24.0-win-x64') -Destination (Join-Path $base 'node') -Recurse
           node "$env:INTEGRATION/portable/build-sidecar.cjs" (Join-Path $base 'sidecar')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item -Path "$env:INTEGRATION/portable/launch-stock.cjs","$env:INTEGRATION/portable/prepare-profile.cjs","$env:INTEGRATION/portable/README.md","$env:INTEGRATION/PROJECTS-PROOF.md" -Destination $base
+          Copy-Item -Path "$env:INTEGRATION/portable/launch-stock.cjs","$env:INTEGRATION/portable/README.md","$env:INTEGRATION/PROJECTS-PROOF.md" -Destination $base
           New-Item -ItemType Directory -Path (Join-Path $base 'assets') | Out-Null
           Copy-Item -LiteralPath (Join-Path $lab 'lesson-svg-renderer.js') -Destination (Join-Path $base 'assets/lesson-svg-renderer.js')
-          Copy-Item -LiteralPath "$env:INTEGRATION/portable/synthetic.html" -Destination (Join-Path $base 'assets/synthetic.html')
           Copy-Item -LiteralPath "$env:INTEGRATION/portable/first-run.cjs" -Destination $base
           $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
           if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Framework compiler not found on Windows runner' }
@@ -139,7 +138,7 @@ jobs:
           $env:DCH_STOCK_SYNTHETIC = '1'
           $v = & $goose --version
           if ($LASTEXITCODE -ne 0 -or $v -notmatch '1[.]63[.]0') { throw "Unexpected version: $v" }
-          $source = Resolve-Path (Join-Path $b 'assets/synthetic.html')
+          $source = Resolve-Path "$env:INTEGRATION/portable/synthetic.html"
           $tsx = Resolve-Path "$env:INTEGRATION/portable/node_modules/tsx/dist/loader.mjs"
           $loader = [System.Uri]::new($tsx.Path).AbsoluteUri
           $renderer = Join-Path $b 'assets/lesson-svg-renderer.js'
@@ -192,7 +191,7 @@ jobs:
           $env:DCH_STOCK_DESKTOP = Join-Path $b 'goose/Goose.exe'
           $env:DCH_DESKTOP_EVIDENCE = Join-Path $env:RUNNER_TEMP 'DCH-16-ui-evidence'
           $env:DCH_STOCK_SYNTHETIC = '1'
-          $source = Resolve-Path (Join-Path $b 'assets/synthetic.html')
+          $source = Resolve-Path "$env:INTEGRATION/portable/synthetic.html"
           $tsx = Resolve-Path "$env:INTEGRATION/portable/node_modules/tsx/dist/loader.mjs"
           & $env:DCH_STOCK_NODE --import ([System.Uri]::new($tsx.Path).AbsoluteUri) "$env:INTEGRATION/smoke-stock-cli.ts" (Join-Path $b 'goose/resources/bin/goose.exe') (Join-Path $b 'assets/lesson-svg-renderer.js') $source.Path
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
