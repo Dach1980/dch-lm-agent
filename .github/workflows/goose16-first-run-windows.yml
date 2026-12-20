@@ -1,0 +1,169 @@
+name: Goose 16 first run Windows
+on:
+  push:
+    branches: [integration/goose16-first-run]
+    paths:
+      - '.github/workflows/goose16-first-run-windows.yml'
+      - 'integrations/goose-upstream-mcp/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: goose-16-first-run-windows
+  cancel-in-progress: true
+jobs:
+  stock:
+    if: github.repository == 'Dach1980/dch-lm-agent' && github.ref == 'refs/heads/integration/goose16-first-run'
+    runs-on: windows-2025
+    timeout-minutes: 23
+    env:
+      INTEGRATION: integrations/goose-upstream-mcp
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Restore the locked sidecar build inputs
+        shell: pwsh
+        run: npm ci --prefix "$env:INTEGRATION/portable" --ignore-scripts --no-audit --no-fund
+      - name: Fetch and verify the stock ZIPs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lab = Join-Path $env:RUNNER_TEMP 'DCH-16-stock'
+          New-Item -ItemType Directory -Path $lab | Out-Null
+          $env:DCH_LAB = $lab
+          "DCH_LAB=$lab" >> $env:GITHUB_ENV
+          $goose = Join-Path $lab 'goose.zip'
+          $nodezip = Join-Path $lab 'node.zip'
+          $renderer = Join-Path $lab 'lesson-svg-renderer.js'
+          Invoke-WebRequest 'https://github.com/aaif-goose/goose/releases/download/v1.63.0/Goose-win32-x64.zip' -OutFile $goose
+          Invoke-WebRequest 'https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip' -OutFile $nodezip
+          Invoke-WebRequest 'https://dchai.ru/scripts/lesson-svg-renderer.js' -OutFile $renderer
+          function Require-Sha($file,$want) {
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $want) { throw "Unexpected SHA: $file" }
+          }
+          Require-Sha $goose '3bef85a6a7c2b1b6ee0c3afddea86466dfd260cf2c79b6604200f5a248c203da'
+          Require-Sha $nodezip '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc'
+          Require-Sha $renderer '56dfedd86710c605382144ca679654297aeeb9cd527bd15695682a639850e5d2'
+          Expand-Archive $goose (Join-Path $lab 'stock-goose')
+          Expand-Archive $nodezip (Join-Path $lab 'stock-node')
+          $exe = @(Get-ChildItem (Join-Path $lab 'stock-goose') -Recurse -Filter Goose.exe -File | Where-Object { Test-Path (Join-Path $_.Directory.FullName 'resources/app.asar') })
+          if ($exe.Count -ne 1) { throw 'Expected one upstream Goose Desktop root' }
+          Require-Sha $exe[0].FullName '432b2fde411299a34eb0b400b57190bd8aa8eedf5f788bc4fc5f3c58a2d8757d'
+          Require-Sha (Join-Path $exe[0].Directory.FullName 'resources/bin/goose.exe') 'b2bce1eabef581ddb9d3c465b01b8026de4e70fca13fb5ed5cd418a95f155abf'
+          Require-Sha (Join-Path $exe[0].Directory.FullName 'resources/app.asar') 'bdeabf319e0ff13c4ed675f02f2cb6ec7611163f2d8f9250bbce8ec7334fe9b4'
+          "DCH_GOOSE_STOCK=$($exe[0].Directory.FullName)" >> $env:GITHUB_ENV
+      - name: Build the local package without changing Goose
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lab = $env:DCH_LAB
+          $base = Join-Path $lab 'package'
+          New-Item -ItemType Directory -Path $base | Out-Null
+          Copy-Item -LiteralPath $env:DCH_GOOSE_STOCK -Destination (Join-Path $base 'goose') -Recurse
+          Copy-Item -LiteralPath (Join-Path $lab 'stock-node/node-v24.24.0-win-x64') -Destination (Join-Path $base 'node') -Recurse
+          node "$env:INTEGRATION/portable/build-sidecar.cjs" (Join-Path $base 'sidecar')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -Path "$env:INTEGRATION/portable/launch-stock.cjs","$env:INTEGRATION/portable/prepare-profile.cjs","$env:INTEGRATION/portable/README.md","$env:INTEGRATION/PROJECTS-PROOF.md" -Destination $base
+          New-Item -ItemType Directory -Path (Join-Path $base 'assets') | Out-Null
+          Copy-Item -LiteralPath (Join-Path $lab 'lesson-svg-renderer.js') -Destination (Join-Path $base 'assets/lesson-svg-renderer.js')
+          Copy-Item -LiteralPath "$env:INTEGRATION/portable/synthetic.html" -Destination (Join-Path $base 'assets/synthetic.html')
+          Copy-Item -LiteralPath "$env:INTEGRATION/portable/first-run.cjs" -Destination $base
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Framework compiler not found on Windows runner' }
+          & $compiler /nologo /target:winexe /platform:x64 '/reference:System.Windows.Forms.dll' ("/out:" + (Join-Path $base 'DCH Goose.exe')) "$env:INTEGRATION/portable/Launcher.cs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Content -LiteralPath (Join-Path $base 'DCH-BUILD-SHA.txt') -Value $env:GITHUB_SHA -Encoding ascii
+          $zip = Join-Path $lab 'DCH-stock-windows-internal.zip'
+          Compress-Archive -Path "$base/*" -DestinationPath $zip -CompressionLevel Fastest
+          Expand-Archive -Path $zip -DestinationPath (Join-Path $lab 'expanded')
+          Get-FileHash -Path $zip -Algorithm SHA256
+      - name: Open the actual Windows entry point with no pre-seeded user profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $b = Join-Path $env:DCH_LAB 'expanded'
+          & (Join-Path $b 'node/node.exe') "$env:INTEGRATION/smoke-first-run.cjs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $b 'node/node.exe') "$env:INTEGRATION/smoke-launcher.cjs" $b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise real Windows Goose from the unpacked ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $b = Join-Path $env:DCH_LAB 'expanded'
+          $goose = Join-Path $b 'goose/resources/bin/goose.exe'
+          $env:DCH_STOCK_NODE = Join-Path $b 'node/node.exe'
+          $env:DCH_STOCK_TEST_BUNDLE = Join-Path $b 'sidecar/dch-lesson-mcp.cjs'
+          $env:DCH_STOCK_SYNTHETIC = '1'
+          $v = & $goose --version
+          if ($LASTEXITCODE -ne 0 -or $v -notmatch '1[.]63[.]0') { throw "Unexpected version: $v" }
+          $source = Resolve-Path (Join-Path $b 'assets/synthetic.html')
+          $tsx = Resolve-Path "$env:INTEGRATION/portable/node_modules/tsx/dist/loader.mjs"
+          $loader = [System.Uri]::new($tsx.Path).AbsoluteUri
+          $renderer = Join-Path $b 'assets/lesson-svg-renderer.js'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $direct = "$env:INTEGRATION/portable/smoke-stdio.ci.ts"
+          Copy-Item -LiteralPath "$env:INTEGRATION/smoke-stdio.ts" -Destination $direct
+          $stock = "$env:INTEGRATION/smoke-stock-cli.ts"
+          # Test from the same extracted bundle without Goose first.
+          $directResult = @(& $env:DCH_STOCK_NODE --import $loader $direct $renderer 2>&1)
+          $directCode = $LASTEXITCODE
+          $directResult | Write-Output
+          $result = $directResult
+          $resultCode = $directCode
+          if ($directCode -eq 0) {
+            $result = @(& $env:DCH_STOCK_NODE --import $loader $stock $goose $renderer $source.Path 2>&1)
+            $resultCode = $LASTEXITCODE
+            $result | Write-Output
+          }
+          if ($resultCode -ne 0) {
+            # Compare the identical inputs with an explicit, already installed Edge binary
+            # only if the failing process classified an executable discovery failure.
+            if (($result -join "`n") -notmatch 'DRAFT_BROWSER_NOT_FOUND') { exit $resultCode }
+            $edge = @(Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'; Join-Path $env:ProgramFiles 'Microsoft/Edge/Application/msedge.exe') |
+              Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+            if (-not $edge) { throw 'No installed Edge executable found in standard Program Files directories' }
+            $env:DCH_TEST_CHROMIUM = $edge
+            & $env:DCH_STOCK_NODE --import $loader $direct $renderer
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $env:DCH_STOCK_NODE --import $loader $stock $goose $renderer $source.Path
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Output 'DCH_WINDOWS_BROWSER_DISCOVERY_EXPLICIT_PATH_PASS'
+          }
+      - name: Exercise bundled project documents and report export through Windows STDIO
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $b = Join-Path $env:DCH_LAB 'expanded'
+          $env:DCH_STOCK_NODE = Join-Path $b 'node/node.exe'
+          $env:DCH_PROJECT_TEST_BUNDLE = Join-Path $b 'sidecar/dch-project-mcp.cjs'
+          $tsx = Resolve-Path "$env:INTEGRATION/portable/node_modules/tsx/dist/loader.mjs"
+          & $env:DCH_STOCK_NODE --import ([System.Uri]::new($tsx.Path).AbsoluteUri) "$env:INTEGRATION/smoke-projects.ts"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise original Goose Desktop approvals in the isolated runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $b = Join-Path $env:DCH_LAB 'expanded'
+          $env:DCH_STOCK_NODE = Join-Path $b 'node/node.exe'
+          $env:DCH_STOCK_TEST_BUNDLE = Join-Path $b 'sidecar/dch-lesson-mcp.cjs'
+          $env:DCH_STOCK_DESKTOP = Join-Path $b 'goose/Goose.exe'
+          $env:DCH_DESKTOP_EVIDENCE = Join-Path $env:RUNNER_TEMP 'DCH-16-ui-evidence'
+          $env:DCH_STOCK_SYNTHETIC = '1'
+          $source = Resolve-Path (Join-Path $b 'assets/synthetic.html')
+          $tsx = Resolve-Path "$env:INTEGRATION/portable/node_modules/tsx/dist/loader.mjs"
+          & $env:DCH_STOCK_NODE --import ([System.Uri]::new($tsx.Path).AbsoluteUri) "$env:INTEGRATION/smoke-stock-cli.ts" (Join-Path $b 'goose/resources/bin/goose.exe') (Join-Path $b 'assets/lesson-svg-renderer.js') $source.Path
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Keep synthetic Desktop evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Goose-stock-UI-test-evidence
+          path: ${{ runner.temp }}/DCH-16-ui-evidence/*.png
+          if-no-files-found: ignore
+          retention-days: 7

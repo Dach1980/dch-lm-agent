@@ -8,7 +8,7 @@ assert.ok(process.argv[2] && !fs.existsSync(out),'Pass a fresh sidecar output di
 const npmRoot=path.join(__dirname,'node_modules')
 fs.mkdirSync(out,{recursive:true})
 const meta=esbuild.buildSync({
-  entryPoints:{'dch-lesson-mcp':path.join(__dirname,'..','stdio.ts'),'dch-project-mcp':path.join(__dirname,'..','project-stdio.ts')},nodePaths:[npmRoot],
+  entryPoints:{'dch-lesson-mcp':path.join(__dirname,'..','stdio.ts'),'dch-project-mcp':path.join(__dirname,'..','project-stdio.ts'),'dch-chat-mcp':path.join(__dirname,'..','chat-stdio.ts')},nodePaths:[npmRoot],
   bundle:true,platform:'node',target:'node24',format:'cjs',metafile:true,
   external:['playwright','pdfjs-dist'],outdir:out,outExtension:{'.js':'.cjs'},legalComments:'external',
 }).metafile
@@ -45,3 +45,4 @@ for(const [name,src] of [...packages].sort(([a],[b])=>a.localeCompare(b))){
  inventory.push({name,version:pkg.version,license:pkg.license??null,notices:entries.map(f=>path.basename(f))})
 }
 fs.writeFileSync(path.join(notices,'inventory.json'),JSON.stringify(inventory,null,2)+'\n')
+

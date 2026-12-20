@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import {createHash} from 'node:crypto'
+import {Client} from '@modelcontextprotocol/sdk/client/index.js'
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js'
+import {chatMcp} from './chat-stdio'
+
+async function main(){
+ const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'dch-chat-link-')))
+ const repo='Dach1980/ai-research-dch-school',file='lessons/a-11-1-2-les-a-0189.html'
+ const link='https://github.com/'+repo+'/blob/main/'+file
+ const api='https://api.github.com/repos/'+repo
+ const rev='a'.repeat(40),tree='b'.repeat(40)
+ const original=Buffer.from('<!doctype html><html><body><main><section id="method"><p>Исходный абзац с описанием метода.</p></section></main></body></html>')
+ const blob=createHash('sha1').update('blob '+original.length+'\0').update(original).digest('hex')
+ const reqs:string[]=[]
+ const fetcher:typeof fetch=async(u,init)=>{
+  const url=String(u)
+  assert.equal(init?.method,'GET');assert.equal(init?.redirect,'error')
+  assert.equal(new Headers(init?.headers).get('authorization'),null)
+  reqs.push(url)
+  if(url===api)return Response.json({full_name:repo,private:false,visibility:'public'})
+  if(url===api+'/commits/main')return Response.json({sha:rev,commit:{tree:{sha:tree}}})
+  if(url===api+'/git/trees/'+tree+'?recursive=1')return Response.json({sha:tree,truncated:false,tree:[{type:'blob',mode:'100644',size:original.length,path:file,sha:blob}]})
+  if(url===api+'/git/blobs/'+blob)return Response.json({sha:blob,encoding:'base64',content:original.toString('base64')})
+  throw Error('Request outside test stand')
+ }
+ const never=()=>{throw Error('Public repo attempted to read token')}
+ let client:Client|undefined
+ async function connect(){
+  const [it,st]=InMemoryTransport.createLinkedPair()
+  const s=chatMcp(root,async d=>({width:720,height:268,svg:'<svg viewBox="0 0 720 268"><text>'+d.title+'</text></svg>'}),never,fetcher)
+  await s.connect(st);client=new Client({name:'chat-link-fixture',version:'0.1'});await client.connect(it)
+ }
+ async function call(tool:string,args:Record<string,unknown>={}){
+  const res=await client!.callTool({name:tool,arguments:args});return JSON.parse((res.content as {text:string}[])[0].text)
+ }
+ try{
+  await connect();assert.equal((await call('read_lesson')).code,'OPEN_GITHUB_LESSON_FIRST')
+  assert.equal((await call('open_github_lesson',{url:'https://github.com/example/wrong/blob/main/'+file})).published,false)
+  assert.equal(reqs.length,0)
+  const opened=await call('open_github_lesson',{url:link});assert.equal(opened.status,'SOURCE_PINNED',JSON.stringify(opened));assert.equal(opened.scope.revision,rev)
+  const r=await call('read_lesson');assert.equal(r.scope.path,file)
+  const diagram={section:'method',title:'Процедура',alt:'Два шага',caption:'Порядок',nodes:[{title:'Шаг 1',detail:'Проверить ввод'},{title:'Шаг 2',detail:'Проверить вывод'}]}
+  const draft=await call('create_lesson_draft',{base:'source',diagram,edits:[{section:'method',operation:'append',anchor:'Исходный абзац с описанием метода.',prose:['Пример: сравните два варианта.','Вопрос: что было изменено? Ответ: один параметр.']}]})
+  assert.equal(draft.status,'LOCAL_DRAFT',JSON.stringify(draft))
+  await client!.close();await connect();
+  const old=await call('lesson_draft_status');assert.equal(old.draft,draft.draft);assert.equal(old.preview.canPublish,false)
+  const next=await call('refine_lesson_diagram',{base:old.draft,diagram:{...diagram,title:'Уточнённый порядок'}})
+  assert.equal(next.status,'LOCAL_DRAFT',JSON.stringify(next));assert.equal(next.textSha256,old.textSha256);assert.notEqual(next.svgSha256,old.svgSha256)
+  assert.equal(reqs.length,4);assert.equal(next.published,false);
+  console.log('DCH_CHAT_LINK_PASS input_url_only=1 github_get=4 snapshot_sha=1 restored=1 text_unchanged=1 svg_changed=1 writes_to_github=0')
+ }finally{await client?.close();fs.rmSync(root,{recursive:true,force:true})}
+}
+void main().catch(e=>{console.error(e);process.exitCode=1})

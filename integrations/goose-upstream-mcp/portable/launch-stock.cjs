@@ -15,14 +15,15 @@ async function launch(){
  assert.equal(process.argv.length,3,'Usage: bundled node.exe launch-stock.cjs ABSOLUTE_PREPARED_PROFILE')
  assert.ok(path.isAbsolute(process.argv[2]),'Expected absolute profile path')
  const profile=fs.realpathSync(process.argv[2])
- assert.ok(fs.lstatSync(path.join(profile,'inputs','dch.json')).isFile(),'Prepare a fresh DCH profile first')
+ const marker=fs.existsSync(path.join(profile,'dch-install.json'))?path.join(profile,'dch-install.json'):path.join(profile,'inputs','dch.json')
+ assert.ok(fs.lstatSync(marker).isFile(),'DCH_PROFILE_NOT_INITIALIZED')
  const stock=path.join(__dirname,'goose')
  for(const [name,expected] of checks)assert.equal(await sha(path.join(stock,name)),expected,'Stock release digest mismatch: '+name)
  const electron=path.join(profile,'electron'),cwd=path.join(profile,'workspace')
  for(const d of [electron,cwd])assert.ok(fs.lstatSync(d).isDirectory() && fs.realpathSync(d)===d,'Unsafe profile directory')
  const env={...process.env,GOOSE_PATH_ROOT:profile}
  for(const k of Object.keys(env)){
-  if(/^(?:ENABLE_PLAYWRIGHT|PLAYWRIGHT_DEBUG_PORT|NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ELECTRON_ENABLE_LOGGING|EXTENSIONS|GOOSE_CONFIG_DIR|GOOSE_EXTERNAL_BACKEND.*|GOOSE_PROVIDER|GOOSE_MODEL|GOOSE_MODE|LMSTUDIO_HOST|LMSTUDIO_API_KEY|DCH_PROJECT_GITHUB_TOKEN)$/i.test(k))delete env[k]
+  if(/^(?:ENABLE_PLAYWRIGHT|PLAYWRIGHT_DEBUG_PORT|NODE_OPTIONS|ELECTRON_RUN_AS_NODE|ELECTRON_ENABLE_LOGGING|EXTENSIONS|GOOSE_CONFIG_DIR|GOOSE_EXTERNAL_BACKEND.*|GOOSE_PROVIDER|GOOSE_MODEL|GOOSE_MODE|LMSTUDIO_HOST|LMSTUDIO_API_KEY|DCH_PROJECT_GITHUB_TOKEN|DCH_SCHOOL_GITHUB_TOKEN)$/i.test(k))delete env[k]
  }
  const child=spawn(path.join(stock,'Goose.exe'),['--user-data-dir='+electron,'--dir',cwd],{cwd,env,detached:true,stdio:'ignore',windowsHide:false})
  await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)})
@@ -30,4 +31,5 @@ async function launch(){
  console.log('GOOSE_STOCK_STARTED')
 }
 launch().catch(e=>{console.error(String(e));process.exitCode=1})
+
 
