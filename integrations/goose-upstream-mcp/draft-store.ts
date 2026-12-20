@@ -135,6 +135,14 @@ export function draftStore(root:string,rawScope:unknown,original:string,render:(
     {path:p.file,bytes:Buffer.byteLength(p.svg.svg),sha256:hash(p.svg.svg)}],
   }}
  }
- return {apply,status,
+ function exactPublication(digest:string){
+  const p=journal().at(-1)
+  insist(p&&p.digest===digest,'PREVIEW_EXPIRED_OR_CHANGED')
+  return {draft:p!.digest,diff:lessonDiff(scope.path,original,p!.body).diff,
+   files:[{path:scope.path,body:p!.body},{path:p!.file,body:p!.svg.svg}] as
+    [{path:string,body:string},{path:string,body:string}]}
+ }
+ return {apply,status,exactPublication,
   read:()=>({scope,...readLesson(original),draft:journal().at(-1)?.digest??null})}
 }
+

@@ -10,6 +10,7 @@ import {target} from '../../src/main/github'
 import {SchoolCredentialRequired,schoolSource,schoolRepo} from '../goose-desktop/school-source'
 import {lessonPath} from '../goose-desktop/lesson-draft'
 import {createInput,refinementInput,DraftError,draftStore,type Request} from './draft-store'
+import {planPublication,approveAndPublish} from './publication'
 import {schoolBrowserRenderer} from './school-browser-renderer'
 
 const limit=120_000,hash=(s:string|Buffer)=>createHash('sha256').update(s).digest('hex')
@@ -17,6 +18,12 @@ const scope=z.object({repo:z.string().refine(r=>r.toLowerCase()===schoolRepo),pa
  revision:z.string().regex(/^[a-f0-9]{40}$/),sourceSha:z.string().regex(/^[a-f0-9]{64}$/)}).strict()
 const saved=z.object({scope,branch:z.string().min(1).max(180),visibility:z.enum(['public','private']),original:z.string().max(limit)}).strict()
 type Saved=z.infer<typeof saved>
+type ConsentForm={mode:'form',message:string,requestedSchema:{type:'object',properties:Record<string,
+ {type:'boolean',title:string,default:boolean}>,required:string[]}}
+type NativeConsentProtocol={
+ getClientCapabilities:()=>{elicitation?:{form?:object,url?:object}}|undefined
+ elicitInput:(input:ConsentForm,opts:{timeout:number})=>Promise<{action:'accept'|'decline'|'cancel',content?:Record<string,unknown>}>
+}
 const out=(value:unknown,isError=false)=>({content:[{type:'text' as const,text:JSON.stringify(value)}],isError})
 const read={readOnlyHint:true,destructiveHint:false,openWorldHint:false}
 function safeRoot(root:string){
@@ -32,7 +39,7 @@ function replace(p:string,data:string){
  try{fs.writeFileSync(staged,data,{flag:'wx',mode:0o600,flush:true});fs.renameSync(staged,p)}
  finally{fs.rmSync(staged,{force:true})}
 }
-export function chatMcp(root:string,render:Parameters<typeof draftStore>[3],readCredential:()=>string,fetcher:typeof fetch=fetch){
+export function chatMcp(root:string,render:Parameters<typeof draftStore>[3],readCredential:()=>string,fetcher:typeof fetch=fetch,writeFixture?:{credential:()=>string}){
  safeRoot(root)
  const activeFile=path.join(root,'active-source.json')
  let context:Saved|undefined,store:ReturnType<typeof draftStore>|undefined
@@ -78,6 +85,49 @@ export function chatMcp(root:string,render:Parameters<typeof draftStore>[3],read
  def.registerTool('create_lesson_draft',{description:'Create one local-only draft with both text and SVG from active pinned source.',annotations:{...read,readOnlyHint:false,idempotentHint:true},inputSchema:createInput},async(input)=>mutate({kind:'create',...input}))
  def.registerTool('refine_lesson_diagram',{description:'Refine only the diagram in the specified saved draft; preserves all text.',annotations:{...read,readOnlyHint:false,idempotentHint:true},inputSchema:refinementInput},async(input)=>mutate({kind:'refine_diagram',...input}))
  def.registerTool('lesson_draft_status',{description:'Restore the active pinned draft and exact local preview after restarting; no writes.',annotations:read,inputSchema:z.object({}).strict()},async()=>run(()=>selected().status()))
+ const reg=(def as unknown as {registerTool:(name:string,options:{description:string;annotations:object;inputSchema:unknown},
+  callback:(input:{draft:string;approvalDigest:string})=>ReturnType<typeof run>)=>void}).registerTool.bind(def)
+ const publicationInput=z.object({draft:z.string().regex(/^[a-f0-9]{64}$/)}).strict()
+ const plan=(draft:string)=>{
+  const snapshot=selected().exactPublication(draft), c=context!
+  return planPublication({repo:c.scope.repo,branch:c.branch,visibility:c.visibility,revision:c.scope.revision,...snapshot})
+ }
+ let staged:{plan:ReturnType<typeof plan>;at:number}|undefined
+ let publishing=false
+ reg('preview_github_draft',{description:'Exact local preview for the active draft: repository, base, separate branch, HTML diff, SVG and report. Does not write to GitHub.',
+  annotations:read,inputSchema:publicationInput},async({draft})=>run(()=>{
+  if(publishing)throw new DraftError('PUBLICATION_BUSY')
+  const p=plan(draft)
+  staged={plan:p,at:Date.now()}
+  return {...p.review,canPublishOnThisBuild:!!writeFixture,published:false}
+ }))
+ if(writeFixture)reg('request_github_draft',{description:'Request a separate native confirmation for this previously reviewed draft. Writes a draft PR only after the human approves the exact immutable payload, never merges.',
+  annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:true,idempotentHint:false},
+  inputSchema:publicationInput.extend({approvalDigest:z.string().regex(/^[a-f0-9]{64}$/)})},async({draft,approvalDigest})=>run(async()=>{
+  if(publishing)throw new DraftError('PUBLICATION_BUSY')
+  const approval=staged
+  if(!approval||Date.now()-approval.at>300_000||approval.plan.review.draft!==draft||approval.plan.review.approvalDigest!==approvalDigest)
+   throw new DraftError('PREVIEW_EXPIRED_OR_CHANGED')
+  staged=undefined
+  publishing=true
+  try{
+   const result=await approveAndPublish(approval.plan,{
+    authorize:async(message)=>{
+     const protocol=def.server as unknown as NativeConsentProtocol
+     const caps=protocol.getClientCapabilities()?.elicitation
+     if(!caps||(!caps.form&&Object.keys(caps).length))throw new DraftError('NATIVE_CONSENT_UNAVAILABLE')
+     let response:Awaited<ReturnType<NativeConsentProtocol['elicitInput']>>
+     try{response=await protocol.elicitInput({mode:'form',message,requestedSchema:{
+      type:'object',properties:{confirm:{type:'boolean',title:'Подтверждаю точные файлы и ветку',default:false}},required:['confirm'],
+     }},{timeout:300_000})}catch{throw new DraftError('NATIVE_CONSENT_UNAVAILABLE')}
+     return response.action==='accept'&&response.content?.confirm===true
+    },
+    stillCurrent:()=>{try{return plan(draft).review.approvalDigest===approvalDigest}catch{return false}},
+    credential:writeFixture.credential,fetcher,signal:AbortSignal.timeout(320_000),
+   })
+   return {status:'GITHUB_DRAFT_PR',published:false,...result}
+  }finally{publishing=false}
+ }))
  return def
 }
 async function boot(){

@@ -6,6 +6,7 @@ export type LessonFile={path:string;body:string;encoding?:'base64'}
 type Draft={destination:GitTarget;visibility:'public'|'private'|'internal';expectedBase:string;files:LessonFile[]}
 const oid=/^[a-f0-9]{40}$/
 const figureScript=/^scripts\/dch-[a-f0-9]{24}-lesson\.js$/
+const reviewReport=/^docs\/audit\/reports\/dch-lesson-[a-f0-9]{24}\.md$/
 const assetPath=/^lessons\/assets\/[a-z0-9][a-z0-9_-]{1,90}\.(?:svg|webp)$/
 export const catalogPath='data/catalog/catalog-v3.json'
 const bytes=(f:LessonFile)=>Buffer.from(f.body,f.encoding??'utf8')
@@ -15,8 +16,10 @@ export function lessonPackage(d:Draft){
  if(!['public','private','internal'].includes(d.visibility)||!oid.test(d.expectedBase)||d.files.length<1||d.files.length>5||
     (catalog?(d.visibility!=='private'||pages.length!==3||!pages.some(f=>f.path.endsWith('-en.html'))||!pages.some(f=>f.path.endsWith('-zh.html'))):pages.length!==1)||
     (d.files.some(f=>figureScript.test(f.path))&&(!d.files.some(f=>f.path.endsWith('.svg')&&assetPath.test(f.path))||d.files.filter(f=>figureScript.test(f.path)).length!==1))||
+    d.files.filter(f=>reviewReport.test(f.path)).length>1||
     d.files.some(f=>{
      if(!f.body.trim()||f.body.includes('\0'))return true
+     if(reviewReport.test(f.path))return !!catalog||!!f.encoding||Buffer.byteLength(f.body)>12_000
      if(f.path===catalogPath)return !!f.encoding||Buffer.byteLength(f.body)>1_350_000
      if(lessonPath.safeParse(f.path).success)return !!f.encoding||Buffer.byteLength(f.body)>130_000
      if(figureScript.test(f.path))return !!f.encoding||Buffer.byteLength(f.body)>105_000
@@ -103,3 +106,4 @@ export async function publishLessonDraft(raw:Draft,acceptedDigest:string,token:s
     !Number.isSafeInteger(pr.number)||pr.number<1)throw Error('LESSON_PR_UNVERIFIED')
  return {sha,branch:d.branch,url:'https://github.com/'+ownerRepo+'/pull/'+pr.number}
 }
+
