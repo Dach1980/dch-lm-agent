@@ -7,6 +7,6 @@ async function boot(){
  const config=process.argv[2],s=fs.lstatSync(config)
  if(!s.isFile()||s.size>18_000)throw Error('PROJECT_MANIFEST_UNSAFE')
  const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(config)))
- await projectMcp(data).connect(new StdioServerTransport())
+ await projectMcp(data,fetch,()=>process.env.DCH_PROJECT_GITHUB_TOKEN??'').connect(new StdioServerTransport())
 }
 void boot().catch(e=>{console.error(JSON.stringify({type:'DCH_PROJECT_STDIO_START_FAILED',name:e?.name??'Error'}));process.exitCode=1})

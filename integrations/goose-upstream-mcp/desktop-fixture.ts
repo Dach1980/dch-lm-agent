@@ -31,7 +31,7 @@ export async function exerciseDesktop(x:Inputs){
  Object.assign(env,{ENABLE_PLAYWRIGHT:'1',PLAYWRIGHT_DEBUG_PORT:String(port),GOOSE_LOCALE:'en-US',GOOSE_PATH_ROOT:x.profile,
   GOOSE_PROVIDER:'lmstudio',GOOSE_MODEL:x.model,GOOSE_DEFAULT_PROVIDER:'lmstudio',GOOSE_DEFAULT_MODEL:x.model,
   GOOSE_TELEMETRY_ENABLED:'false',LMSTUDIO_HOST:x.endpoint,LMSTUDIO_API_KEY:'dch-test-local-only'})
- const child=spawn(x.desktop,['--user-data-dir='+path.join(x.profile,'electron'),'--remote-debugging-address=127.0.0.1'],
+ const child=spawn(x.desktop,['--user-data-dir='+path.join(x.profile,'electron'),'--remote-debugging-address=127.0.0.1','--dir',path.join(x.profile,'workspace')],
   {cwd:path.join(x.profile,'workspace'),env,stdio:'ignore',windowsHide:false})
  let spawnErr=''
  child.on('error',e=>{spawnErr=(e as NodeJS.ErrnoException).code??'UNKNOWN'})
@@ -55,6 +55,9 @@ export async function exerciseDesktop(x:Inputs){
   stage='CHAT_READY'
   const input=p.getByTestId('chat-input')
   await input.waitFor({state:'visible',timeout:25_000})
+  const working=await p.evaluate(()=>(window as Window&{appConfig?:{get(k:string):unknown}}).appConfig?.get('GOOSE_WORKING_DIR'))
+  assert.equal(path.normalize(String(working)).toLowerCase(),path.normalize(path.join(x.profile,'workspace')).toLowerCase(),
+   'Stock Desktop did not use the explicit scratch workspace')
   if(x.modePhase===0){
    await p.screenshot({path:path.join(x.artifactDir,'01-stock-chat.png'),timeout:9000})
    const extensions=p.getByText('Extensions',{exact:true}).filter({visible:true})
