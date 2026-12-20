@@ -75,7 +75,8 @@ jobs:
           Copy-Item -LiteralPath "$env:INTEGRATION/portable/first-run.cjs" -Destination $base
           $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
           if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Framework compiler not found on Windows runner' }
-          & $compiler /nologo /target:winexe /platform:x64 '/reference:System.Windows.Forms.dll' ("/out:" + (Join-Path $base 'DCH Goose.exe')) "$env:INTEGRATION/portable/Launcher.cs"
+          $launcherSource = (Resolve-Path -LiteralPath "$env:INTEGRATION/portable/Launcher.cs").Path
+          & $compiler /nologo /target:winexe /platform:x64 /codepage:65001 '/reference:System.Windows.Forms.dll' ("/out:" + (Join-Path $base 'DCH Goose.exe')) $launcherSource
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Set-Content -LiteralPath (Join-Path $base 'DCH-BUILD-SHA.txt') -Value $env:GITHUB_SHA -Encoding ascii
           $zip = Join-Path $lab 'DCH-stock-windows-internal.zip'
