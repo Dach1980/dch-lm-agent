@@ -95,11 +95,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $tsx = Get-Item node_modules/tsx/dist/loader.mjs
+          $portableModules = (Resolve-Path "$env:INTEGRATION/portable/node_modules").Path
+          $siblingModules = Join-Path $env:INTEGRATION 'node_modules'
+          if (!(Test-Path -LiteralPath $siblingModules)) {
+            New-Item -ItemType Junction -Path $siblingModules -Target $portableModules | Out-Null
+          }
+          $tsx = Get-Item (Join-Path $portableModules 'tsx/dist/loader.mjs')
           $loader = ([System.Uri]::new($tsx.FullName)).AbsoluteUri
           $r = @(& node --import $loader "$env:INTEGRATION/smoke-chat-link.ts" 2>&1)
           $r | Write-Host
-          if ($LASTEXITCODE -ne 0 -or !($r -match 'DCH_PUBLICATION_FIXTURE_PASS')) { throw 'GitHub preview or permission fixture was not proven' }
+          if ($LASTEXITCODE -ne 0 -or !($r -match 'DCH_PUBLICATION_FIXTURE_PASS') -or !($r -match 'DCH_CHAT_PRIVATE_FIXTURE_PASS')) { throw 'GitHub preview or permission fixture was not proven' }
           $b = Join-Path $env:DCH_LAB 'expanded'
           & (Join-Path $b 'node/node.exe') "$env:INTEGRATION/smoke-native-consent.mjs" (Join-Path $b 'goose/resources/bin/goose.exe')
           if ($LASTEXITCODE -ne 0) { throw 'Stock Goose Elicitation probe failed' }
