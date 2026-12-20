@@ -100,6 +100,8 @@ jobs:
           if (!(Test-Path -LiteralPath $siblingModules)) {
             New-Item -ItemType Junction -Path $siblingModules -Target $portableModules | Out-Null
           }
+          # DCH's sibling goose-desktop modules also consume this fixed dependency tree.
+          $env:NODE_PATH = $portableModules
           $tsx = Get-Item (Join-Path $portableModules 'tsx/dist/loader.mjs')
           $loader = ([System.Uri]::new($tsx.FullName)).AbsoluteUri
           $r = @(& node --import $loader "$env:INTEGRATION/smoke-chat-link.ts" 2>&1)
