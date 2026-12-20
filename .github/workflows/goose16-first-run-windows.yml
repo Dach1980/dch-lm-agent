@@ -91,6 +91,16 @@ jobs:
           & (Join-Path $b 'node/node.exe') "$env:INTEGRATION/smoke-first-run.cjs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $b 'node/node.exe') "$env:INTEGRATION/smoke-launcher.cjs" $b
+      - name: Verify exact preview and native confirmation against the synthetic GitHub API
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tsx = Get-Item node_modules/tsx/dist/loader.mjs
+          $loader = ([System.Uri]::new($tsx.FullName)).AbsoluteUri
+          $r = @(& node --import $loader "$env:INTEGRATION/smoke-chat-link.ts" 2>&1)
+          $r | Write-Host
+          if ($LASTEXITCODE -ne 0 -or !($r -match 'DCH_PUBLICATION_FIXTURE_PASS')) { throw 'GitHub preview or permission fixture was not proven' }
+
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exercise real Windows Goose from the unpacked ZIP
         shell: pwsh
