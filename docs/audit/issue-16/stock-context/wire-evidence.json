@@ -1,0 +1,577 @@
+[
+  {
+    "scenario": "one_pair",
+    "goose_context_limit": null,
+    "exit": 0,
+    "requests": [
+      {
+        "previous_expected": [],
+        "matched": [],
+        "history_result_count": 0,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "debug_hist": [],
+        "debug_res": {}
+      },
+      {
+        "previous_expected": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "matched": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "history_result_count": 2,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [],
+        "debug_hist": [
+          [
+            "call_0_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_0_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ]
+        ],
+        "debug_res": {
+          "call_0_0": "README-SYNTHETIC-R17",
+          "call_0_1": "name,value\nfixture,CSV-SYNTHETIC-C29"
+        }
+      }
+    ],
+    "errors": [],
+    "terminal_marker": true,
+    "diagnostic": ""
+  },
+  {
+    "scenario": "repeat_unchanged",
+    "goose_context_limit": null,
+    "exit": 0,
+    "requests": [
+      {
+        "previous_expected": [],
+        "matched": [],
+        "history_result_count": 0,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "debug_hist": [],
+        "debug_res": {}
+      },
+      {
+        "previous_expected": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "matched": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "history_result_count": 2,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [
+          [
+            "call_1_0",
+            "README.md"
+          ],
+          [
+            "call_1_1",
+            "capabilities.csv"
+          ]
+        ],
+        "debug_hist": [
+          [
+            "call_0_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_0_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ]
+        ],
+        "debug_res": {
+          "call_0_0": "README-SYNTHETIC-R17",
+          "call_0_1": "name,value\nfixture,CSV-SYNTHETIC-C29"
+        }
+      },
+      {
+        "previous_expected": [
+          [
+            "call_1_0",
+            "README.md"
+          ],
+          [
+            "call_1_1",
+            "capabilities.csv"
+          ]
+        ],
+        "matched": [
+          [
+            "call_1_0",
+            "README.md"
+          ],
+          [
+            "call_1_1",
+            "capabilities.csv"
+          ]
+        ],
+        "history_result_count": 4,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [
+          [
+            "call_2_0",
+            "README.md"
+          ],
+          [
+            "call_2_1",
+            "capabilities.csv"
+          ]
+        ],
+        "debug_hist": [
+          [
+            "call_0_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_0_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ],
+          [
+            "call_1_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_1_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ]
+        ],
+        "debug_res": {
+          "call_0_0": "README-SYNTHETIC-R17",
+          "call_0_1": "name,value\nfixture,CSV-SYNTHETIC-C29",
+          "call_1_0": "README-SYNTHETIC-R17",
+          "call_1_1": "name,value\nfixture,CSV-SYNTHETIC-C29"
+        }
+      },
+      {
+        "previous_expected": [
+          [
+            "call_2_0",
+            "README.md"
+          ],
+          [
+            "call_2_1",
+            "capabilities.csv"
+          ]
+        ],
+        "matched": [
+          [
+            "call_2_0",
+            "README.md"
+          ],
+          [
+            "call_2_1",
+            "capabilities.csv"
+          ]
+        ],
+        "history_result_count": 6,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [],
+        "debug_hist": [
+          [
+            "call_0_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_0_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ],
+          [
+            "call_1_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_1_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ],
+          [
+            "call_2_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_2_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ]
+        ],
+        "debug_res": {
+          "call_0_0": "README-SYNTHETIC-R17",
+          "call_0_1": "name,value\nfixture,CSV-SYNTHETIC-C29",
+          "call_1_0": "README-SYNTHETIC-R17",
+          "call_1_1": "name,value\nfixture,CSV-SYNTHETIC-C29",
+          "call_2_0": "README-SYNTHETIC-R17",
+          "call_2_1": "name,value\nfixture,CSV-SYNTHETIC-C29"
+        }
+      }
+    ],
+    "errors": [],
+    "terminal_marker": true,
+    "diagnostic": ""
+  },
+  {
+    "scenario": "repeat_limit_16k",
+    "goose_context_limit": "16384",
+    "exit": 0,
+    "requests": [
+      {
+        "previous_expected": [],
+        "matched": [],
+        "history_result_count": 0,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "debug_hist": [],
+        "debug_res": {}
+      },
+      {
+        "previous_expected": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "matched": [
+          [
+            "call_0_0",
+            "README.md"
+          ],
+          [
+            "call_0_1",
+            "capabilities.csv"
+          ]
+        ],
+        "history_result_count": 2,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [
+          [
+            "call_1_0",
+            "README.md"
+          ],
+          [
+            "call_1_1",
+            "capabilities.csv"
+          ]
+        ],
+        "debug_hist": [
+          [
+            "call_0_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_0_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ]
+        ],
+        "debug_res": {
+          "call_0_1": "name,value\nfixture,CSV-SYNTHETIC-C29",
+          "call_0_0": "README-SYNTHETIC-R17"
+        }
+      },
+      {
+        "previous_expected": [
+          [
+            "call_1_0",
+            "README.md"
+          ],
+          [
+            "call_1_1",
+            "capabilities.csv"
+          ]
+        ],
+        "matched": [
+          [
+            "call_1_0",
+            "README.md"
+          ],
+          [
+            "call_1_1",
+            "capabilities.csv"
+          ]
+        ],
+        "history_result_count": 4,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [
+          [
+            "call_2_0",
+            "README.md"
+          ],
+          [
+            "call_2_1",
+            "capabilities.csv"
+          ]
+        ],
+        "debug_hist": [
+          [
+            "call_0_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_0_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ],
+          [
+            "call_1_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_1_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ]
+        ],
+        "debug_res": {
+          "call_0_1": "name,value\nfixture,CSV-SYNTHETIC-C29",
+          "call_0_0": "README-SYNTHETIC-R17",
+          "call_1_1": "name,value\nfixture,CSV-SYNTHETIC-C29",
+          "call_1_0": "README-SYNTHETIC-R17"
+        }
+      },
+      {
+        "previous_expected": [
+          [
+            "call_2_0",
+            "README.md"
+          ],
+          [
+            "call_2_1",
+            "capabilities.csv"
+          ]
+        ],
+        "matched": [
+          [
+            "call_2_0",
+            "README.md"
+          ],
+          [
+            "call_2_1",
+            "capabilities.csv"
+          ]
+        ],
+        "history_result_count": 6,
+        "declared_tools": [
+          "edit",
+          "load_skill",
+          "read_image",
+          "shell",
+          "tree",
+          "write"
+        ],
+        "issued": [],
+        "debug_hist": [
+          [
+            "call_0_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_0_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ],
+          [
+            "call_1_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_1_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ],
+          [
+            "call_2_0",
+            {
+              "command": "cat -- README.md"
+            }
+          ],
+          [
+            "call_2_1",
+            {
+              "command": "cat -- capabilities.csv"
+            }
+          ]
+        ],
+        "debug_res": {
+          "call_0_1": "name,value\nfixture,CSV-SYNTHETIC-C29",
+          "call_0_0": "README-SYNTHETIC-R17",
+          "call_1_1": "name,value\nfixture,CSV-SYNTHETIC-C29",
+          "call_1_0": "README-SYNTHETIC-R17",
+          "call_2_0": "README-SYNTHETIC-R17",
+          "call_2_1": "name,value\nfixture,CSV-SYNTHETIC-C29"
+        }
+      }
+    ],
+    "errors": [],
+    "terminal_marker": true,
+    "diagnostic": ""
+  }
+]
