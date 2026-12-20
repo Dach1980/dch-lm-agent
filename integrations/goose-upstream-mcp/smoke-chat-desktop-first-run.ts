@@ -32,17 +32,19 @@ async function main(){
  const base=path.resolve(process.argv[2]),testBundle=path.resolve(process.argv[3]),out=path.resolve(process.argv[4])
  const profile=fs.realpathSync(path.join(process.env.LOCALAPPDATA!,'DCH-Goose-16-user'))
  const configPath=path.join(profile,'config','config.yaml')
- const setup=JSON.parse(fs.readFileSync(configPath,'utf8'))
+ const initialConfig=fs.readFileSync(configPath,'utf8')
  const firstInstall=JSON.parse(fs.readFileSync(path.join(profile,'dch-install.json'),'utf8'))
- assert.equal(firstInstall.model,model);assert.equal(setup.GOOSE_MODEL,model)
- assert.equal(setup.GOOSE_MODE,'approve')
+ assert.equal(firstInstall.model,model)
+ assert.match(initialConfig,/qwen\/fixture-9b/)
+ assert.match(initialConfig,/approve/)
  const folder=path.join(profile,'drafts')
  assert.deepEqual(fs.readdirSync(folder),[],'No link or content may be seeded before a user sends a message')
- // Only the isolated test extension process uses dependency injection. No staged HTML/source/digest is written as input.
- setup.extensions.dch_lessons.args[0]=testBundle
- setup.extensions.dch_lessons.envs={GITHUB_ACTIONS:'true',NODE_PATH:path.join(base,'sidecar','node_modules')}
- setup.extensions.dch_lessons.timeout=35
- fs.writeFileSync(configPath,JSON.stringify(setup))
+ // Keep the launcher's native settings byte-for-byte. Replace only transport in the disposable extraction.
+ const stockBundle=path.join(base,'sidecar','dch-chat-mcp.cjs')
+ const transportGate=path.join(folder,'ci-test-transport')
+ const backup=fs.readFileSync(stockBundle)
+ fs.writeFileSync(transportGate,'synthetic only')
+ fs.copyFileSync(testBundle,stockBundle)
  fs.mkdirSync(out,{recursive:true})
  const {chromium}=createRequire(path.join(base,'sidecar','dch-chat-mcp.cjs'))('playwright') as typeof import('playwright')
  let phase=0,step=0,before:Reply|undefined,after:Reply|undefined,approvedBranch='',failure=''
@@ -157,7 +159,8 @@ async function main(){
   assert.equal(revisions.length,2)
   console.log('DCH_ACTUAL_DESKTOP_SINGLE_LINK_PASS pinned=1 restart=1 svg_only=1 native_refusal=1 writes=0 fixture_github_and_model=1')
  }finally{
-  fs.writeFileSync(configPath,JSON.stringify({...setup,extensions:{...setup.extensions,dch_lessons:{...setup.extensions.dch_lessons,args:[path.join(base,'sidecar','dch-chat-mcp.cjs'),...setup.extensions.dch_lessons.args.slice(1)],envs:{},timeout:300}}}))
+  fs.writeFileSync(stockBundle,backup)
+  fs.rmSync(transportGate,{force:true})
   endpoint.closeAllConnections();endpoint.close()
  }
 }

@@ -1,16 +1,16 @@
 /** Disposable Windows CI bundle only; never installed in a delivery ZIP. */
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {appendFileSync} from 'node:fs'
+import {appendFileSync,readFileSync} from 'node:fs'
 import path from 'node:path'
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js'
 import {chatMcp} from './chat-stdio'
 const root=process.argv[2]
-assert.equal(process.env.GITHUB_ACTIONS,'true')
+assert.equal(readFileSync(path.join(root,'ci-test-transport'),'utf8'),'synthetic only')
 assert.equal(process.platform,'win32')
 const repo='Dach1980/ai-research-dch-school',api='https://api.github.com/repos/'+repo
 const file='lessons/a-11-1-2-les-a-0189.html',rev='a'.repeat(40),tree='b'.repeat(40)
-const original=Buffer.from('<html><body><main><section id="method"><p>Исходный абзац с описанием метода.</p></section></main></body></html>')
+const original=Buffer.from('<!doctype html><html><body><main><section id="method"><p>Исходный абзац с описанием метода.</p></section></main></body></html>')
 const blob=createHash('sha1').update('blob '+original.length+'\0').update(original).digest('hex')
 const fetcher:typeof fetch=async(input,opts)=>{
  const url=String(input),method=opts?.method??'GET'
