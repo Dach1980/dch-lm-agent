@@ -1,0 +1,189 @@
+{
+  "encoding": "o200k_base (gpt-tokenizer, not Qwen)",
+  "fileCount": 22,
+  "samePathSet": true,
+  "ordinaryReadTokens": 17165,
+  "ordinaryContentTokenSum": 17004,
+  "packedFullTokens": 19064,
+  "packedCompressedTokens": 6754,
+  "files": [
+    {
+      "path": "src/main/danger.test.ts",
+      "bytes": 656,
+      "rawTokens": 207,
+      "fullTokens": 207,
+      "compressedTokens": 23,
+      "sourceSha256": "62d154468372a96c0d78b710fabdc4e41e9ebc2e992a0aebc56009be931e917a"
+    },
+    {
+      "path": "src/main/danger.ts",
+      "bytes": 792,
+      "rawTokens": 294,
+      "fullTokens": 294,
+      "compressedTokens": 29,
+      "sourceSha256": "8c7d6ecd6fefccdfd0fc62a87a6c692aee21a11117d12db29f066b3f2db2d1c5"
+    },
+    {
+      "path": "src/main/explorer.ts",
+      "bytes": 2464,
+      "rawTokens": 702,
+      "fullTokens": 702,
+      "compressedTokens": 181,
+      "sourceSha256": "b8a9dc665995d8168c0996fe500729870bbc912e92b428ac32bc7828a4e1299c"
+    },
+    {
+      "path": "src/main/index.ts",
+      "bytes": 5548,
+      "rawTokens": 1533,
+      "fullTokens": 1533,
+      "compressedTokens": 174,
+      "sourceSha256": "fb59d34b6400e4ea8783e2d54197e3bb4c3afb53483db5072bd276cd2f8be063"
+    },
+    {
+      "path": "src/main/launch.test.ts",
+      "bytes": 863,
+      "rawTokens": 225,
+      "fullTokens": 225,
+      "compressedTokens": 35,
+      "sourceSha256": "ea7b079b840575270f3344e918f86278a08e20468c9c5892c803dc399b3af3fb"
+    },
+    {
+      "path": "src/main/launch.ts",
+      "bytes": 746,
+      "rawTokens": 186,
+      "fullTokens": 186,
+      "compressedTokens": 88,
+      "sourceSha256": "a74923fc251d73857cf822db1c5ed85fabf265349cff74081393a2b6ff65c794"
+    },
+    {
+      "path": "src/main/llm.ts",
+      "bytes": 3365,
+      "rawTokens": 948,
+      "fullTokens": 948,
+      "compressedTokens": 188,
+      "sourceSha256": "0ce1edeb9dd0f0f2cab71b03423e2ef985b67d717a4116e7bd19dc70e9871ea1"
+    },
+    {
+      "path": "src/main/paths.test.ts",
+      "bytes": 1419,
+      "rawTokens": 378,
+      "fullTokens": 378,
+      "compressedTokens": 48,
+      "sourceSha256": "47fb71b35ef7a07e4e7c0efa12b75eaffb71912cd8f203307d7a334373ce7381"
+    },
+    {
+      "path": "src/main/paths.ts",
+      "bytes": 1070,
+      "rawTokens": 271,
+      "fullTokens": 271,
+      "compressedTokens": 62,
+      "sourceSha256": "537285b0bec157d2132dad6408bf5522b2b1b1cebbbb38455f55a059e8692959"
+    },
+    {
+      "path": "src/main/settings.ts",
+      "bytes": 1392,
+      "rawTokens": 333,
+      "fullTokens": 333,
+      "compressedTokens": 87,
+      "sourceSha256": "81d7200febe54bc8ba14c5c9755e04bd6dd3152a00264bd853d84db8def0ff89"
+    },
+    {
+      "path": "src/main/shells.ts",
+      "bytes": 3153,
+      "rawTokens": 921,
+      "fullTokens": 921,
+      "compressedTokens": 231,
+      "sourceSha256": "c36f6da97e7110c44219b64e4d26f703f471c42d49f3b4656779053a32044a18"
+    },
+    {
+      "path": "src/main/store.ts",
+      "bytes": 1147,
+      "rawTokens": 320,
+      "fullTokens": 320,
+      "compressedTokens": 113,
+      "sourceSha256": "6032487aa5979ae120657a85026cd56a8f7df125d0aaac387dc900f030a99270"
+    },
+    {
+      "path": "src/main/tools.ts",
+      "bytes": 6044,
+      "rawTokens": 1488,
+      "fullTokens": 1488,
+      "compressedTokens": 213,
+      "sourceSha256": "84a156ed50f3f959814ea8af0511ed79767b1a11e60f7a54ee27b24df69c9d9a"
+    },
+    {
+      "path": "src/main/wslpaths.test.ts",
+      "bytes": 1077,
+      "rawTokens": 344,
+      "fullTokens": 344,
+      "compressedTokens": 31,
+      "sourceSha256": "9cab4206292d3fa70a3eed7c3e65acec4ee4d85834fa7e43da4424202f008789"
+    },
+    {
+      "path": "src/main/wslpaths.ts",
+      "bytes": 858,
+      "rawTokens": 293,
+      "fullTokens": 293,
+      "compressedTokens": 103,
+      "sourceSha256": "58fe866182ba7c6bfc3b9524b97fbfb67e1da5b2af213a7feec9d358a0c88d70"
+    },
+    {
+      "path": "src/preload/index.ts",
+      "bytes": 1933,
+      "rawTokens": 603,
+      "fullTokens": 602,
+      "compressedTokens": 73,
+      "sourceSha256": "8f4bd15593d114e039a2fe34ae6d54d6a6a32e20379543b66b941f81ce860472"
+    },
+    {
+      "path": "src/renderer/env.d.ts",
+      "bytes": 103,
+      "rawTokens": 24,
+      "fullTokens": 24,
+      "compressedTokens": 22,
+      "sourceSha256": "75d99a83ed247194c65f66ecbd48c84d371f41ad14f3fd311042e2329f56eacb"
+    },
+    {
+      "path": "src/renderer/index.html",
+      "bytes": 3607,
+      "rawTokens": 933,
+      "fullTokens": 933,
+      "compressedTokens": 933,
+      "sourceSha256": "ad941768c4f1db423690ddb2a58aaf301e508d2452b794dcd1acc40d7f2aadae"
+    },
+    {
+      "path": "src/renderer/main.ts",
+      "bytes": 15807,
+      "rawTokens": 4230,
+      "fullTokens": 4230,
+      "compressedTokens": 376,
+      "sourceSha256": "8a9bafb8119fae9da7de19dbc2e24da321c354b36f0eeb4cd7d3a4a37954bf6f"
+    },
+    {
+      "path": "src/renderer/markdown.ts",
+      "bytes": 1642,
+      "rawTokens": 440,
+      "fullTokens": 440,
+      "compressedTokens": 175,
+      "sourceSha256": "b4cf0b2dcf17f8e871bc371174b17b6daac6edda046ce85f1bed9afd6538c441"
+    },
+    {
+      "path": "src/renderer/style.css",
+      "bytes": 6110,
+      "rawTokens": 2053,
+      "fullTokens": 2053,
+      "compressedTokens": 2065,
+      "sourceSha256": "9673117596c587dc799631eac15e6c74a57875a1b0b40b3dd44fad700bcbcd7c"
+    },
+    {
+      "path": "src/shared/types.ts",
+      "bytes": 1072,
+      "rawTokens": 278,
+      "fullTokens": 278,
+      "compressedTokens": 278,
+      "sourceSha256": "21f91a14ab7575f78e12711b980be323f10b59e6b0db0cfe706012e2328f06be"
+    }
+  ],
+  "compressedVsOrdinaryReductionPercent": "60.65",
+  "compressedVsPackedFullReductionPercent": "64.57"
+}

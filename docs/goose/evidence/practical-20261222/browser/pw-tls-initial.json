@@ -1,0 +1,12 @@
+[
+  {
+    "name": "browser_navigate",
+    "args": {
+      "url": "https://dchai.ru/"
+    },
+    "isError": true,
+    "text": [
+      "### Error\nError: browserBackend.callTool: net::ERR_CERT_AUTHORITY_INVALID at https://dchai.ru/\nCall log:\n  - navigating to \"https://dchai.ru/\", waiting until \"domcontentloaded\"\n"
+    ]
+  }
+]

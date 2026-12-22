@@ -1,0 +1,121 @@
+[
+  {
+    "name": "new_page",
+    "args": {
+      "url": "https://dchai.ru/",
+      "timeout": 25000
+    },
+    "isError": false,
+    "text": [
+      "## Pages\n1: about:blank\n2: Бесплатное обучение искусственному интеллекту —... (https://dchai.ru/) [selected]"
+    ]
+  },
+  {
+    "name": "list_pages",
+    "args": {},
+    "isError": false,
+    "text": [
+      "## Pages\n1: about:blank\n2: Бесплатное обучение искусственному интеллекту —... (https://dchai.ru/) [selected]"
+    ]
+  },
+  {
+    "name": "evaluate_script",
+    "args": {
+      "pageId": 2,
+      "function": "() => ({url: location.href,title:document.title, viewport:{width:innerWidth,height:innerHeight}, scrollWidth: document.documentElement.scrollWidth, h1: [...document.querySelectorAll('h1')].map(e=>e.innerText), images:[...document.images].length, brokenImages:[...document.images].filter(e=>e.complete&&!e.naturalWidth).map(e=>e.getAttribute('src')), horizontalOverflow:[...document.querySelectorAll('body *')].filter(e=>{let r=e.getBoundingClientRect();return r.width>0&&r.left>=0&&r.right>innerWidth+2&&r.width>8}).slice(0,12).map(e=>({tag:e.tagName,text:e.innerText?.trim().slice(0,100),href:e.getAttribute('href'),parent:e.parentElement?.className,cls:typeof e.className==='string'?e.className:'',width:Math.round(e.getBoundingClientRect().width),right:Math.round(e.getBoundingClientRect().right)})), links:[...document.querySelectorAll('a[href]')].length, nav:[...document.querySelectorAll('nav a')].slice(0,12).map(e=>({text:e.innerText,href:e.getAttribute('href')})), load:performance.getEntriesByType('navigation').map(n=>({status:n.responseStatus,dcl:Math.round(n.domContentLoadedEventEnd),load:Math.round(n.loadEventEnd)}))})",
+      "waitForStableDom": false
+    },
+    "isError": false,
+    "text": [
+      "Script ran on page and returned:\n```json\n{\"url\":\"https://dchai.ru/\",\"title\":\"Бесплатное обучение искусственному интеллекту — AI Research DCH School\",\"viewport\":{\"width\":800,\"height\":600},\"scrollWidth\":889,\"h1\":[\"Understand AI.\\nBuild AI.\\nResearch AI.\"],\"images\":6,\"brokenImages\":[],\"horizontalOverflow\":[{\"tag\":\"BUTTON\",\"text\":\"◐ Системная\",\"href\":null,\"parent\":\"site-header\",\"cls\":\"theme-switcher\",\"width\":93,\"right\":889}],\"links\":88,\"nav\":[{\"text\":\"Направления\",\"href\":\"#tracks\"},{\"text\":\"Лекции\",\"href\":\"lessons/index.html\"},{\"text\":\"Новости и статьи\",\"href\":\"news/index.html\"},{\"text\":\"О школе\",\"href\":\"#about\"},{\"text\":\"Об авторе\",\"href\":\"about/author.html\"},{\"text\":\"Вопросы и пожелания\",\"href\":\"https://dchai.ru/feedback/index.html?from=https%3A%2F%2Fdchai.ru%2F\"},{\"text\":\"Личный кабинет\",\"href\":\"https://dchai.ru/student-preview/?lang=ru\"}],\"load\":[{\"status\":200,\"dcl\":3618,\"load\":6949}]}\n```"
+    ]
+  },
+  {
+    "name": "list_console_messages",
+    "args": {
+      "pageId": 2,
+      "types": [
+        "error",
+        "warn"
+      ],
+      "pageSize": 30
+    },
+    "isError": false,
+    "text": [
+      "## Console messages\n<no console messages found>"
+    ]
+  },
+  {
+    "name": "list_network_requests",
+    "args": {
+      "pageId": 2,
+      "pageSize": 100
+    },
+    "isError": false,
+    "text": [
+      "## Network requests\nShowing 1-25 of 25 (Page 1 of 1).\nreqid=1 GET https://dchai.ru/ [200]\nreqid=2 GET https://dchai.ru/styles/main.css [200]\nreqid=3 GET https://dchai.ru/styles/home-planet-orbits.css [200]\nreqid=4 GET https://dchai.ru/styles/account.css [200]\nreqid=5 GET https://dchai.ru/assets/site-brand-icon.jpg [200]\nreqid=6 GET https://dchai.ru/assets/brand/titanium-v3/dch-titanium-v3-metallic-transparent.png [200]\nreqid=7 GET https://dchai.ru/assets/tracks/planet-track-a.svg [200]\nreqid=8 GET https://dchai.ru/assets/tracks/planet-track-b.svg [200]\nreqid=9 GET https://dchai.ru/assets/tracks/planet-track-c.svg [200]\nreqid=10 GET https://dchai.ru/scripts/main.js [200]\nreqid=11 GET https://dchai.ru/scripts/supabase-config.js [200]\nreqid=12 GET https://dchai.ru/scripts/account-ui.js [200]\nreqid=13 GET https://dchai.ru/scripts/language-switcher.js [200]\nreqid=14 GET https://dchai.ru/scripts/home-knowledge-map.js [200]\nreqid=15 GET https://dchai.ru/scripts/theme-system.js [200]\nreqid=16 GET https://dchai.ru/scripts/code-blocks.js [200]\nreqid=17 GET https://dchai.ru/styles/theme-system.css [200]\nreqid=18 GET https://dchai.ru/styles/lesson-visual-palette.css [200]\nreqid=19 GET https://dchai.ru/styles/code-blocks.css [200]\nreqid=20 GET https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap [200]\nreqid=21 GET https://fonts.gstatic.com/s/dmsans/v17/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu0-K4.woff2 [200]\nreqid=22 GET https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2 [200]\nreqid=23 GET https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggOxSuXd.woff2 [200]\nreqid=24 GET https://dchai.ru/data/catalog/catalog-v3.json [200]\nreqid=25 GET https://dchai.ru/accounts/session/ [200]"
+    ]
+  },
+  {
+    "name": "take_screenshot",
+    "args": {
+      "pageId": 2,
+      "format": "jpeg",
+      "quality": 82,
+      "filePath": "evidence/browser/cdp-desktop.jpg"
+    },
+    "isError": false,
+    "text": [
+      "Took a screenshot of the current page's viewport.\nSaved screenshot to <lab>/evidence/browser/cdp-desktop.jpeg."
+    ]
+  },
+  {
+    "name": "performance_start_trace",
+    "args": {
+      "pageId": 2,
+      "reload": true,
+      "autoStop": true
+    },
+    "isError": false,
+    "text": [
+      "The performance trace has been stopped.\n## Summary of Performance trace findings:\nURL: https://dchai.ru/\nTrace bounds: {min: 295050582µs, max: 300088888µs}\nCPU throttling: 1x\nNetwork throttling: none\n\n# Available insight sets\n\nThe following is a list of insight sets. An insight set covers a specific part of the trace, split by navigations. The insights within each insight set are specific to that part of the trace. Be sure to consider the insight set id and bounds when calling functions. If no specific insight set or navigation is mentioned, assume the user is referring to the first one.\n\n## insight set id: NAVIGATION_0\n\nURL: https://dchai.ru/\nBounds: {min: 295051543µs, max: 300088888µs}\nMetrics (lab / observed):\n  - LCP: 335 ms, event: (eventKey: r-2887, ts: 295386747), nodeId: 91\n  - LCP breakdown:\n    - TTFB: 0.8 ms, bounds: {min: 295051543µs, max: 295052305µs}\n    - Render delay: 334 ms, bounds: {min: 295052305µs, max: 295386747µs}\n  - CLS: 0.00\nMetrics (field / real users): n/a – field data not fetched\nAvailable insights:\n  - insight name: LCPBreakdown\n    description: Each [subpart has specific improvement strategies](https://developer.chrome.com/docs/performance/insights/lcp-breakdown). Ideally, most of the LCP time should be spent on loading the resources, not within delays.\n    relevant trace bounds: {min: 295051543µs, max: 295386747µs}\n    example question: Help me optimize my LCP score\n    example question: Which LCP subpart was most problematic?\n    example question: What can I do to reduce the LCP time for this page load?\n  - insight name: RenderBlocking\n    description: Requests are blocking the page’s initial render, which may delay LCP. [Deferring or inlining](https://developer.chrome.com/docs/performance/insights/render-blocking) can move these network requests out of the critical path.\n    relevant trace bounds: {min: 295055682µs, max: 295067550µs}\n    estimated metric savings: FCP 0 ms, LCP 0 ms\n    example question: Show me the most impactful render-blocking requests that I should focus on\n    example question: How can I reduce the number of render-blocking requests?\n  - insight name: NetworkDependencyTree\n    description: [Avoid chaining critical requests](https://developer.chrome.com/docs/performance/insights/network-dependency-tree) by reducing the length of chains, reducing the download size of resources, or deferring the download of unnecessary resources to improve page load\n    relevant trace bounds: {min: 295051644µs, max: 295382852µs}\n    example question: How do I optimize my network dependency tree?\n  - insight name: ThirdParties\n    description: 3rd party code can significantly impact load performance. [Reduce and defer loading of 3rd party code](https://developer.chrome.com/docs/performance/insights/third-parties) to prioritize your page’s content.\n    relevant trace bounds: {min: 295051543µs, max: 300088888µs}\n    example question: Which third parties are having the largest impact on my page performance?\n  - insight name: Cache\n    description: A long cache lifetime can speed up repeat visits to your page. [Learn more about caching](https://developer.chrome.com/docs/performance/insights/cache).\n    relevant trace bounds: {min: 295055682µs, max: 295067285µs}\n    estimated metric savings: FCP 0 ms, LCP 0 ms\n    example question: What caching strategies can I apply to improve my page performance?\n\n## Details on call tree & network request formats:\nInformation on performance traces may contain main thread activity represented as call frames and network requests.\n\nEach call frame is presented in the following format:\n\n'id;eventKey;name;duration;selfTime;urlIndex;childRange;[line];[column];[S]'\n\nKey definitions:\n\n* id: A unique numerical identifier for the call frame. Never mention this id in the output to the user.\n* eventKey: String that uniquely identifies this event in the flame chart.\n* name: A concise string describing the call frame (e.g., 'Evaluate Script', 'render', 'fetchData').\n* duration: The total execution time of the call frame, including its children.\n* selfTime: The time spent directly within the call frame, excluding its children's execution.\n* urlIndex: Index referencing the \"All URLs\" list. Empty if no specific script URL is associated.\n* childRange: Specifies the direct children of this node using their IDs. If empty ('' or 'S' at the end), the node has no children. If a single number (e.g., '4'), the node has one child with that ID. If in the format 'firstId-lastId' (e.g., '4-5'), it indicates a consecutive range of child IDs from 'firstId' to 'lastId', inclusive.\n* line: An optional field for a call frame's line number. This is where the function is defined.\n* column: An optional field for a call frame's column number. This is where the function is defined.\n* S: _Optional_. The letter 'S' terminates the line if that call frame was selected by the user.\n\nExample Call Tree:\n\n1;r-123;main;500;100;0;1;;\n2;r-124;update;200;50;;3;0;1;\n3;p-49575-15428179-2834-374;animate;150;20;0;4-5;0;1;S\n4;p-49575-15428179-3505-1162;calculatePosition;80;80;0;1;;\n5;p-49575-15428179-5391-2767;applyStyles;50;50;0;1;;\n\n\nNetwork requests are formatted like this:\n`urlIndex;eventKey;queuedTime;requestSentTime;downloadCompleteTime;processingCompleteTime;totalDuration;downloadDuration;mainThreadProcessingDuration;statusCode;mimeType;priority;initialPriority;finalPriority;renderBlocking;protocol;fromServiceWorker;initiators;redirects:[[redirectUrlIndex|startTime|duration]];responseHeaders:[header1Value|header2Value|...]`\n\n- `urlIndex`: Numerical index for the request's URL, referencing the \"All URLs\" list.\n- `eventKey`: String that uniquely identifies this request's trace event.\nTimings (all in milliseconds, relative to navigation start):\n- `queuedTime`: When the request was queued.\n- `requestSentTime`: When the request was sent.\n- `downloadCompleteTime`: When the download completed.\n- `processingCompleteTime`: When main thread processing finished.\nDurations (all in milliseconds):\n- `totalDuration`: Total time from the request being queued until its main thread processing completed.\n- `downloadDuration`: Time spent actively downloading the resource.\n- `mainThreadProcessingDuration`: Time spent on the main thread after the download completed.\n- `statusCode`: The HTTP status code of the response (e.g., 200, 404).\n- `mimeType`: The MIME type of the resource (e.g., \"text/html\", \"application/javascript\").\n- `priority`: The final network request priority (e.g., \"VeryHigh\", \"Low\").\n- `initialPriority`: The initial network request priority.\n- `finalPriority`: The final network request priority (redundant if `priority` is always final, but kept for clarity if `initialPriority` and `priority` differ).\n- `renderBlocking`: 't' if the request was render-blocking, 'f' otherwise.\n- `protocol`: The network protocol used (e.g., \"h2\", \"http/1.1\").\n- `fromServiceWorker`: 't' if the request was served from a service worker, 'f' otherwise.\n- `initiators`: A list (separated by ,) of URL indices for the initiator chain of this request. Listed in order starting from the root request to the request that directly loaded this one. This represents the network dependencies necessary to load this request. If there is no initiator, this is empty.\n- `redirects`: A comma-separated list of redirects, enclosed in square brackets. Each redirect is formatted as\n`[redirectUrlIndex|startTime|duration]`, where: `redirectUrlIndex`: Numerical index for the redirect's URL. `startTime`: The start time of the redirect in milliseconds, relative to navigation start. `duration`: The duration of the redirect in milliseconds.\n- `responseHeaders`: A list (separated by '|') of values for specific, pre-defined response headers, enclosed in square brackets.\nThe order of headers corresponds to an internal fixed list. If a header is not present, its value will be empty.\n"
+    ]
+  },
+  {
+    "name": "resize_page",
+    "args": {
+      "pageId": 2,
+      "width": 390,
+      "height": 844
+    },
+    "isError": false,
+    "text": [
+      "## Pages\n1: about:blank\n2: Бесплатное обучение искусственному интеллекту —... (https://dchai.ru/) [selected]"
+    ]
+  },
+  {
+    "name": "evaluate_script",
+    "args": {
+      "pageId": 2,
+      "function": "() => ({url: location.href,title:document.title, viewport:{width:innerWidth,height:innerHeight}, scrollWidth: document.documentElement.scrollWidth, h1: [...document.querySelectorAll('h1')].map(e=>e.innerText), images:[...document.images].length, brokenImages:[...document.images].filter(e=>e.complete&&!e.naturalWidth).map(e=>e.getAttribute('src')), horizontalOverflow:[...document.querySelectorAll('body *')].filter(e=>{let r=e.getBoundingClientRect();return r.width>0&&r.left>=0&&r.right>innerWidth+2&&r.width>8}).slice(0,12).map(e=>({tag:e.tagName,text:e.innerText?.trim().slice(0,100),href:e.getAttribute('href'),parent:e.parentElement?.className,cls:typeof e.className==='string'?e.className:'',width:Math.round(e.getBoundingClientRect().width),right:Math.round(e.getBoundingClientRect().right)})), links:[...document.querySelectorAll('a[href]')].length, nav:[...document.querySelectorAll('nav a')].slice(0,12).map(e=>({text:e.innerText,href:e.getAttribute('href')})), load:performance.getEntriesByType('navigation').map(n=>({status:n.responseStatus,dcl:Math.round(n.domContentLoadedEventEnd),load:Math.round(n.loadEventEnd)}))})",
+      "waitForStableDom": false
+    },
+    "isError": false,
+    "text": [
+      "Script ran on page and returned:\n```json\n{\"url\":\"https://dchai.ru/\",\"title\":\"Бесплатное обучение искусственному интеллекту — AI Research DCH School\",\"viewport\":{\"width\":390,\"height\":844},\"scrollWidth\":411,\"h1\":[\"Understand AI.\\nBuild AI.\\nResearch AI.\"],\"images\":6,\"brokenImages\":[],\"horizontalOverflow\":[{\"tag\":\"A\",\"text\":\"Все публикации ↗\",\"href\":\"news/index.html\",\"parent\":\"topline\",\"cls\":\"\",\"width\":71,\"right\":411}],\"links\":88,\"nav\":[{\"text\":\"Направления\",\"href\":\"#tracks\"},{\"text\":\"Лекции\",\"href\":\"lessons/index.html\"},{\"text\":\"Новости и статьи\",\"href\":\"news/index.html\"},{\"text\":\"О школе\",\"href\":\"#about\"},{\"text\":\"Об авторе\",\"href\":\"about/author.html\"},{\"text\":\"Вопросы и пожелания\",\"href\":\"https://dchai.ru/feedback/index.html?from=https%3A%2F%2Fdchai.ru%2F\"},{\"text\":\"Личный кабинет\",\"href\":\"https://dchai.ru/student-preview/?lang=ru\"}],\"load\":[{\"status\":200,\"dcl\":23,\"load\":28}]}\n```"
+    ]
+  },
+  {
+    "name": "take_screenshot",
+    "args": {
+      "pageId": 2,
+      "format": "jpeg",
+      "quality": 82,
+      "filePath": "evidence/browser/cdp-mobile.jpg"
+    },
+    "isError": false,
+    "text": [
+      "Took a screenshot of the current page's viewport.\nSaved screenshot to <lab>/evidence/browser/cdp-mobile.jpeg."
+    ]
+  }
+]

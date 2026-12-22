@@ -1,0 +1,13 @@
+[
+  {
+    "name": "new_page",
+    "args": {
+      "url": "https://dchai.ru/",
+      "timeout": 25000
+    },
+    "isError": true,
+    "text": [
+      "Error: net::ERR_CERT_AUTHORITY_INVALID at https://dchai.ru/"
+    ]
+  }
+]

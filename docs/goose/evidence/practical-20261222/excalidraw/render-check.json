@@ -1,0 +1,43 @@
+[
+  {
+    "version": 1,
+    "element_count": 24,
+    "texts": [
+      "Локальный ИИ-помощник проектировщика",
+      "DCH • Goose Desktop / LM Studio / MCP",
+      "Анализ и планирование",
+      "Результат: отчёт по данным инструментов.",
+      "Инженер / ГИП",
+      "Goose Desktop\nуправление задачей",
+      "LM Studio\nлокальная Qwen",
+      "MCP\nинженерные инструменты",
+      "PDF / DOCX\nТаблицы",
+      "AutoCAD 2023\nDWG / DXF",
+      "Bonsai / IFC\nМодель и геометрия"
+    ],
+    "viewBox": "0 0 1138 775.6",
+    "external_blocked_count": 0,
+    "errors": []
+  },
+  {
+    "version": 2,
+    "element_count": 29,
+    "texts": [
+      "Локальный ИИ-помощник проектировщика",
+      "DCH • Goose Desktop / LM Studio / MCP",
+      "Анализ и планирование",
+      "Учебные копии • оригиналы не изменяются • локальная модель",
+      "Инженер / ГИП",
+      "Goose Desktop\nуправление задачей",
+      "LM Studio\nлокальная Qwen",
+      "MCP\nинженерные инструменты",
+      "PDF / DOCX\nТаблицы",
+      "AutoCAD 2023\nDWG / DXF",
+      "Bonsai / IFC\nМодель и геометрия",
+      "Независимая проверка и согласование ГИПом"
+    ],
+    "viewBox": "0 0 1138 869.45",
+    "external_blocked_count": 0,
+    "errors": []
+  }
+]

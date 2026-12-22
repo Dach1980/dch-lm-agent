@@ -1,0 +1,40 @@
+{
+  "upstream": "157aa23ceb1976008aadc89eb05e3444060f09d6",
+  "server": "Excalidraw",
+  "tools": [
+    "read_me",
+    "create_view",
+    "export_to_excalidraw",
+    "save_checkpoint",
+    "read_checkpoint"
+  ],
+  "read_me_ok": true,
+  "first_checkpoint": "895b2af24dbb4d46bc",
+  "second_checkpoint": "c0de5cbbfc474cc3bd",
+  "v1_elements": 18,
+  "v2_elements": 22,
+  "added": [
+    "a7",
+    "a8",
+    "a9",
+    "new-note",
+    "verify"
+  ],
+  "removed": [
+    "old-note"
+  ],
+  "unchanged_elements_preserved": true,
+  "old_checkpoint_unchanged": true,
+  "create_ui_resource": {
+    "ui": {
+      "resourceUri": "ui://excalidraw/mcp-app.html"
+    },
+    "ui/resourceUri": "ui://excalidraw/mcp-app.html"
+  },
+  "export_remote_not_called": true,
+  "resources": [
+    "ui://excalidraw/mcp-app.html"
+  ],
+  "ui_html_bytes": 450212,
+  "ui_html_sha256": "441650e7bc844a43511b906281d11589e8d24a34a83d657c1d7a56f907c21a63"
+}

@@ -1,0 +1,134 @@
+{
+  "goose": "1.63.0",
+  "official_release_archive_sha256": "8d193e48ebb5deb9fe8f1f151b49127d04c7cfa8d174beb9084ab0c7e7f0842e",
+  "no_llm": true,
+  "results": [
+    {
+      "name": "pdf",
+      "exit": 0,
+      "tools": [
+        "read_pdf"
+      ],
+      "tool_count": 1,
+      "calls": [
+        {
+          "name": "read_pdf",
+          "isError": false,
+          "response_sha256": "f6a6543e95ace5b9d6edb9656f69231d4b3c0e709b76a40005c97a295fc05574"
+        }
+      ]
+    },
+    {
+      "name": "repomix",
+      "exit": 0,
+      "tools": [
+        "pack_codebase",
+        "read_repomix_output",
+        "grep_repomix_output",
+        "pack_remote_repository",
+        "generate_skill",
+        "attach_packed_output"
+      ],
+      "tool_count": 6,
+      "calls": []
+    },
+    {
+      "name": "playwright",
+      "exit": 0,
+      "tools": [
+        "browser_close",
+        "browser_resize",
+        "browser_console_messages",
+        "browser_handle_dialog",
+        "browser_emulate_media",
+        "browser_evaluate",
+        "browser_file_upload",
+        "browser_drop",
+        "browser_find",
+        "browser_fill_form",
+        "browser_press_key",
+        "browser_type",
+        "browser_navigate",
+        "browser_navigate_back",
+        "browser_network_requests",
+        "browser_network_request",
+        "browser_run_code_unsafe",
+        "browser_take_screenshot",
+        "browser_snapshot",
+        "browser_click",
+        "browser_drag",
+        "browser_hover",
+        "browser_select_option",
+        "browser_tabs",
+        "browser_wait_for"
+      ],
+      "tool_count": 25,
+      "calls": []
+    },
+    {
+      "name": "devtools",
+      "exit": 0,
+      "tools": [
+        "click",
+        "close_page",
+        "drag",
+        "emulate",
+        "evaluate_script",
+        "fill",
+        "fill_form",
+        "get_console_message",
+        "get_css_styles",
+        "get_devtools_comments",
+        "get_network_request",
+        "handle_dialog",
+        "hover",
+        "lighthouse_audit",
+        "list_console_messages",
+        "list_network_requests",
+        "list_pages",
+        "navigate_page",
+        "new_page",
+        "open_devtools",
+        "performance_analyze_custom_track",
+        "performance_analyze_insight",
+        "performance_start_trace",
+        "performance_stop_trace",
+        "press_key",
+        "resize_page",
+        "resolve_devtools_comment",
+        "reveal_in_devtools",
+        "screencast_start",
+        "screencast_stop",
+        "select_page",
+        "set_logpoints",
+        "take_heapsnapshot",
+        "take_screenshot",
+        "take_snapshot",
+        "type_text",
+        "upload_file",
+        "wait_for"
+      ],
+      "tool_count": 38,
+      "calls": []
+    },
+    {
+      "name": "excalidraw",
+      "exit": 0,
+      "tools": [
+        "read_me",
+        "create_view",
+        "export_to_excalidraw",
+        "save_checkpoint",
+        "read_checkpoint"
+      ],
+      "tool_count": 5,
+      "calls": [
+        {
+          "name": "read_me",
+          "isError": false,
+          "response_sha256": "196dbbe79ded7c48249d9670bf5e1994e16dcca7dddeba04e0d0c8b7d8a3ccff"
+        }
+      ]
+    }
+  ]
+}

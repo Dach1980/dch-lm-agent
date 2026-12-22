@@ -1,0 +1,138 @@
+{
+  "pdf/result.json": {
+    "source_bytes": 3223,
+    "source_sha256": "0b6c48348b713b78efb5bf06216e223619964c6df951b583ff75cfdaf4200225",
+    "archive_sha256": "0b6c48348b713b78efb5bf06216e223619964c6df951b583ff75cfdaf4200225"
+  },
+  "pdf/extracted.txt": {
+    "source_bytes": 1251,
+    "source_sha256": "b2c84afac33bccc16032526348268426f309e6f7e0302943bdc62a66036cf4ee",
+    "archive_sha256": "b2c84afac33bccc16032526348268426f309e6f7e0302943bdc62a66036cf4ee"
+  },
+  "pdf/selected-2-4.txt": {
+    "source_bytes": 550,
+    "source_sha256": "acd329aa8095a43f753f45b400108fc1757a84d3d9f6f8e0fa3840de806ccd99",
+    "archive_sha256": "acd329aa8095a43f753f45b400108fc1757a84d3d9f6f8e0fa3840de806ccd99"
+  },
+  "repomix/metrics.json": {
+    "source_bytes": 5642,
+    "source_sha256": "97aa726a3f4bdadaac2537ab0d1444688db3d29a58fae80d1ea76c7788fb02dc",
+    "archive_sha256": "97aa726a3f4bdadaac2537ab0d1444688db3d29a58fae80d1ea76c7788fb02dc"
+  },
+  "repomix/receipt.json": {
+    "source_bytes": 7037,
+    "source_sha256": "69aaa44fc4c19c0bd74d3bc592add9e91c563b2d84f77ae11ca6b1c03741b030",
+    "archive_sha256": "b6bef4a2d12749debc12127e1781953dad87f8939677e0b55642f6d3858d63c6"
+  },
+  "browser/pw-receipt.json": {
+    "source_bytes": 15205,
+    "source_sha256": "7ef5c76474b34483fdb04e6eaf6e53418d4fedc0c37cb8f96d043d2af2a25ac5",
+    "archive_sha256": "7ef5c76474b34483fdb04e6eaf6e53418d4fedc0c37cb8f96d043d2af2a25ac5"
+  },
+  "browser/cdp-receipt.json": {
+    "source_bytes": 17041,
+    "source_sha256": "86eef671bc9b54fbea397d7ce947533be5b5adc89d17688473ad71833447688f",
+    "archive_sha256": "898fc637891c5e01e95bb9e5f5b76634f5b0b8b46b812c44e64f9b71520493ce"
+  },
+  "browser/pw-tls-initial.json": {
+    "source_bytes": 332,
+    "source_sha256": "e42cf85ce3996f808502d2ac5fdbb773a5682303347cbbb4c8e5f072ce74590a",
+    "archive_sha256": "e42cf85ce3996f808502d2ac5fdbb773a5682303347cbbb4c8e5f072ce74590a"
+  },
+  "browser/cdp-tls-initial.json": {
+    "source_bytes": 222,
+    "source_sha256": "e68f1f3c76d96d81bb6a7c711c28276ab9b25a017dfa776f107872f2f85e7af7",
+    "archive_sha256": "e68f1f3c76d96d81bb6a7c711c28276ab9b25a017dfa776f107872f2f85e7af7"
+  },
+  "browser/pw-overflow-receipt.json": {
+    "source_bytes": 2701,
+    "source_sha256": "07112dda7d422755adc52f1dfef23c90f56806c9c2eb660d62c70491082cde51",
+    "archive_sha256": "07112dda7d422755adc52f1dfef23c90f56806c9c2eb660d62c70491082cde51"
+  },
+  "excalidraw/diagram-v1-checkpoint.json": {
+    "source_bytes": 6072,
+    "source_sha256": "4bbca7de5aac6464d25f03c21512c0727dad2ecef5259b26c799de7835f49198",
+    "archive_sha256": "4bbca7de5aac6464d25f03c21512c0727dad2ecef5259b26c799de7835f49198"
+  },
+  "excalidraw/diagram-v2-checkpoint.json": {
+    "source_bytes": 7578,
+    "source_sha256": "c8550059abd3064c0962dae1fc1cc4274d7fdb0b6c713f5980c316ed9a15c444",
+    "archive_sha256": "c8550059abd3064c0962dae1fc1cc4274d7fdb0b6c713f5980c316ed9a15c444"
+  },
+  "excalidraw/diagram-v1.excalidraw": {
+    "source_bytes": 22072,
+    "source_sha256": "cf281b4423036bee074a6f29c70a20552375a513ae963e73a20bb4217668c974",
+    "archive_sha256": "cf281b4423036bee074a6f29c70a20552375a513ae963e73a20bb4217668c974"
+  },
+  "excalidraw/diagram-v2.excalidraw": {
+    "source_bytes": 26800,
+    "source_sha256": "d1d98bdbf0c0440ad67418bcef7b4935e30a32b216caea1c95c89ab879d3c476",
+    "archive_sha256": "d1d98bdbf0c0440ad67418bcef7b4935e30a32b216caea1c95c89ab879d3c476"
+  },
+  "excalidraw/diagram-v1.svg": {
+    "source_bytes": 17174,
+    "source_sha256": "2fde185597905cf31f437d792debfd697b0b1207cc72e3b1eff137f55f73466f",
+    "archive_sha256": "2fde185597905cf31f437d792debfd697b0b1207cc72e3b1eff137f55f73466f"
+  },
+  "excalidraw/diagram-v2.svg": {
+    "source_bytes": 20696,
+    "source_sha256": "ec494c77195738e19ab7df351205135623ac783a94c9d29ea3d89feed6e5445a",
+    "archive_sha256": "ec494c77195738e19ab7df351205135623ac783a94c9d29ea3d89feed6e5445a"
+  },
+  "excalidraw/result.json": {
+    "source_bytes": 915,
+    "source_sha256": "d176238a72b067a6e4af8e9bb5fe1b0115ca4f7b870d80709b54c32e48bfca4a",
+    "archive_sha256": "d176238a72b067a6e4af8e9bb5fe1b0115ca4f7b870d80709b54c32e48bfca4a"
+  },
+  "excalidraw/render-check.json": {
+    "source_bytes": 1607,
+    "source_sha256": "7a9191bb16ae29786d75ce59619e1e15736f633097598dc688500b505830ce77",
+    "archive_sha256": "7a9191bb16ae29786d75ce59619e1e15736f633097598dc688500b505830ce77"
+  },
+  "goose-stock/discovery.json": {
+    "source_bytes": 3191,
+    "source_sha256": "e49573ec8c154c8295a67cdf37bba1a2e8972c37b8d4ac642c017dbf095160ee",
+    "archive_sha256": "e49573ec8c154c8295a67cdf37bba1a2e8972c37b8d4ac642c017dbf095160ee"
+  },
+  "pdf/synthetic-project.pdf": {
+    "source_bytes": 89983,
+    "source_sha256": "23db9b5adac64fd68a7aa0036bda7e3914215eb764d473b289f1830f2a622b46",
+    "archive_sha256": "23db9b5adac64fd68a7aa0036bda7e3914215eb764d473b289f1830f2a622b46"
+  },
+  "browser/pw-desktop.jpg": {
+    "source_bytes": 105325,
+    "source_sha256": "7e111cc6c5f48dcbb7b233829c40dda6f500b73e0e62911b5ea81951c4a29578",
+    "archive_sha256": "7e111cc6c5f48dcbb7b233829c40dda6f500b73e0e62911b5ea81951c4a29578"
+  },
+  "browser/pw-mobile.jpg": {
+    "source_bytes": 58256,
+    "source_sha256": "8b42486ca8e003ec83d422ec33ec49dbd1cb721923c4c119e57dbe2128d08254",
+    "archive_sha256": "8b42486ca8e003ec83d422ec33ec49dbd1cb721923c4c119e57dbe2128d08254"
+  },
+  "browser/pw-mobile-overflow.jpg": {
+    "source_bytes": 51406,
+    "source_sha256": "9800927664318e6b2bf2b3355c2a96754a7739f5bfd478e83a053d3cfe6d02ca",
+    "archive_sha256": "9800927664318e6b2bf2b3355c2a96754a7739f5bfd478e83a053d3cfe6d02ca"
+  },
+  "browser/cdp-desktop.jpeg": {
+    "source_bytes": 50718,
+    "source_sha256": "798053b0ab8c3da55f5fe7f6197c4c169988b18c494ed694ac7dad9543363356",
+    "archive_sha256": "798053b0ab8c3da55f5fe7f6197c4c169988b18c494ed694ac7dad9543363356"
+  },
+  "excalidraw/diagram-v1.png": {
+    "source_bytes": 102055,
+    "source_sha256": "a972f1c6beb92c4f6af4277dbde57d6366bfa7301aa5780d7af8b5d61795bd8c",
+    "archive_sha256": "a972f1c6beb92c4f6af4277dbde57d6366bfa7301aa5780d7af8b5d61795bd8c"
+  },
+  "excalidraw/diagram-v2.png": {
+    "source_bytes": 123121,
+    "source_sha256": "285987e3a9b29abbfd6340cd43a9f546fa32901584fa9a36cb8064da4deca32b",
+    "archive_sha256": "285987e3a9b29abbfd6340cd43a9f546fa32901584fa9a36cb8064da4deca32b"
+  },
+  "repomix/full.json (local original, not duplicated)": {
+    "source_sha256": "03202c79fb4455f9315ed65f67a6268d07ef192ea35aefe2194f952cf99c545d"
+  },
+  "repomix/compressed.json (local original, not duplicated)": {
+    "source_sha256": "5fa09183e550f1b98cfa0bdc83cd7d874eaa7e88e10d5964bfd0869d060ebd1e"
+  }
+}

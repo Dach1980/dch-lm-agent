@@ -1,0 +1,7 @@
+✓ built in 1.05s
+> tsc -p tsconfig.server.json
+Bundled 221 modules in 27ms
+  server.js  1.38 MB  (entry point)
+> bun build "src/main.ts" --outfile "dist/index.js" --target node --banner "#!/usr/bin/env node"
+Bundled 373 modules in 33ms
+  index.js  2.29 MB  (entry point)

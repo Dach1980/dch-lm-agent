@@ -1,0 +1,117 @@
+{
+  "server": {
+    "name": "PDF Reader",
+    "title": null,
+    "version": "1.30.0",
+    "websiteUrl": null,
+    "icons": null
+  },
+  "tool_names": [
+    "read_pdf"
+  ],
+  "package": "mcp-read-pdf==0.1.1",
+  "source_sha256_before": "23db9b5adac64fd68a7aa0036bda7e3914215eb764d473b289f1830f2a622b46",
+  "source_sha256_after": "23db9b5adac64fd68a7aa0036bda7e3914215eb764d473b289f1830f2a622b46",
+  "full": {
+    "success": true,
+    "is_encrypted": false,
+    "total_pages": 4,
+    "metadata": {
+      "Author": "DCH laboratory — synthetic only",
+      "CreationDate": "D:20000101000000+00'00'",
+      "Creator": "anonymous",
+      "Keywords": "",
+      "ModDate": "D:20000101000000+00'00'",
+      "Producer": "ReportLab PDF Library - (opensource)",
+      "Subject": "unspecified",
+      "Title": "Учебный комплект — ДЧ",
+      "Trapped": "/False"
+    },
+    "content_file": "synthetic-project_e99cffc3_content.txt",
+    "session_id": "e99cffc3",
+    "temp_dir": "<temporary_directory>",
+    "file_size": 89983,
+    "content_file_size": 1251
+  },
+  "selected_2_4": {
+    "success": true,
+    "is_encrypted": false,
+    "total_pages": 4,
+    "metadata": {
+      "Author": "DCH laboratory — synthetic only",
+      "CreationDate": "D:20000101000000+00'00'",
+      "Creator": "anonymous",
+      "Keywords": "",
+      "ModDate": "D:20000101000000+00'00'",
+      "Producer": "ReportLab PDF Library - (opensource)",
+      "Subject": "unspecified",
+      "Title": "Учебный комплект — ДЧ",
+      "Trapped": "/False"
+    },
+    "content_file": "synthetic-project_51a089e3_content.txt",
+    "session_id": "51a089e3",
+    "temp_dir": "<temporary_directory>",
+    "file_size": 89983,
+    "content_file_size": 550
+  },
+  "selected_headers": [
+    "2",
+    "4"
+  ],
+  "relative_path": {
+    "success": false,
+    "error": "File path MUST be absolute: synthetic-project.pdf"
+  },
+  "invalid_page": {
+    "success": true,
+    "is_encrypted": false,
+    "total_pages": 4,
+    "metadata": {
+      "Author": "DCH laboratory — synthetic only",
+      "CreationDate": "D:20000101000000+00'00'",
+      "Creator": "anonymous",
+      "Keywords": "",
+      "ModDate": "D:20000101000000+00'00'",
+      "Producer": "ReportLab PDF Library - (opensource)",
+      "Subject": "unspecified",
+      "Title": "Учебный комплект — ДЧ",
+      "Trapped": "/False"
+    },
+    "content_file": "synthetic-project_8fe62cdc_content.txt",
+    "session_id": "8fe62cdc",
+    "temp_dir": "<temporary_directory>",
+    "file_size": 89983,
+    "content_file_size": 0,
+    "output_bytes": 0
+  },
+  "markers": {
+    "text": {
+      "учебный склад": true,
+      "120 м²": true,
+      "2400 м³/ч": true,
+      "18,5 м": true,
+      "Ø100 мм": true
+    },
+    "table": {
+      "Поз.": true,
+      "Воздуховод": true,
+      "Решётка": true,
+      "Ø250 мм": true,
+      "300×200": true,
+      "18 м": true,
+      "5 шт.": true
+    },
+    "raster": {
+      "+3,450": false,
+      "160 мм": false,
+      "РАСТР-73": false
+    },
+    "vector_labels": {
+      "К1-1": true,
+      "К1-2": true,
+      "Ø100": true,
+      "i=0,02": true,
+      "6000": true
+    }
+  }
+}

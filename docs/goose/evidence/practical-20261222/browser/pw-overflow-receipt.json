@@ -1,0 +1,53 @@
+[
+  {
+    "name": "browser_navigate",
+    "args": {
+      "url": "https://dchai.ru/"
+    },
+    "isError": false,
+    "text": [
+      "### Ran Playwright code\n```js\nawait page.goto('https://dchai.ru/');\n```\n### Page\n- Page URL: https://dchai.ru/\n- Page Title: Бесплатное обучение искусственному интеллекту — AI Research DCH School\n### Snapshot r1\n- [Snapshot](evidence/browser/page-2026-12-22T07-29-29-916Z.yml)"
+    ]
+  },
+  {
+    "name": "browser_resize",
+    "args": {
+      "width": 390,
+      "height": 844
+    },
+    "isError": false,
+    "text": [
+      "### Ran Playwright code\n```js\nawait page.setViewportSize({ width: 390, height: 844 });\n```"
+    ]
+  },
+  {
+    "name": "browser_evaluate",
+    "args": {
+      "function": "() => {const a=[...document.querySelectorAll('.topline a')].find(x=>x.innerText.includes('Все публикации'));if(!a)return null;window.scrollTo({top:window.scrollY+a.getBoundingClientRect().top-220,left:0,behavior:'instant'});const r=a.getBoundingClientRect();return {text:a.innerText,right:r.right,top:r.top,scrollY:window.scrollY,width:innerWidth,scrollWidth:document.documentElement.scrollWidth}}"
+    },
+    "isError": false,
+    "text": [
+      "### Result\n{\n  \"text\": \"Все публикации ↗\",\n  \"right\": 410.8125,\n  \"top\": 219.96875,\n  \"scrollY\": 8733,\n  \"width\": 390,\n  \"scrollWidth\": 411\n}\n### Ran Playwright code\n```js\nawait page.evaluate('() => {const a=[...document.querySelectorAll(\\'.topline a\\')].find(x=>x.innerText.includes(\\'Все публикации\\'));if(!a)return null;window.scrollTo({top:window.scrollY+a.getBoundingClientRect().top-220,left:0,behavior:\\'instant\\'});const r=a.getBoundingClientRect();return {text:a.innerText,right:r.right,top:r.top,scrollY:window.scrollY,width:innerWidth,scrollWidth:document.documentElement.scrollWidth}}');\n```"
+    ]
+  },
+  {
+    "name": "browser_take_screenshot",
+    "args": {
+      "scale": "css",
+      "filename": "evidence/browser/pw-mobile-overflow.jpg",
+      "type": "jpeg"
+    },
+    "isError": false,
+    "text": [
+      "### Result\n- [Screenshot of viewport](evidence/browser/pw-mobile-overflow.jpg)\n### Ran Playwright code\n```js\n// Screenshot viewport and save it as evidence/browser/pw-mobile-overflow.jpg\nawait page.screenshot({\n  path: 'evidence/browser/pw-mobile-overflow.jpg',\n  quality: 90,\n  scale: 'css',\n  type: 'jpeg'\n});\n```"
+    ]
+  },
+  {
+    "name": "browser_close",
+    "args": {},
+    "isError": false,
+    "text": [
+      "### Result\nNo open tabs. Navigate to a URL to create one.\n### Ran Playwright code\n```js\nawait browser.close();\n```"
+    ]
+  }
+]
