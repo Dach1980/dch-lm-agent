@@ -1,0 +1,31 @@
+[
+  {
+    "override": null,
+    "models_meta_n_ctx": null,
+    "expected": 128000,
+    "measured_goose_context_limit": 128000,
+    "model_list_requests": [
+      "/v1/models",
+      "/v1/models"
+    ]
+  },
+  {
+    "override": null,
+    "models_meta_n_ctx": 16384,
+    "expected": 16384,
+    "measured_goose_context_limit": 16384,
+    "model_list_requests": [
+      "/v1/models",
+      "/v1/models"
+    ]
+  },
+  {
+    "override": "16384",
+    "models_meta_n_ctx": 32768,
+    "expected": 16384,
+    "measured_goose_context_limit": 16384,
+    "model_list_requests": [
+      "/v1/models"
+    ]
+  }
+]

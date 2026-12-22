@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" font-family="DejaVu Sans, Arial, sans-serif" viewBox="-6 -10 49 83" role="img">
+<title>Склад: исходный IFC X = 27 м</title>
+<rect x="-6" y="-10" width="49" height="83" fill="#f8fafc"/>
+<text x="-4" y="-5" font-size="2.1" fill="#0f172a">Склад: исходный IFC X = 27 м</text>
+<path d="M36.0000,60.0000 L12.0000,60.0000 L12.0000,48.0000 L24.0000,48.0000 L36.0000,48.0000 L36.0000,60.0000 Z" fill="#fef3c7" fill-rule="evenodd" stroke="#d97706" stroke-width="0.08" /><path d="M-0.0000,-0.0000 L36.0000,-0.0000 L36.0000,0.0000 L24.0000,0.0000 L24.0000,12.0000 L12.0000,12.0000 L12.0000,0.0000 L0.0000,0.0000 L-0.0000,-0.0000 Z" fill="#fef3c7" fill-rule="evenodd" stroke="#d97706" stroke-width="0.08" />
+<path d="M0.0000,48.0000 L12.0000,48.0000 L12.0000,60.0000 L0.0000,60.0000 L0.0000,48.0000 Z" fill="#dbeafe" fill-rule="evenodd" stroke="#94a3b8" stroke-width="0.08" />
+<text x="6.0" y="54.0" text-anchor="middle" font-size="1.3">W-R · 144 м²</text>
+<path d="M0.0000,12.0000 L24.0000,12.0000 L24.0000,48.0000 L0.0000,48.0000 L0.0000,12.0000 Z" fill="#ecfccb" fill-rule="evenodd" stroke="#94a3b8" stroke-width="0.08" />
+<text x="12.0" y="30.0" text-anchor="middle" font-size="1.3">W-S · 864 м²</text>
+<path d="M24.0000,12.0000 L36.0000,12.0000 L36.0000,48.0000 L24.0000,48.0000 L24.0000,12.0000 Z" fill="#e9d5ff" fill-rule="evenodd" stroke="#94a3b8" stroke-width="0.08" />
+<text x="30.0" y="30.0" text-anchor="middle" font-size="1.3">W-P · 432 м²</text>
+<path d="M24.0000,0.0000 L36.0000,0.0000 L36.0000,12.0000 L24.0000,12.0000 L24.0000,0.0000 Z" fill="#cffafe" fill-rule="evenodd" stroke="#94a3b8" stroke-width="0.08" />
+<text x="30.0" y="6.0" text-anchor="middle" font-size="1.3">W-D · 144 м²</text>
+<path d="M0.0000,0.0000 L12.0000,0.0000 L12.0000,12.0000 L0.0000,12.0000 L0.0000,0.0000 Z" fill="#ffe4e6" fill-rule="evenodd" stroke="#94a3b8" stroke-width="0.08" />
+<text x="6.0" y="6.0" text-anchor="middle" font-size="1.3">W-A · 144 м²</text>
+<path d="M0,-2 V62" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="0" y="64" font-size=".85" text-anchor="middle">0</text>
+<path d="M6,-2 V62" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="6" y="64" font-size=".85" text-anchor="middle">6</text>
+<path d="M12,-2 V62" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="12" y="64" font-size=".85" text-anchor="middle">12</text>
+<path d="M18,-2 V62" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="18" y="64" font-size=".85" text-anchor="middle">18</text>
+<path d="M24,-2 V62" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="24" y="64" font-size=".85" text-anchor="middle">24</text>
+<path d="M30,-2 V62" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="30" y="64" font-size=".85" text-anchor="middle">30</text>
+<path d="M36,-2 V62" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="36" y="64" font-size=".85" text-anchor="middle">36</text>
+<path d="M-1,60 H37" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="-2" y="60.3" font-size=".85" text-anchor="end">0</text>
+<path d="M-1,48 H37" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="-2" y="48.3" font-size=".85" text-anchor="end">12</text>
+<path d="M-1,36 H37" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="-2" y="36.3" font-size=".85" text-anchor="end">24</text>
+<path d="M-1,24 H37" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="-2" y="24.3" font-size=".85" text-anchor="end">36</text>
+<path d="M-1,12 H37" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="-2" y="12.3" font-size=".85" text-anchor="end">48</text>
+<path d="M-1,0 H37" stroke="#64748b" stroke-width=".06" stroke-dasharray=".28 .32"/>
+<text x="-2" y="0.3" font-size=".85" text-anchor="end">60</text>
+<path d="M3.7600,59.9000 L3.7600,60.1000 L0.0000,60.1000 L0.0000,59.9000 L3.7600,59.9000 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" /><path d="M36.0000,59.9000 L36.0000,60.1000 L7.7600,60.1000 L7.7600,59.9000 L36.0000,59.9000 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M36.1000,60.0000 L35.9000,60.0000 L35.9000,0.0000 L36.1000,0.0000 L36.1000,60.0000 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M25.0000,-0.1000 L25.0000,0.1000 L6.3100,0.1000 L6.3100,-0.1000 L25.0000,-0.1000 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" /><path d="M0.0000,0.1000 L0.0000,-0.1000 L5.2100,-0.1000 L5.2100,0.1000 L0.0000,0.1000 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" /><path d="M36.0000,0.1000 L29.0000,0.1000 L29.0000,-0.1000 L36.0000,-0.1000 L36.0000,0.1000 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M0.1000,60.0000 L-0.1000,60.0000 L-0.1000,0.0000 L0.1000,0.0000 L0.1000,60.0000 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M6.0000,47.6500 L6.3500,47.6500 L6.3500,48.0000 L6.0000,48.0000 L6.0000,47.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M6.0000,35.6500 L6.3500,35.6500 L6.3500,36.0000 L6.0000,36.0000 L6.0000,35.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M6.0000,23.6500 L6.3500,23.6500 L6.3500,24.0000 L6.0000,24.0000 L6.0000,23.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M6.0000,11.6500 L6.3500,11.6500 L6.3500,12.0000 L6.0000,12.0000 L6.0000,11.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M12.0000,47.6500 L12.3500,47.6500 L12.3500,48.0000 L12.0000,48.0000 L12.0000,47.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M12.0000,35.6500 L12.3500,35.6500 L12.3500,36.0000 L12.0000,36.0000 L12.0000,35.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M12.0000,23.6500 L12.3500,23.6500 L12.3500,24.0000 L12.0000,24.0000 L12.0000,23.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M12.0000,11.6500 L12.3500,11.6500 L12.3500,12.0000 L12.0000,12.0000 L12.0000,11.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M18.0000,47.6500 L18.3500,47.6500 L18.3500,48.0000 L18.0000,48.0000 L18.0000,47.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M18.0000,35.6500 L18.3500,35.6500 L18.3500,36.0000 L18.0000,36.0000 L18.0000,35.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M18.0000,23.6500 L18.3500,23.6500 L18.3500,24.0000 L18.0000,24.0000 L18.0000,23.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M18.0000,11.6500 L18.3500,11.6500 L18.3500,12.0000 L18.0000,12.0000 L18.0000,11.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M24.0000,47.6500 L24.3500,47.6500 L24.3500,48.0000 L24.0000,48.0000 L24.0000,47.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M24.0000,35.6500 L24.3500,35.6500 L24.3500,36.0000 L24.0000,36.0000 L24.0000,35.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M24.0000,23.6500 L24.3500,23.6500 L24.3500,24.0000 L24.0000,24.0000 L24.0000,23.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M24.0000,11.6500 L24.3500,11.6500 L24.3500,12.0000 L24.0000,12.0000 L24.0000,11.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M30.0000,47.6500 L30.3500,47.6500 L30.3500,48.0000 L30.0000,48.0000 L30.0000,47.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M30.0000,35.6500 L30.3500,35.6500 L30.3500,36.0000 L30.0000,36.0000 L30.0000,35.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M30.0000,23.6500 L30.3500,23.6500 L30.3500,24.0000 L30.0000,24.0000 L30.0000,23.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M30.0000,11.6500 L30.3500,11.6500 L30.3500,12.0000 L30.0000,12.0000 L30.0000,11.6500 Z" fill="#1e293b" fill-rule="evenodd" stroke="#1e293b" stroke-width="0.04" />
+<path d="M3.7600,59.9000 L7.7600,59.9000 L7.7600,60.1000 L3.7600,60.1000 L3.7600,59.9000 Z" fill="#0f766e" fill-rule="evenodd" stroke="#0f766e" stroke-width="0.18" />
+<path d="M25.0000,-0.1000 L29.0000,-0.1000 L29.0000,0.1000 L25.0000,0.1000 L25.0000,-0.1000 Z" fill="#0f766e" fill-rule="evenodd" stroke="#0f766e" stroke-width="0.18" />
+<path d="M5.2100,-0.1000 L6.3100,-0.1000 L6.3100,0.1000 L5.2100,0.1000 L5.2100,-0.1000 Z" fill="#0f766e" fill-rule="evenodd" stroke="#0f766e" stroke-width="0.18" />
+<polyline points="3.0,54.0 3.0,30.0 27.0,30.0 27.0,-2.0" fill="none" stroke="#0369a1" stroke-width=".18" stroke-dasharray=".55 .28"/>
+<text x="-4" y="68" font-size=".98">Габарит 36 × 60 м · оси 6 × 12 м · 20 колонн</text>
+<text x="-4" y="70" font-size=".98">Жёлтый: 432 м² без назначения · пунктир: путь техники</text>
+</svg>

@@ -1,0 +1,5 @@
+Official agent / initialize: {'name': 'goose', 'version': '1.63.0'}
+Configured stdio extension tools: dch-autocad-2023__acad_copy_source, dch-autocad-2023__acad_draw_demo, dch-autocad-2023__acad_move_axis, dch-autocad-2023__acad_plan_axis, dch-autocad-2023__acad_save_final, dch-autocad-2023__acad_status, dch-autocad-2023__acad_verify, dch-autocad-2023__acad_warehouse_check, dch-autocad-2023__acad_warehouse_draw, dch-autocad-2023__acad_warehouse_move
+acad_status → WINDOWS_REQUIRED: COM доступен только на Windows.
+acad_draw_demo → WINDOWS_REQUIRED: COM доступен только на Windows.
+ACP_STOCK_LINUX_PASS: discovery + two negative calls, zero DWG; no Desktop or inference.

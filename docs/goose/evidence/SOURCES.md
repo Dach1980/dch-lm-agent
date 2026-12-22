@@ -1,0 +1,36 @@
+# Происхождение материалов
+
+Снимок базы знаний от 22.12.2026. Старые отчёты являются историческими, а не новой приёмкой. Markdown-ссылки на неперенесённые соседние файлы направлены на исходный коммит; оригинальные тексты доступны по ссылкам ниже. Протоколы и образцы не исполняются автоматически.
+
+| Копия | Первичный источник |
+|---|---|
+| [autocad/REPORT.md](autocad/REPORT.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/edfa63a5cbcc6066fee39ff89629ec00a9bb1b16/docs/research/issue-10/package/REPORT.md) |
+| [autocad/VALIDATION.md](autocad/VALIDATION.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/edfa63a5cbcc6066fee39ff89629ec00a9bb1b16/docs/research/issue-10/package/VALIDATION.md) |
+| [bim/pilot/ARCHIT-IFC-PROOF.md](bim/pilot/ARCHIT-IFC-PROOF.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/bonsai-pilot/ARCHIT-IFC-PROOF.md) |
+| [bim/pilot/IFC-CIR-PROOF.md](bim/pilot/IFC-CIR-PROOF.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/bonsai-pilot/IFC-CIR-PROOF.md) |
+| [bim/pilot/MCP-AND-WINDOWS.md](bim/pilot/MCP-AND-WINDOWS.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/bonsai-pilot/MCP-AND-WINDOWS.md) |
+| [bim/pilot/PILOT-STATUS.md](bim/pilot/PILOT-STATUS.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/bonsai-pilot/PILOT-STATUS.md) |
+| [bim/pilot/ifcmcp-evidence.log](bim/pilot/ifcmcp-evidence.log) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/bonsai-pilot/ifcmcp-evidence.log) |
+| [bim/pilot/goose-native-evidence.log](bim/pilot/goose-native-evidence.log) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/bonsai-pilot/goose-native-evidence.log) |
+| [bim/pilot/gui/authoring-evidence.log](bim/pilot/gui/authoring-evidence.log) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/bonsai-pilot/gui/authoring-evidence.log) |
+| [bim/pilot/gui/offline-evidence.log](bim/pilot/gui/offline-evidence.log) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/bonsai-pilot/gui/offline-evidence.log) |
+| [bim/issue-8/README.md](bim/issue-8/README.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/issue-8/README.md) |
+| [bim/issue-8/inputs/goose/Desktop-acceptance.md](bim/issue-8/inputs/goose/Desktop-acceptance.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/issue-8/inputs/goose/Desktop-acceptance.md) |
+| [bim/issue-8/results/acceptance-65-08.json](bim/issue-8/results/acceptance-65-08.json) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/issue-8/results/acceptance-65-08.json) |
+| [bim/issue-8/logs/bonsai-00-edit.log](bim/issue-8/logs/bonsai-00-edit.log) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/issue-8/logs/bonsai-00-edit.log) |
+| [bim/issue-8/logs/bonsai-05-after.log](bim/issue-8/logs/bonsai-05-after.log) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/79ed5f59ac0af3a124137b663379c855fcf03cfc/docs/research/issue-8/logs/bonsai-05-after.log) |
+| [autocad/PROTOCOL.md](autocad/PROTOCOL.md) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/edfa63a5cbcc6066fee39ff89629ec00a9bb1b16/docs/research/issue-10/package/PROTOCOL.md) |
+| [autocad/goose-acp-linux.log](autocad/goose-acp-linux.log) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/edfa63a5cbcc6066fee39ff89629ec00a9bb1b16/docs/research/issue-10/evidence/goose-acp-linux.log) |
+| [autocad/mock-regressions.log](autocad/mock-regressions.log) | [исходник](https://github.com/Dach1980/DCH-ConstructDrawingAI/blob/edfa63a5cbcc6066fee39ff89629ec00a9bb1b16/docs/research/issue-10/evidence/mock-regressions.log) |
+| [stock-context/README.md](stock-context/README.md) | [исходник](https://github.com/Dach1980/dch-lm-agent/blob/144c862039657dc6f7510048a3f6c8b348d970f8/docs/audit/issue-16/stock-context/README.md) |
+| [stock-context/context-evidence.json](stock-context/context-evidence.json) | [исходник](https://github.com/Dach1980/dch-lm-agent/blob/144c862039657dc6f7510048a3f6c8b348d970f8/docs/audit/issue-16/stock-context/context-evidence.json) |
+| [stock-context/wire-evidence.json](stock-context/wire-evidence.json) | [исходник](https://github.com/Dach1980/dch-lm-agent/blob/144c862039657dc6f7510048a3f6c8b348d970f8/docs/audit/issue-16/stock-context/wire-evidence.json) |
+| [stock-context/probe.py](stock-context/probe.py) | [исходник](https://github.com/Dach1980/dch-lm-agent/blob/144c862039657dc6f7510048a3f6c8b348d970f8/docs/audit/issue-16/stock-context/probe.py) |
+| [stock-context/context_probe.py](stock-context/context_probe.py) | [исходник](https://github.com/Dach1980/dch-lm-agent/blob/144c862039657dc6f7510048a3f6c8b348d970f8/docs/audit/issue-16/stock-context/context_probe.py) |
+| [stock-context/stock-goose.ps1](stock-context/stock-goose.ps1) | [исходник](https://github.com/Dach1980/dch-lm-agent/blob/144c862039657dc6f7510048a3f6c8b348d970f8/docs/audit/issue-16/stock-context/stock-goose.ps1) |
+| [stock-desktop/ACCEPTANCE-STOCK-GOOSE.md](stock-desktop/ACCEPTANCE-STOCK-GOOSE.md) | [исходник](https://github.com/Dach1980/dch-lm-agent/blob/c1e4aaf81eef10695d72759805fe7ab833fa2236/docs/audit/issue-16/ACCEPTANCE-STOCK-GOOSE.md) |
+| [stock-desktop/README.md](stock-desktop/README.md) | [исходник](https://github.com/Dach1980/dch-lm-agent/blob/c1e4aaf81eef10695d72759805fe7ab833fa2236/docs/audit/issue-16/README.md) |
+
+BIM №8: выбранные 7 оригинальных GUI-фотографий, 2 IFC, схемы, CSV, JSON и журналы извлечены из ранее выданного автономного ZIP, CRC и SHA-256 сверены: `d7f0554df012ecf5af04d234f036f8fd5527db732217f1796961f972399f7af7`. Первичный [PR №9](https://github.com/Dach1980/DCH-ConstructDrawingAI/pull/9). Снимки не дорисованы. Ссылки на отсутствующие файлы полного ZIP в историческом README обозначают состав исходного комплекта, не этого архива.
+
+Навык и рецепт извлечены из ранее выданного ZIP с SHA-256 `b5000ea7922306e9af872b933a5554b9b056a86036af67fc54eaf4e97a170840`; сохранён оригинальный ZIP и учебные материалы. Справочник HTML от 22.12.2026 адаптирован для открытого репозитория. Все модели и геометрия учебные. Карточки Cookbook пересказаны по восьми предоставленным скриншотам, без перепубликации самих карточек. Сведения о живом AutoCAD и PDF отражены в обезличенной сводке, операционный журнал/реальный чертёж в открытом доступе отсутствуют.

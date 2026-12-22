@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:ifc="http://www.ifcopenshell.org/ns" width="297mm" height="420mm" viewBox="0 0 297 420"><defs>
+        <marker id="arrowend" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" />
+        </marker>
+        <marker id="arrowstart" markerWidth="10" markerHeight="7" refX="0" refY="3.5" orient="auto">
+          <polygon points="10 0, 0 3.5, 10 7" />
+        </marker>
+    </defs>
+    <style type="text/css">
+    
+        .cut path {
+            stroke: #222222;
+            fill: #444444;
+            fill-rule: evenodd;
+        }
+        .projection path {
+            stroke: #222222;
+            fill: none;
+            stroke-opacity: 0.6;
+        }
+        path.outline {
+            stroke: #000000;
+            stroke-width: 0.35px;
+            stroke-opacity: 1;
+        }
+        path.boundary {
+            stroke: #000000;
+            stroke-width: 0.3px;
+            stroke-opacity: 0.9;
+        }
+        path.sharp {
+            stroke: #000000;
+            stroke-width: 0.25px;
+            stroke-opacity: 0.85;
+        }
+        path.crease {
+            stroke: #000000;
+            stroke-width: 0.18px;
+            stroke-opacity: 0.7;
+        }
+        path.flush {
+            stroke: #000000;
+            stroke-width: 0.1px;
+            stroke-opacity: 0.4;
+        }
+        .IfcDoor path,
+        .Symbol path {
+            fill: none;
+        }
+        .Symbol path {
+            stroke-width: 0.5px;
+        }
+        .IfcSpace path {
+            fill-opacity: .2;
+        }
+        .Dimension path {
+            marker-end: url(#arrowend);
+            marker-start: url(#arrowstart);
+        }
+        text {
+            font-size: 2;
+        }
+        path {
+            stroke-width: 0.3;
+        }
+    
+    </style>
+    <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b" class="IfcBuildingStorey" ifc:name="Level 0" ifc:guid="0QxckIg6bTrv0jgOEJZoaR" ifc:plane="[[1.000000,0.000000,0.000000,0.000000],[0.000000,1.000000,0.000000,0.000000],[0.000000,0.000000,1.000000,1.200000],[0.000000,0.000000,0.000000,1.000000]]" ifc:matrix3="[[5.000000,0.000000,58.500000],[0.000000,5.000000,360.000000],[0.000000,0.000000,1.000000]]">
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-7baf68ba-f0f3-5764-add4-c63a1a81c0d7-body" class="cut IfcWall" ifc:name="Wall [interior]" ifc:guid="1xhsYwyFDNPAtKnZeQWS3N">
+            <path d="M97.299999999999997,359.5 L97.299999999999997,360.5 L238.5,360.5 L238.5,359.5 L97.299999999999997,359.5 M77.299999999999997,359.5 L77.299999999999997,360.5 L58.5,360.5 L58.5,359.5 L77.299999999999997,359.5" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-27f2e332-540b-508b-b88c-ce4ddd422073-body" class="cut IfcDoor" ifc:name="Door" ifc:guid="0dykCoL0jGYxYCpatTGY1p">
+            <path d="M77.299999999999997,360.5 L97.299999999999997,360.5 L97.299999999999997,359.5 L77.299999999999997,359.5 L77.299999999999997,360.5" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-0fe715f5-20ac-5704-92fd-5ee9d90d8d7c-body" class="cut IfcWall" ifc:name="Wall [interior]" ifc:guid="0FvnNr8AnN19BzNkdP3Ory">
+            <path d="M238,360 L238,60 L239,60 L239,360 L238,360" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-94de251d-876c-5d06-b587-d63da6841d6c-body" class="cut IfcWall" ifc:name="Wall [interior]" ifc:guid="2KtYKTXsnT1hM7rZscX1ri">
+            <path d="M233.5,59.5 L233.5,60.5 L238.5,60.5 L238.5,59.5 L233.5,59.5 M213.5,59.5 L213.5,60.5 L90.049999999999997,60.5 L90.049999999999997,59.5 L213.5,59.5 M84.549999999999997,59.5 L84.549999999999997,60.5 L58.5,60.5 L58.5,59.5 L84.550000000000011,59.5" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-3b56ce1b-9684-5b07-8821-1c8548fa2bbc-body" class="cut IfcDoor" ifc:name="Door" ifc:guid="0xLiuRbeHR1uWX78L8_Yky">
+            <path d="M213.5,60.5 L233.5,60.5 L233.5,59.5 L213.5,59.5 L213.5,60.5" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-6f5cefea-b35a-55e6-8f84-f5a332eba37d-body" class="cut IfcDoor" ifc:name="Door" ifc:guid="1lNE$girfLve_4zQCowwDz">
+            <path d="M84.549999999999997,60.5 L90.049999999999997,60.5 L90.049999999999997,59.5 L84.549999999999997,59.5 L84.549999999999997,60.5" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-7b564cab-0f2a-573c-93dd-3a3ad367a601-body" class="cut IfcWall" ifc:name="Wall [interior]" ifc:guid="1xLaoh3ofNF9FTEZhJPwO1">
+            <path d="M58,360 L58,60 L59,60 L59,360 L58,360" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-7a6bada8-faf5-59ee-8371-749e68715c4c-body" class="IfcSpace" ifc:name="W-R приёмка" ifc:guid="1wQwse_lLPxeDnT9veSLnC">
+            <path d="M58.5,360 L118.5,360 L118.5,300 L58.5,300 L58.5,360" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-9ca6b1ab-1850-53b0-a363-2237f5ab001f-body" class="IfcSpace" ifc:name="W-S хранение" ifc:guid="2Sfh6h651JiADZ8ZVrgm0V">
+            <path d="M58.5,300 L178.5,300 L178.5,120 L58.5,120 L58.5,300" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-32c344ae-68b0-56c8-a315-7b55b1c3ea9b-body" class="IfcSpace" ifc:name="W-P комплектация" ifc:guid="0omqIkQB1MoACLUrMnm_gR">
+            <path d="M178.5,300 L238.5,300 L238.5,120 L178.5,120 L178.5,300" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-cf7e199f-e3d8-5ff0-9594-c6151b1cc50c-body" class="IfcSpace" ifc:name="W-D отгрузка" ifc:guid="3FVXcVuzXVy9MKnXKR7CKC">
+            <path d="M178.5,120 L238.5,120 L238.5,60 L178.5,60 L178.5,120" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-58dcdfb7-1f37-5538-b3eb-a87d5e4e7e62-body" class="IfcSpace" ifc:name="W-A бытовые" ifc:guid="1OtD_t7pTLEBFhg7rUJdvY">
+            <path d="M58.5,120 L118.5,120 L118.5,60 L58.5,60 L58.5,120" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-0f66dec5-a6d5-598d-bd04-ba59dee382bb-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="0FPjx5fjLPZRq4kbdUuuAx">
+            <path d="M88.5,300 L90.25,300 L90.25,298.25 L88.5,298.25 L88.5,300" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-75dd2f94-010e-514a-8249-66ffba755b1f-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="1rtI_K0GvHIe99Pl_wTLiV">
+            <path d="M88.5,240 L90.25,240 L90.25,238.25 L88.5,238.25 L88.5,240" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-16fa032d-a930-5ae0-9a23-c8826128feb7-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="0M_WCjgJ1Qu9eZo89XAFwt">
+            <path d="M88.5,180 L90.25,180 L90.25,178.25 L88.5,178.25 L88.5,180" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-c5e03abc-d601-5142-96d3-ea2e9e208e65-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="35u3gyrW5HGfRJwYwU88vb">
+            <path d="M88.5,120 L90.25,120 L90.25,118.25 L88.5,118.25 L88.5,120" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-00779d64-5399-538b-b9db-1b1bc1eeeb36-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="00TvraKvbJYxdR6nl1xkis">
+            <path d="M118.5,300 L120.25,300 L120.25,298.25 L118.5,298.25 L118.5,300" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-3cbf70e8-924d-5015-9db0-fdcc1a4157c3-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="0ylt3eaarG5Psm$SmQGLV3">
+            <path d="M118.5,240 L120.25,240 L120.25,238.25 L118.5,238.25 L118.5,240" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-9272be63-fc40-547f-a0df-628cf829d5e2-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="2IShvZ$41KVw3VOepuATNY">
+            <path d="M118.5,180 L120.25,180 L120.25,178.25 L118.5,178.25 L118.5,180" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-5340e010-1b74-5533-8473-238b8a450bf9-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="1JGE0G6tHLCuHp8ukAHGlv">
+            <path d="M118.5,120 L120.25,120 L120.25,118.25 L118.5,118.25 L118.5,120" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-de6ac047-3315-5a44-891b-6e11bf566f87-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="3UQi17CnLQH8aRRX6$Lc_7">
+            <path d="M148.5,300 L150.25,300 L150.25,298.25 L148.5,298.25 L148.5,300" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-56821a74-9f46-5a1d-a2d3-7aca8e262612-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="1MWXfqdqPQ7QBJUigE9YOI">
+            <path d="M148.5,240 L150.25,240 L150.25,238.25 L148.5,238.25 L148.5,240" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-18fffe6e-707f-5073-b6bb-f27edbe12934-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="0O$$vkS7zGSxQxydxRuIaq">
+            <path d="M148.5,180 L150.25,180 L150.25,178.25 L148.5,178.25 L148.5,180" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-bfb5b449-fcce-50b3-b11e-d1ed68b44c8c-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="2$jRH9$CvGix4UqUrej4oC">
+            <path d="M148.5,120 L150.25,120 L150.25,118.25 L148.5,118.25 L148.5,120" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-115db4e6-9eee-5980-9fc7-4bda681870be-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="0HNRJcdkvPW9$7Izfe672_">
+            <path d="M178.5,300 L180.25,300 L180.25,298.25 L178.5,298.25 L178.5,300" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-d8691cae-89f0-5ee2-b8df-742cc24d2435-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="3OQHokYV1UuhZVT2p2JIGr">
+            <path d="M178.5,240 L180.25,240 L180.25,238.25 L178.5,238.25 L178.5,240" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-5532de5a-d0cd-5ba6-8950-4563d70a84c6-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="1LCjvQqCrRfebGHMFN2eJ6">
+            <path d="M178.5,180 L180.25,180 L180.25,178.25 L178.5,178.25 L178.5,180" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-5a509cac-b1a9-5a14-a541-229d72513b5b-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="1QK9oiiQbQ5AL18froKJjR">
+            <path d="M178.5,120 L180.25,120 L180.25,118.25 L178.5,118.25 L178.5,120" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-9dedf240-9a2f-512b-855e-921a3c029d6b-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="2TxV90cYzHAuLUaXey0frh">
+            <path d="M208.5,300 L210.25,300 L210.25,298.25 L208.5,298.25 L208.5,300" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-4efd311b-587b-56de-9e09-5008ac2cd926-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="1E$J4RM7jMtfu9K0YiBDac">
+            <path d="M208.5,240 L210.25,240 L210.25,238.25 L208.5,238.25 L208.5,240" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-6058ab8c-beb2-523d-b508-c7c1fcf8fa72-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="1WMAkClh9IFRK8ny7y_Ffo">
+            <path d="M208.5,180 L210.25,180 L210.25,178.25 L208.5,178.25 L208.5,180" />
+        </g>
+        <g id="storey-1aee6b92-a869-5dd7-902d-a983938f291b-product-0a35bb80-21c9-5a99-8514-8de95f4725f6-body" class="cut IfcColumn" ifc:name="Column [rectangular]" ifc:guid="0ADRk08SbQcOKKZUbVHoNs">
+            <path d="M208.5,120 L210.25,120 L210.25,118.25 L208.5,118.25 L208.5,120" />
+        </g>
+        <g class="projection">
+            <path d="M238.5,360.5 L238.5,359.5" />
+            <path d="M58.5,360.5 L58.5,359.5" />
+            <path d="M238.5,360.5 L58.5,360.5" />
+            <path d="M238.5,359.5 L58.5,359.5" />
+            <path d="M238,360 L238,60" />
+            <path d="M238,60 L239,60" />
+            <path d="M239,60 L239,360" />
+            <path d="M239,360 L238,360" />
+            <path d="M238.5,60.5 L238.5,59.5" />
+            <path d="M58.5,60.5 L58.5,59.5" />
+            <path d="M238.5,60.5 L58.5,60.5" />
+            <path d="M238.5,59.5 L58.5,59.5" />
+            <path d="M58,360 L58,60" />
+            <path d="M58,60 L59,60" />
+            <path d="M59,60 L59,360" />
+            <path d="M59,360 L58,360" />
+            <path d="M88.5,300 L90.25,300" />
+            <path d="M90.25,300 L90.25,298.25" />
+            <path d="M90.25,298.25 L88.5,298.25" />
+            <path d="M88.5,298.25 L88.5,300" />
+            <path d="M88.5,240 L90.25,240" />
+            <path d="M90.25,240 L90.25,238.25" />
+            <path d="M90.25,238.25 L88.5,238.25" />
+            <path d="M88.5,238.25 L88.5,240" />
+            <path d="M88.5,180 L90.25,180" />
+            <path d="M90.25,180 L90.25,178.25" />
+            <path d="M90.25,178.25 L88.5,178.25" />
+            <path d="M88.5,178.25 L88.5,180" />
+            <path d="M88.5,120 L90.25,120" />
+            <path d="M90.25,120 L90.25,118.25" />
+            <path d="M90.25,118.25 L88.5,118.25" />
+            <path d="M88.5,118.25 L88.5,120" />
+            <path d="M118.5,300 L120.25,300" />
+            <path d="M120.25,300 L120.25,298.25" />
+            <path d="M120.25,298.25 L118.5,298.25" />
+            <path d="M118.5,298.25 L118.5,300" />
+            <path d="M118.5,240 L120.25,240" />
+            <path d="M120.25,240 L120.25,238.25" />
+            <path d="M120.25,238.25 L118.5,238.25" />
+            <path d="M118.5,238.25 L118.5,240" />
+            <path d="M118.5,180 L120.25,180" />
+            <path d="M120.25,180 L120.25,178.25" />
+            <path d="M120.25,178.25 L118.5,178.25" />
+            <path d="M118.5,178.25 L118.5,180" />
+            <path d="M118.5,120 L120.25,120" />
+            <path d="M120.25,120 L120.25,118.25" />
+            <path d="M120.25,118.25 L118.5,118.25" />
+            <path d="M118.5,118.25 L118.5,120" />
+            <path d="M148.5,300 L150.25,300" />
+            <path d="M150.25,300 L150.25,298.25" />
+            <path d="M150.25,298.25 L148.5,298.25" />
+            <path d="M148.5,298.25 L148.5,300" />
+            <path d="M148.5,240 L150.25,240" />
+            <path d="M150.25,240 L150.25,238.25" />
+            <path d="M150.25,238.25 L148.5,238.25" />
+            <path d="M148.5,238.25 L148.5,240" />
+            <path d="M148.5,180 L150.25,180" />
+            <path d="M150.25,180 L150.25,178.25" />
+            <path d="M150.25,178.25 L148.5,178.25" />
+            <path d="M148.5,178.25 L148.5,180" />
+            <path d="M148.5,120 L150.25,120" />
+            <path d="M150.25,120 L150.25,118.25" />
+            <path d="M150.25,118.25 L148.5,118.25" />
+            <path d="M148.5,118.25 L148.5,120" />
+            <path d="M178.5,300 L180.25,300" />
+            <path d="M180.25,300 L180.25,298.25" />
+            <path d="M180.25,298.25 L178.5,298.25" />
+            <path d="M178.5,298.25 L178.5,300" />
+            <path d="M178.5,240 L180.25,240" />
+            <path d="M180.25,240 L180.25,238.25" />
+            <path d="M180.25,238.25 L178.5,238.25" />
+            <path d="M178.5,238.25 L178.5,240" />
+            <path d="M178.5,180 L180.25,180" />
+            <path d="M180.25,180 L180.25,178.25" />
+            <path d="M180.25,178.25 L178.5,178.25" />
+            <path d="M178.5,178.25 L178.5,180" />
+            <path d="M178.5,120 L180.25,120" />
+            <path d="M180.25,120 L180.25,118.25" />
+            <path d="M180.25,118.25 L178.5,118.25" />
+            <path d="M178.5,118.25 L178.5,120" />
+            <path d="M208.5,300 L210.25,300" />
+            <path d="M210.25,300 L210.25,298.25" />
+            <path d="M210.25,298.25 L208.5,298.25" />
+            <path d="M208.5,298.25 L208.5,300" />
+            <path d="M208.5,240 L210.25,240" />
+            <path d="M210.25,240 L210.25,238.25" />
+            <path d="M210.25,238.25 L208.5,238.25" />
+            <path d="M208.5,238.25 L208.5,240" />
+            <path d="M208.5,180 L210.25,180" />
+            <path d="M210.25,180 L210.25,178.25" />
+            <path d="M210.25,178.25 L208.5,178.25" />
+            <path d="M208.5,178.25 L208.5,180" />
+            <path d="M208.5,120 L210.25,120" />
+            <path d="M210.25,120 L210.25,118.25" />
+            <path d="M210.25,118.25 L208.5,118.25" />
+            <path d="M208.5,118.25 L208.5,120" />
+        </g>
+    </g>
+    </svg>

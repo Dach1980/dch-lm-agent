@@ -1,0 +1,13 @@
+test_change_during_local_confirmation (__main__.LabTests.test_change_during_local_confirmation) ... ok
+test_config_preserves_other_values_and_duplicate (__main__.LabTests.test_config_preserves_other_values_and_duplicate) ... ok
+test_draw_copy_move_decline_repeat_revert_save (__main__.LabTests.test_draw_copy_move_decline_repeat_revert_save) ... ok
+test_protocol (__main__.LabTests.test_protocol) ... ok
+test_warehouse (__main__.LabTests.test_warehouse) ... ok
+test_wrong_window_and_busy (__main__.LabTests.test_wrong_window_and_busy) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.031s
+
+OK
+LOCAL_BACKUP: config.yaml.dch-backup-20261220-121346-fsxq8mi6
+LOCAL_BACKUP: config.yaml.dch-backup-20261220-121346-ylucppjd

@@ -1,0 +1,36 @@
+Failed to create secure directory (<LAB-HOME>/.local/run/pulse): Read-only file system
+socket(): Operation not permitted
+Starting import process :: 0.00
+Loading file :: 0.00
+Calculate unit scale :: 0.00
+Process context filter :: 0.01
+Calculate model offset :: 0.04
+Set units :: 0.00
+Create project :: 0.00
+Process element filter :: 0.00
+Create styles :: 0.00
+Parsing native elements :: 0.00
+Done creating geometry
+Create native elements :: 0.00
+Done creating geometry
+Create elements :: 0.02
+Create annotations :: 0.00
+Create positioning elements :: 0.00
+Done creating geometry
+0 / 3 elements processed ...
+Create spatial elements :: 0.01
+Create structural items :: 0.00
+Create element types :: 0.00
+Place objects in collections :: 0.00
+Setup arrays :: 0.00
+Load linked models :: 0.00
+Add project to scene :: 0.00
+Setting default context :: 0.00
+Import finished in 0.09 seconds
+LOAD warehouse-original.ifc IFC4 5 20
+STOREY Level 0 0.0
+Starting export
+Export finished in 0.00 seconds
+Info: IFC Project "warehouse-gui-edited.ifc"  Saved
+IFC_WRITE_IN_GUI warehouse-gui-edited.ifc
+SCREEN 00-edit

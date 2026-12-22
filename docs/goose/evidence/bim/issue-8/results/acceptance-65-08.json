@@ -1,0 +1,652 @@
+[
+  {
+    "control": "01 Назначение, версия, права",
+    "project": "DS2D",
+    "status": "PARTIAL",
+    "pdf_page": 4,
+    "evidence": "DS1, права весов",
+    "research_08": "полно",
+    "trial_08": "частично",
+    "delta_08": "Ревизия и источники адаптеров установлены; коммерческие права не приняты."
+  },
+  {
+    "control": "01 Назначение, версия, права",
+    "project": "Floorplan-generation",
+    "status": "PARTIAL",
+    "pdf_page": 7,
+    "evidence": "FL1, права весов",
+    "research_08": "частично",
+    "trial_08": "частично",
+    "delta_08": "Код GPL-3.0; происхождение и права весов отдельно."
+  },
+  {
+    "control": "01 Назначение, версия, права",
+    "project": "Text2BIM",
+    "status": "PARTIAL",
+    "pdf_page": 11,
+    "evidence": "TX1, хост",
+    "research_08": "полно",
+    "trial_08": "частично",
+    "delta_08": "Python MIT отдельно от host и SDK/EULA палитры."
+  },
+  {
+    "control": "01 Назначение, версия, права",
+    "project": "Archit",
+    "status": "PASS",
+    "pdf_page": 13,
+    "evidence": "AR1",
+    "research_08": "полно",
+    "trial_08": "архив",
+    "delta_08": "Контроль из №6, лицензия MIT и фиксация SHA."
+  },
+  {
+    "control": "01 Назначение, версия, права",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PASS",
+    "pdf_page": 16,
+    "evidence": "IF1",
+    "research_08": "полно",
+    "trial_08": "прошло",
+    "delta_08": "Пин Blender/расширения, лицензии GPL/LGPL; ОС Windows не испытана."
+  },
+  {
+    "control": "02 Установка, ПК, форматы",
+    "project": "DS2D",
+    "status": "PARTIAL",
+    "pdf_page": 4,
+    "evidence": "DS2, CPU-метрики",
+    "research_08": "частично",
+    "trial_08": "блок",
+    "delta_08": "Авторский запуск требует CUDA и gated base. HTTP 401, весов нет."
+  },
+  {
+    "control": "02 Установка, ПК, форматы",
+    "project": "Floorplan-generation",
+    "status": "PARTIAL",
+    "pdf_page": 7,
+    "evidence": "FL2, CPU",
+    "research_08": "полно",
+    "trial_08": "прошло",
+    "delta_08": "Оба чекпойнта на CPU. Отдельно OR-Tools и CVXOPT."
+  },
+  {
+    "control": "02 Установка, ПК, форматы",
+    "project": "Text2BIM",
+    "status": "BLOCKED",
+    "pdf_page": 11,
+    "evidence": "TX2, хост",
+    "research_08": "полно",
+    "trial_08": "блок",
+    "delta_08": "Совместимость 2024/2025 установлена по источнику; лицензированный хост отсутствует."
+  },
+  {
+    "control": "02 Установка, ПК, форматы",
+    "project": "Archit",
+    "status": "PARTIAL",
+    "pdf_page": 13,
+    "evidence": "AR2, Linux",
+    "research_08": "частично",
+    "trial_08": "архив",
+    "delta_08": "Подтверждён Python/экспорт; нового запуска не было."
+  },
+  {
+    "control": "02 Установка, ПК, форматы",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PARTIAL",
+    "pdf_page": 16,
+    "evidence": "IF2, Linux",
+    "research_08": "частично",
+    "trial_08": "частично",
+    "delta_08": "Реальный активный X-экран Linux, настройки офлайн; Windows остаётся отдельно."
+  },
+  {
+    "control": "03 Основной интерфейс",
+    "project": "DS2D",
+    "status": "N/A",
+    "pdf_page": 5,
+    "evidence": "DS2, CLI",
+    "research_08": "полно",
+    "trial_08": "н/п",
+    "delta_08": "CLI/JSON; GUI для этой ревизии не найден."
+  },
+  {
+    "control": "03 Основной интерфейс",
+    "project": "Floorplan-generation",
+    "status": "N/A",
+    "pdf_page": 8,
+    "evidence": "FL2, CLI",
+    "research_08": "полно",
+    "trial_08": "н/п",
+    "delta_08": "Python CLI; графы и PNG/SVG не интерфейс автора."
+  },
+  {
+    "control": "03 Основной интерфейс",
+    "project": "Text2BIM",
+    "status": "PARTIAL",
+    "pdf_page": 10,
+    "evidence": "TX1, демо",
+    "research_08": "частично",
+    "trial_08": "демо",
+    "delta_08": "Палитра и изменение сцены по GIF авторов; не собственный лицензированный запуск."
+  },
+  {
+    "control": "03 Основной интерфейс",
+    "project": "Archit",
+    "status": "N/A",
+    "pdf_page": 13,
+    "evidence": "AR1, API",
+    "research_08": "полно",
+    "trial_08": "н/п",
+    "delta_08": "Исходники API, не полноценное окно CAD; см. контрольный DXF."
+  },
+  {
+    "control": "03 Основной интерфейс",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PARTIAL",
+    "pdf_page": 16,
+    "evidence": "IF1, демо",
+    "research_08": "полно",
+    "trial_08": "прошло",
+    "delta_08": "Собственные изображения окна, дерева IFC, свойств и видовых ракурсов."
+  },
+  {
+    "control": "04 Параметры / настройки",
+    "project": "DS2D",
+    "status": "PASS",
+    "pdf_page": 5,
+    "evidence": "DS1, полный JSON",
+    "research_08": "полно",
+    "trial_08": "частично",
+    "delta_08": "Сохранены поля запроса, подстановка типов и seeds протокола."
+  },
+  {
+    "control": "04 Параметры / настройки",
+    "project": "Floorplan-generation",
+    "status": "PASS",
+    "pdf_page": 8,
+    "evidence": "FL2, граф/seed",
+    "research_08": "полно",
+    "trial_08": "прошло",
+    "delta_08": "Исходный embedding, labels, topology и geometry зафиксированы."
+  },
+  {
+    "control": "04 Параметры / настройки",
+    "project": "Text2BIM",
+    "status": "PARTIAL",
+    "pdf_page": 11,
+    "evidence": "TX1, документация",
+    "research_08": "полно",
+    "trial_08": "анализ",
+    "delta_08": "Проанализированы роли, инструментальные цепочки, экспорт и проверка Solibri."
+  },
+  {
+    "control": "04 Параметры / настройки",
+    "project": "Archit",
+    "status": "PASS",
+    "pdf_page": 13,
+    "evidence": "AR2, Level/Wall",
+    "research_08": "полно",
+    "trial_08": "архив",
+    "delta_08": "Метры, слои, границы и проёмы описаны архивом."
+  },
+  {
+    "control": "04 Параметры / настройки",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PARTIAL",
+    "pdf_page": 16,
+    "evidence": "IF1, мастер",
+    "research_08": "частично",
+    "trial_08": "частично",
+    "delta_08": "Русификация Blender не обещает перевод всех панелей Bonsai."
+  },
+  {
+    "control": "05 Цепочка и повторное открытие",
+    "project": "DS2D",
+    "status": "BLOCKED",
+    "pdf_page": 5,
+    "evidence": "DS2, веса",
+    "research_08": "частично",
+    "trial_08": "блок",
+    "delta_08": "0 запусков оригинального инференса."
+  },
+  {
+    "control": "05 Цепочка и повторное открытие",
+    "project": "Floorplan-generation",
+    "status": "PARTIAL",
+    "pdf_page": 9,
+    "evidence": "FL3, CPU-этапы",
+    "research_08": "полно",
+    "trial_08": "частично",
+    "delta_08": "8 новых прогонов; 4 численных выхода, 4 отказа прямоугольного разбиения."
+  },
+  {
+    "control": "05 Цепочка и повторное открытие",
+    "project": "Text2BIM",
+    "status": "BLOCKED",
+    "pdf_page": 12,
+    "evidence": "TX2, хост",
+    "research_08": "частично",
+    "trial_08": "блок",
+    "delta_08": "Создание из текста видно в демонстрации; правка и повторное открытие у нас не испытаны."
+  },
+  {
+    "control": "05 Цепочка и повторное открытие",
+    "project": "Archit",
+    "status": "PASS",
+    "pdf_page": 14,
+    "evidence": "AR2, DXF/IFC",
+    "research_08": "полно",
+    "trial_08": "архив",
+    "delta_08": "Архивные DXF в комплекте; потери имён повторным чтением зафиксированы."
+  },
+  {
+    "control": "05 Цепочка и повторное открытие",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PASS",
+    "pdf_page": 17,
+    "evidence": "IF2, IFC ↻",
+    "research_08": "полно",
+    "trial_08": "прошло",
+    "delta_08": "Загрузка, раздельный новый файл, независимое повторное открытие."
+  },
+  {
+    "control": "06 Skills и примеры",
+    "project": "DS2D",
+    "status": "N/A",
+    "pdf_page": 6,
+    "evidence": "DS2, контракт",
+    "research_08": "полно",
+    "trial_08": "не найдено",
+    "delta_08": "В основном репозитории и поиске отдельных Skills решения не найдено."
+  },
+  {
+    "control": "06 Skills и примеры",
+    "project": "Floorplan-generation",
+    "status": "N/A",
+    "pdf_page": 9,
+    "evidence": "FL2, контракт",
+    "research_08": "полно",
+    "trial_08": "не найдено",
+    "delta_08": "Публикуемый пример из bin — демонстрация, не повтор на RPLAN."
+  },
+  {
+    "control": "06 Skills и примеры",
+    "project": "Text2BIM",
+    "status": "N/A",
+    "pdf_page": 12,
+    "evidence": "TX2, контракт",
+    "research_08": "полно",
+    "trial_08": "анализ",
+    "delta_08": "Имеются тестовые промпты и инструменты; совместимый Skill не подтверждён."
+  },
+  {
+    "control": "06 Skills и примеры",
+    "project": "Archit",
+    "status": "N/A",
+    "pdf_page": 15,
+    "evidence": "AR2, контракт",
+    "research_08": "полно",
+    "trial_08": "анализ",
+    "delta_08": "Сценарии Python — примеры API, не проверенный Goose Skill."
+  },
+  {
+    "control": "06 Skills и примеры",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PARTIAL",
+    "pdf_page": 18,
+    "evidence": "IF3, обзор",
+    "research_08": "полно",
+    "trial_08": "анализ",
+    "delta_08": "Найден OpenAEC validator Skill; совместимость/лицензия не доказаны."
+  },
+  {
+    "control": "07 MCP, примеры, Goose/Qwen",
+    "project": "DS2D",
+    "status": "N/A",
+    "pdf_page": 6,
+    "evidence": "DS2, контракт",
+    "research_08": "полно",
+    "trial_08": "не найдено",
+    "delta_08": "Штатный MCP не найден; внешняя обвязка не проверялась."
+  },
+  {
+    "control": "07 MCP, примеры, Goose/Qwen",
+    "project": "Floorplan-generation",
+    "status": "N/A",
+    "pdf_page": 9,
+    "evidence": "FL2, контракт",
+    "research_08": "полно",
+    "trial_08": "не найдено",
+    "delta_08": "Штатный MCP/Skill не найден. Нет испытанного переноса в Goose."
+  },
+  {
+    "control": "07 MCP, примеры, Goose/Qwen",
+    "project": "Text2BIM",
+    "status": "BLOCKED",
+    "pdf_page": 12,
+    "evidence": "TX2, LM Studio",
+    "research_08": "полно",
+    "trial_08": "блок",
+    "delta_08": "Прямой переход в Goose и локальная Qwen не подтверждены; требуется проверка API."
+  },
+  {
+    "control": "07 MCP, примеры, Goose/Qwen",
+    "project": "Archit",
+    "status": "N/A",
+    "pdf_page": 15,
+    "evidence": "AR2, контракт",
+    "research_08": "полно",
+    "trial_08": "не найдено",
+    "delta_08": "Штатный MCP не найден; независимое преобразование через IfcOpenShell."
+  },
+  {
+    "control": "07 MCP, примеры, Goose/Qwen",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PARTIAL",
+    "pdf_page": 18,
+    "evidence": "IF3, CLI",
+    "research_08": "частично",
+    "trial_08": "архив/блок",
+    "delta_08": "Реальный штатный Goose CLI/IfcMCP из №4; новый Desktop + Qwen не испытан."
+  },
+  {
+    "control": "08 Дом: план, правка, границы",
+    "project": "DS2D",
+    "status": "PARTIAL",
+    "pdf_page": 6,
+    "evidence": "DS2, метрики",
+    "research_08": "частично",
+    "trial_08": "блок",
+    "delta_08": "ТЗ зарегистрировано; два нейросетевых плана не получены."
+  },
+  {
+    "control": "08 Дом: план, правка, границы",
+    "project": "Floorplan-generation",
+    "status": "PARTIAL",
+    "pdf_page": 9,
+    "evidence": "FL3, фрагмент",
+    "research_08": "полно",
+    "trial_08": "не пройдено",
+    "delta_08": "Одна геометрия фрагмента и её точный дубль. Штатное PNG за кадром."
+  },
+  {
+    "control": "08 Дом: план, правка, границы",
+    "project": "Text2BIM",
+    "status": "BLOCKED",
+    "pdf_page": 12,
+    "evidence": "TX2, ввод",
+    "research_08": "частично",
+    "trial_08": "демо",
+    "delta_08": "Дом на видео авторов; русскоязычный запрос №8 не исполнен."
+  },
+  {
+    "control": "08 Дом: план, правка, границы",
+    "project": "Archit",
+    "status": "PASS",
+    "pdf_page": 14,
+    "evidence": "AR2, площади",
+    "research_08": "полно",
+    "trial_08": "архив",
+    "delta_08": "Варианты A/B вручную заданы, не ИИ; правка B6.0."
+  },
+  {
+    "control": "08 Дом: план, правка, границы",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PASS",
+    "pdf_page": 17,
+    "evidence": "IF2, 11 зон",
+    "research_08": "полно",
+    "trial_08": "архив",
+    "delta_08": "Контроль дома из №4/6 без повтора авторинга; не генерация двух планов."
+  },
+  {
+    "control": "09 Склад: зоны, ворота, правка",
+    "project": "DS2D",
+    "status": "PARTIAL",
+    "pdf_page": 6,
+    "evidence": "DS2, контур",
+    "research_08": "полно",
+    "trial_08": "не поддержано",
+    "delta_08": "Классы жилого датасета не покрывают складскую программу."
+  },
+  {
+    "control": "09 Склад: зоны, ворота, правка",
+    "project": "Floorplan-generation",
+    "status": "PARTIAL",
+    "pdf_page": 9,
+    "evidence": "FL3, фрагмент",
+    "research_08": "полно",
+    "trial_08": "не пройдено",
+    "delta_08": "Синтетический фрагмент, масштаб/двери/колонны не установлены."
+  },
+  {
+    "control": "09 Склад: зоны, ворота, правка",
+    "project": "Text2BIM",
+    "status": "BLOCKED",
+    "pdf_page": 12,
+    "evidence": "TX2, ввод",
+    "research_08": "частично",
+    "trial_08": "блок",
+    "delta_08": "Склад 36×60 не создан через Vectorworks."
+  },
+  {
+    "control": "09 Склад: зоны, ворота, правка",
+    "project": "Archit",
+    "status": "PARTIAL",
+    "pdf_page": 14,
+    "evidence": "AR2, створ",
+    "research_08": "полно",
+    "trial_08": "архив",
+    "delta_08": "Технический контроль из №2/4; оси и правки, не расчёт здания."
+  },
+  {
+    "control": "09 Склад: зоны, ворота, правка",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PASS",
+    "pdf_page": 17,
+    "evidence": "IF2, 20 колонн",
+    "research_08": "полно",
+    "trial_08": "прошло",
+    "delta_08": "Перенос створ+проём отдельно в рабочей копии стенда; инженерная квалификация не дана."
+  },
+  {
+    "control": "10 Практическая польза по ролям",
+    "project": "DS2D",
+    "status": "PASS",
+    "pdf_page": 6,
+    "evidence": "DS2, границы",
+    "research_08": "полно",
+    "trial_08": "гипотеза",
+    "delta_08": "Исследователь вариантов для АР после устранения блока, не инструмент выплаты РД."
+  },
+  {
+    "control": "10 Практическая польза по ролям",
+    "project": "Floorplan-generation",
+    "status": "PASS",
+    "pdf_page": 9,
+    "evidence": "FL3, границы",
+    "research_08": "полно",
+    "trial_08": "гипотеза",
+    "delta_08": "Применять лишь как экспериментальный оптимизатор графа."
+  },
+  {
+    "control": "10 Практическая польза по ролям",
+    "project": "Text2BIM",
+    "status": "PASS",
+    "pdf_page": 12,
+    "evidence": "TX2, границы",
+    "research_08": "полно",
+    "trial_08": "гипотеза",
+    "delta_08": "Интересен как архитектурный референс tool-based BIM при наличии лицензий."
+  },
+  {
+    "control": "10 Практическая польза по ролям",
+    "project": "Archit",
+    "status": "PASS",
+    "pdf_page": 15,
+    "evidence": "AR2, роли",
+    "research_08": "полно",
+    "trial_08": "гипотеза",
+    "delta_08": "Редактируемые прототипы и технические контроли."
+  },
+  {
+    "control": "10 Практическая польза по ролям",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PASS",
+    "pdf_page": 18,
+    "evidence": "IF3, роли",
+    "research_08": "полно",
+    "trial_08": "гипотеза",
+    "delta_08": "Пилот ручного IFC с независимой проверкой."
+  },
+  {
+    "control": "11 Ошибки и ручные шаги",
+    "project": "DS2D",
+    "status": "FAIL",
+    "pdf_page": 6,
+    "evidence": "DS2, ложное срабатывание",
+    "research_08": "полно",
+    "trial_08": "блок",
+    "delta_08": "Отличать ошибку отсутствующего ресурса от ошибки генератора."
+  },
+  {
+    "control": "11 Ошибки и ручные шаги",
+    "project": "Floorplan-generation",
+    "status": "FAIL",
+    "pdf_page": 8,
+    "evidence": "FL2, список рёбер",
+    "research_08": "полно",
+    "trial_08": "частично",
+    "delta_08": "Первичная ошибка устранена, ограничения прямоугольного разбиения и игнорирование связи остаются."
+  },
+  {
+    "control": "11 Ошибки и ручные шаги",
+    "project": "Text2BIM",
+    "status": "FAIL",
+    "pdf_page": 12,
+    "evidence": "TX2, нет хоста",
+    "research_08": "полно",
+    "trial_08": "блок",
+    "delta_08": "Не имитировать C++ палитру или апплет; лицензии/контекст инструментов — ворота."
+  },
+  {
+    "control": "11 Ошибки и ручные шаги",
+    "project": "Archit",
+    "status": "FAIL",
+    "pdf_page": 15,
+    "evidence": "AR2, потери",
+    "research_08": "полно",
+    "trial_08": "архив",
+    "delta_08": "Отдельная экспликация нужна: имена комнат не пережили DXF."
+  },
+  {
+    "control": "11 Ошибки и ручные шаги",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PASS",
+    "pdf_page": 17,
+    "evidence": "IF2, дефект",
+    "research_08": "полно",
+    "trial_08": "частично",
+    "delta_08": "Причины недоступности экрана/ветки API локализованы, новый GUI запускается."
+  },
+  {
+    "control": "12 РФ: ИЖС / МКД / склад, СПДС",
+    "project": "DS2D",
+    "status": "PARTIAL",
+    "pdf_page": 21,
+    "evidence": "N1, не валидатор",
+    "research_08": "частично",
+    "trial_08": "не прогонялось",
+    "delta_08": "Точки интеграции с контрольным IFC, проверка РФ предложена."
+  },
+  {
+    "control": "12 РФ: ИЖС / МКД / склад, СПДС",
+    "project": "Floorplan-generation",
+    "status": "PARTIAL",
+    "pdf_page": 22,
+    "evidence": "N1, только ТЗ",
+    "research_08": "частично",
+    "trial_08": "не прогонялось",
+    "delta_08": "Для РФ нужны метрические габариты, семантика проходов, проверка исходных."
+  },
+  {
+    "control": "12 РФ: ИЖС / МКД / склад, СПДС",
+    "project": "Text2BIM",
+    "status": "PARTIAL",
+    "pdf_page": 23,
+    "evidence": "N1, нет проверки",
+    "research_08": "частично",
+    "trial_08": "не прогонялось",
+    "delta_08": "Привязка к российским типам и шаблонам, перепроверка IFC и СПДС."
+  },
+  {
+    "control": "12 РФ: ИЖС / МКД / склад, СПДС",
+    "project": "Archit",
+    "status": "PARTIAL",
+    "pdf_page": 21,
+    "evidence": "N1, размеры",
+    "research_08": "частично",
+    "trial_08": "не прогонялось",
+    "delta_08": "Адаптировать слои, размеры и печать; расчёты отдельно."
+  },
+  {
+    "control": "12 РФ: ИЖС / МКД / склад, СПДС",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PARTIAL",
+    "pdf_page": 23,
+    "evidence": "N1, IFC≠нормы",
+    "research_08": "частично",
+    "trial_08": "не прогонялось",
+    "delta_08": "Этаж/IFC/геометрия пригодны для расчётных входов, не для вывода о соответствии."
+  },
+  {
+    "control": "13 Итог и рекомендация",
+    "project": "DS2D",
+    "status": "PASS",
+    "pdf_page": 6,
+    "evidence": "DS2, исследование",
+    "research_08": "полно",
+    "trial_08": "не допущен",
+    "delta_08": "Не включать в пилот выпуска до контрольного прогона."
+  },
+  {
+    "control": "13 Итог и рекомендация",
+    "project": "Floorplan-generation",
+    "status": "PASS",
+    "pdf_page": 9,
+    "evidence": "FL3, резерв",
+    "research_08": "полно",
+    "trial_08": "не допущен",
+    "delta_08": "Не включать в пилот выпуска, пока не проходит связь и нет полной планировки."
+  },
+  {
+    "control": "13 Итог и рекомендация",
+    "project": "Text2BIM",
+    "status": "PASS",
+    "pdf_page": 12,
+    "evidence": "TX2, ориентир",
+    "research_08": "полно",
+    "trial_08": "не допущен",
+    "delta_08": "Не рекомендовать покупать ради текущего пилота."
+  },
+  {
+    "control": "13 Итог и рекомендация",
+    "project": "Archit",
+    "status": "PASS",
+    "pdf_page": 15,
+    "evidence": "AR2, пилот",
+    "research_08": "полно",
+    "trial_08": "контроль",
+    "delta_08": "Использовать для эскизного контроля, не выдавать за интеллект."
+  },
+  {
+    "control": "13 Итог и рекомендация",
+    "project": "IfcOpenShell/Bonsai",
+    "status": "PASS",
+    "pdf_page": 18,
+    "evidence": "IF3, пилот",
+    "research_08": "полно",
+    "trial_08": "к пилоту",
+    "delta_08": "Рекомендован первым к пилоту как редактор IFC, не ИИ-проектировщик."
+  }
+]

@@ -1,0 +1,7 @@
+=== Official Goose CLI 1.63.0 Linux x64; no model ===
+ 1.63.0
+✓ recipe file is valid
+Name                   | Description                                        | Description tokens | Content tokens | Location                                                       
+dch-engineering-review | Методика инженерной экспертизы проектной и рабо... | 81                 | 1093           | /tmp/dch-skill-check/home/.agents/skills/dch-engineering-review
+goose-doc-guide        | Reference goose documentation to create, config... | 57                 | 848            | builtin://skills/goose-doc-guide                               
+web-search             | Search the web and extract page content using D... | 47                 | 546            | builtin://skills/web-search                                    

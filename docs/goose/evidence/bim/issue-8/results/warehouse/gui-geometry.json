@@ -1,0 +1,460 @@
+{
+  "old": {
+    "gate": {
+      "guid": "0xLiuRbeHR1uWX78L8_Yky",
+      "center_m": [
+        27.0,
+        60.0
+      ],
+      "void": "34hSH2njvN3xYJdz7LZj30",
+      "wall": "2KtYKTXsnT1hM7rZscX1ri"
+    },
+    "pedestrian": {
+      "guid": "1lNE$girfLve_4zQCowwDz",
+      "center_m": [
+        5.76,
+        60.0
+      ]
+    },
+    "envelope_m2": 2160.0,
+    "assigned_m2": 1728.0,
+    "unassigned_m2": 432.0,
+    "unassigned_patches": [
+      {
+        "bounds_m": [
+          -0.0,
+          48.0,
+          36.0,
+          60.0
+        ],
+        "area_m2": 144.0
+      },
+      {
+        "bounds_m": [
+          12.0,
+          0.0,
+          36.0,
+          12.0
+        ],
+        "area_m2": 288.0
+      }
+    ],
+    "spaces": [
+      {
+        "code": "W-R",
+        "name": "W-R приёмка",
+        "guid": "1wQwse_lLPxeDnT9veSLnC",
+        "area_m2": 144.0
+      },
+      {
+        "code": "W-S",
+        "name": "W-S хранение",
+        "guid": "2Sfh6h651JiADZ8ZVrgm0V",
+        "area_m2": 864.0
+      },
+      {
+        "code": "W-P",
+        "name": "W-P комплектация",
+        "guid": "0omqIkQB1MoACLUrMnm_gR",
+        "area_m2": 432.0
+      },
+      {
+        "code": "W-D",
+        "name": "W-D отгрузка",
+        "guid": "3FVXcVuzXVy9MKnXKR7CKC",
+        "area_m2": 144.0
+      },
+      {
+        "code": "W-A",
+        "name": "W-A бытовые",
+        "guid": "1OtD_t7pTLEBFhg7rUJdvY",
+        "area_m2": 144.0
+      }
+    ],
+    "columns": [
+      [
+        "00TvraKvbJYxdR6nl1xkis",
+        [
+          12.175,
+          12.175
+        ]
+      ],
+      [
+        "0ADRk08SbQcOKKZUbVHoNs",
+        [
+          30.175,
+          48.175
+        ]
+      ],
+      [
+        "0FPjx5fjLPZRq4kbdUuuAx",
+        [
+          6.175,
+          12.175
+        ]
+      ],
+      [
+        "0HNRJcdkvPW9$7Izfe672_",
+        [
+          24.175,
+          12.175
+        ]
+      ],
+      [
+        "0M_WCjgJ1Qu9eZo89XAFwt",
+        [
+          6.175,
+          36.175
+        ]
+      ],
+      [
+        "0O$$vkS7zGSxQxydxRuIaq",
+        [
+          18.175,
+          36.175
+        ]
+      ],
+      [
+        "0ylt3eaarG5Psm$SmQGLV3",
+        [
+          12.175,
+          24.175
+        ]
+      ],
+      [
+        "1E$J4RM7jMtfu9K0YiBDac",
+        [
+          30.175,
+          24.175
+        ]
+      ],
+      [
+        "1JGE0G6tHLCuHp8ukAHGlv",
+        [
+          12.175,
+          48.175
+        ]
+      ],
+      [
+        "1LCjvQqCrRfebGHMFN2eJ6",
+        [
+          24.175,
+          36.175
+        ]
+      ],
+      [
+        "1MWXfqdqPQ7QBJUigE9YOI",
+        [
+          18.175,
+          24.175
+        ]
+      ],
+      [
+        "1QK9oiiQbQ5AL18froKJjR",
+        [
+          24.175,
+          48.175
+        ]
+      ],
+      [
+        "1WMAkClh9IFRK8ny7y_Ffo",
+        [
+          30.175,
+          36.175
+        ]
+      ],
+      [
+        "1rtI_K0GvHIe99Pl_wTLiV",
+        [
+          6.175,
+          24.175
+        ]
+      ],
+      [
+        "2$jRH9$CvGix4UqUrej4oC",
+        [
+          18.175,
+          48.175
+        ]
+      ],
+      [
+        "2IShvZ$41KVw3VOepuATNY",
+        [
+          12.175,
+          36.175
+        ]
+      ],
+      [
+        "2TxV90cYzHAuLUaXey0frh",
+        [
+          30.175,
+          12.175
+        ]
+      ],
+      [
+        "35u3gyrW5HGfRJwYwU88vb",
+        [
+          6.175,
+          48.175
+        ]
+      ],
+      [
+        "3OQHokYV1UuhZVT2p2JIGr",
+        [
+          24.175,
+          24.175
+        ]
+      ],
+      [
+        "3UQi17CnLQH8aRRX6$Lc_7",
+        [
+          18.175,
+          12.175
+        ]
+      ]
+    ],
+    "route_length_m": 80.0,
+    "route_width_m": 3.5,
+    "column_collisions": [],
+    "restored_collisions": [],
+    "negative_obstacle_overlap_m2": 3.5,
+    "intent": "Cart centerline proposal only; no turn-radius, pedestrian egress or standards verification"
+  },
+  "new": {
+    "gate": {
+      "guid": "0xLiuRbeHR1uWX78L8_Yky",
+      "center_m": [
+        33.0,
+        60.0
+      ],
+      "void": "34hSH2njvN3xYJdz7LZj30",
+      "wall": "2KtYKTXsnT1hM7rZscX1ri"
+    },
+    "pedestrian": {
+      "guid": "1lNE$girfLve_4zQCowwDz",
+      "center_m": [
+        5.76,
+        60.0
+      ]
+    },
+    "envelope_m2": 2160.0,
+    "assigned_m2": 1728.0,
+    "unassigned_m2": 432.0,
+    "unassigned_patches": [
+      {
+        "bounds_m": [
+          -0.0,
+          48.0,
+          36.0,
+          60.0
+        ],
+        "area_m2": 144.0
+      },
+      {
+        "bounds_m": [
+          12.0,
+          0.0,
+          36.0,
+          12.0
+        ],
+        "area_m2": 288.0
+      }
+    ],
+    "spaces": [
+      {
+        "code": "W-R",
+        "name": "W-R приёмка",
+        "guid": "1wQwse_lLPxeDnT9veSLnC",
+        "area_m2": 144.0
+      },
+      {
+        "code": "W-S",
+        "name": "W-S хранение",
+        "guid": "2Sfh6h651JiADZ8ZVrgm0V",
+        "area_m2": 864.0
+      },
+      {
+        "code": "W-P",
+        "name": "W-P комплектация",
+        "guid": "0omqIkQB1MoACLUrMnm_gR",
+        "area_m2": 432.0
+      },
+      {
+        "code": "W-D",
+        "name": "W-D отгрузка",
+        "guid": "3FVXcVuzXVy9MKnXKR7CKC",
+        "area_m2": 144.0
+      },
+      {
+        "code": "W-A",
+        "name": "W-A бытовые",
+        "guid": "1OtD_t7pTLEBFhg7rUJdvY",
+        "area_m2": 144.0
+      }
+    ],
+    "columns": [
+      [
+        "00TvraKvbJYxdR6nl1xkis",
+        [
+          12.175,
+          12.175
+        ]
+      ],
+      [
+        "0ADRk08SbQcOKKZUbVHoNs",
+        [
+          30.175,
+          48.175
+        ]
+      ],
+      [
+        "0FPjx5fjLPZRq4kbdUuuAx",
+        [
+          6.175,
+          12.175
+        ]
+      ],
+      [
+        "0HNRJcdkvPW9$7Izfe672_",
+        [
+          24.175,
+          12.175
+        ]
+      ],
+      [
+        "0M_WCjgJ1Qu9eZo89XAFwt",
+        [
+          6.175,
+          36.175
+        ]
+      ],
+      [
+        "0O$$vkS7zGSxQxydxRuIaq",
+        [
+          18.175,
+          36.175
+        ]
+      ],
+      [
+        "0ylt3eaarG5Psm$SmQGLV3",
+        [
+          12.175,
+          24.175
+        ]
+      ],
+      [
+        "1E$J4RM7jMtfu9K0YiBDac",
+        [
+          30.175,
+          24.175
+        ]
+      ],
+      [
+        "1JGE0G6tHLCuHp8ukAHGlv",
+        [
+          12.175,
+          48.175
+        ]
+      ],
+      [
+        "1LCjvQqCrRfebGHMFN2eJ6",
+        [
+          24.175,
+          36.175
+        ]
+      ],
+      [
+        "1MWXfqdqPQ7QBJUigE9YOI",
+        [
+          18.175,
+          24.175
+        ]
+      ],
+      [
+        "1QK9oiiQbQ5AL18froKJjR",
+        [
+          24.175,
+          48.175
+        ]
+      ],
+      [
+        "1WMAkClh9IFRK8ny7y_Ffo",
+        [
+          30.175,
+          36.175
+        ]
+      ],
+      [
+        "1rtI_K0GvHIe99Pl_wTLiV",
+        [
+          6.175,
+          24.175
+        ]
+      ],
+      [
+        "2$jRH9$CvGix4UqUrej4oC",
+        [
+          18.175,
+          48.175
+        ]
+      ],
+      [
+        "2IShvZ$41KVw3VOepuATNY",
+        [
+          12.175,
+          36.175
+        ]
+      ],
+      [
+        "2TxV90cYzHAuLUaXey0frh",
+        [
+          30.175,
+          12.175
+        ]
+      ],
+      [
+        "35u3gyrW5HGfRJwYwU88vb",
+        [
+          6.175,
+          48.175
+        ]
+      ],
+      [
+        "3OQHokYV1UuhZVT2p2JIGr",
+        [
+          24.175,
+          24.175
+        ]
+      ],
+      [
+        "3UQi17CnLQH8aRRX6$Lc_7",
+        [
+          18.175,
+          12.175
+        ]
+      ]
+    ],
+    "route_length_m": 86.0,
+    "route_width_m": 3.5,
+    "column_collisions": [],
+    "restored_collisions": [],
+    "negative_obstacle_overlap_m2": 3.5,
+    "intent": "Cart centerline proposal only; no turn-radius, pedestrian egress or standards verification"
+  },
+  "height_m": 6,
+  "counts": {
+    "IfcWall": 4,
+    "IfcOpeningElement": 3,
+    "IfcDoor": 3,
+    "IfcColumn": 20,
+    "IfcSpace": 5,
+    "IfcBuildingStorey": 1,
+    "IfcRelVoidsElement": 3,
+    "IfcRelFillsElement": 3,
+    "IfcRelContainedInSpatialStructure": 1
+  },
+  "psets_preserved": true,
+  "empty_route_intersections": true,
+  "before_sha256": "d3f0ef0bc7e2fd33819778a563ae16021bb24d0d4a382fe53f57db44d7838fc1",
+  "after_sha256": "6d8cd95b183d3b1226ccb6f8cf6a57e3c1b0279cbe6c2ff320c090b3992ecb13"
+}
