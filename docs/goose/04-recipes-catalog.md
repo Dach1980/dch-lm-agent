@@ -13,6 +13,6 @@
 | Search DataHub | поиск данных и связей происхождения, схемы, владельцы и теги | datahub | P3: нужен каталог DataHub; пока не заменяет локальный RAG |
 
 ## Наш рецепт
-[DCH — проверка комплекта ПД/РД](recipes/dch-project-document-review.yaml) 1.0, параметр review_folder и необязательный scope. Не переопределяет модель/расширения или retry. [Учебные входы](evidence/engineering-review/demo/INPUT/), [критерии](evidence/engineering-review/demo/EXPECTED.md) скрыть от агента в проверке. [ZIP](evidence/engineering-review/DCH-Goose-Engineering-Review-1.0.zip) оригинальный.
+[DCH — проверка комплекта ПД/РД](recipes/dch-project-document-review.yaml) 1.0, параметр review_folder и необязательный scope. Не переопределяет модель/расширения или retry. **Живой тест 24.12.2026:** импорт прошёл, после включения Developer получены 3/3 замечаний и совпали SHA-256 всех входов. Формат Markdown требует улучшения; не доказана сетевая изоляция. [Протокол SKILL-LIVE-01 / RECIPE-LIVE-01](06-tests.md). [Учебные входы](evidence/engineering-review/demo/INPUT/), [критерии](evidence/engineering-review/demo/EXPECTED.md) скрыть от агента в проверке. [ZIP](evidence/engineering-review/DCH-Goose-Engineering-Review-1.0.zip) оригинальный.
 
 Перед импортом чужого YAML проверять инструкции, поля settings, extensions, retry, subrecipes и все shell/сетевые вызовы. [Справочник схемы](https://goose-docs.ai/docs/guides/recipes/recipe-reference/) · [управление рецептами](https://goose-docs.ai/docs/guides/recipes/session-recipes/). Кнопка Launch — не гарантия локальности и результата.
