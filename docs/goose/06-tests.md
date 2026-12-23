@@ -231,9 +231,34 @@ uvx --python 3.12 --with easyocr --from docling-mcp[local]==3.5.1 docling-mcp-se
 | HF_HOME | D:\Projects\Docling-Lab\huggingface |
 | EASYOCR_MODULE_PATH | D:\Projects\Docling-Lab\easyocr |
 
-В 16:25 оператор сообщил, что параметры заполнены. Обнаружение MCP-инструментов и реальная конверсия не подтверждены. Первый запуск может загружать веса; CPU-настройка предназначена для сохранения VRAM Qwen, фактическое размещение вычислений не измерено. Локальный режим не означает проверенную автономность. Тестировать только синтетический PDF.
+В 16:25 оператор сообщил, что параметры заполнены. Эта первоначальная STDIO-конфигурация впоследствии не прошла handshake (см. DOCLING-LIVE-02). Первый запуск может загружать веса; CPU-настройка предназначена для сохранения VRAM Qwen, фактическое размещение вычислений не измерено. Локальный режим не означает проверенную автономность. Тестировать только синтетический PDF.
 
 Первичные источники: [Docling MCP 3.5.1 README](https://github.com/docling-project/docling-mcp/blob/v3.5.1/README.md), [зависимости](https://github.com/docling-project/docling-mcp/blob/v3.5.1/pyproject.toml), [uv cache](https://docs.astral.sh/uv/concepts/cache/), [uv storage](https://docs.astral.sh/uv/reference/storage/), [EasyOCR config](https://github.com/JaidedAI/EasyOCR/blob/master/easyocr/config.py). По умолчанию Docling MCP использует remote, поэтому `DOCLING_MCP_CONVERSION_MODE=local` обязателен.
+
+### DOCLING-LIVE-02 — живой Windows Goose: переход на локальный HTTP и качество PDF (23.12.2026)
+
+**Настройка транспорта.** На первом STDIO запуске в 16:35 в Goose появился Failed to load extension; журнал оператора: `MCP stdio handshake failed (conflict initialized response id: expected 1, got 0)`. Docling загрузил conversion/generation/manipulation/prompts, после разрыва stdout завершился с OSError [Errno 22] Invalid argument. Это подтверждает сбой начального обмена, не неисправность OCR. Точная причина расхождения идентификаторов не установлена. Переустановка и изменение ядра Goose не требуются для проверенного обходного пути.
+
+**Итоговая рабочая команда (PowerShell, оставить окно открытым):**
+```powershell
+$env:UV_CACHE_DIR='D:\Projects\Docling-Lab\uv-cache'; $env:UV_PYTHON_INSTALL_DIR='D:\Projects\Docling-Lab\python'; $env:HF_HOME='D:\Projects\Docling-Lab\huggingface'; $env:EASYOCR_MODULE_PATH='D:\Projects\Docling-Lab\easyocr'; $env:DOCLING_MCP_CONVERSION_MODE='local'; $env:DOCLING_MCP_DO_OCR='true'; $env:DOCLING_MCP_OCR_ENGINE='easyocr'; $env:DOCLING_MCP_OCR_LANG='ru,en'; $env:DOCLING_MCP_DO_TABLE_STRUCTURE='true'; $env:CUDA_VISIBLE_DEVICES='-1'; uvx --python 3.12 --with easyocr --from "docling-mcp[local]==3.5.1" docling-mcp-server --transport streamable-http --host 127.0.0.1 --port 5188
+```
+
+В 16:37:40 Uvicorn сообщил `Application startup complete`, `Uvicorn running on http://127.0.0.1:5188`. Остановить сервер можно Ctrl+C в том же окне. В Goose отключить первоначальный Docling Local STDIO, не удаляя его настройки. Добавить **Docling Local HTTP**, тип Streamable HTTP, URL `http://127.0.0.1:5188/mcp`, timeout рекомендовано 900 с (фактическое сохранённое значение не снято), заголовки и переменные в Goose пустые: переменные уже переданы серверу. Только новое расширение в новом чате, Code Mode выключен. Стандартный интерфейс сохранён. Локальный адрес не доказывает автономность всей сетевой активности.
+
+**Контрольный PDF:** скачано 89 983 байта, git hash-object совпал `047beea0cdb9388c15ae7dd98fa7456f47065911` (16:33). Оператор в 16:52 сообщил успешное однократное преобразование, `from_cache: false`, `document_key: 57a25c2c0d8c63d79d41319750d85cb5`, затем экспорт Markdown. В 16:56 повторно предоставил полный текст экспорта; исходный протокол всей конвертации не выгружен. Сверка с [эталоном предыдущего теста PDF Reader](evidence/practical-20261222/README.md).
+
+| Контроль | PDF Reader 0.1.1 (лаборатория) | Docling MCP 3.5.1 + EasyOCR (Windows, сообщение оператора) |
+|---|---|---|
+| Текстовый лист | 5/5 маркеров | PASS: все контрольные значения: 120 м²; 2400 м³/ч; 18,5 м; Ø100 мм и русский текст |
+| Таблица | 7/7 текстовых маркеров, но колоночная группировка без строк | PASS: 4 столбца, 2 строки; Воздуховод / Ø250 мм / 18 м; Решётка / 300×200 / 5 шт.; прямой доступ к отдельным ячейкам через якоря по отчёту оператора не сработал |
+| Скан | 0/3 маркеров | PARTIAL 2/3: +3,450 и 160 мм совпали, `РАСТР-73` распознан как `РАСТР-7З` (буква вместо цифры) |
+| Векторный план | 5/5 текстовых подписей, геометрия не извлечена | FAIL Markdown: 0/5 подписей, лист представлен только placeholder изображения |
+| Произвольный рабочий комплект, автономность, геометрия | Не доказаны | Не доказаны |
+
+**Независимый контроль четвёртой страницы через карточку инструмента Goose:** в 17:09 `export_docling_document_to_markdown(document_key="57a25c2c0d8c63d79d41319750d85cb5", page_no=4, max_size=10000)` вернул ровно `{"document_key":"57a25c2c0d8c63d79d41319750d85cb5","markdown":"<!-- image -->"}`. Снимок раскрытой карточки оператора визуально проверен. Не пересказ Qwen и не лимит длины: ответ инструмента действительно не содержит подписей. В других форматах/режимах Docling распознавание чертежа не проверялось; в 3.5.1 штатный экспорт поддерживает page_no и max_size ([код](https://github.com/docling-project/docling-mcp/blob/v3.5.1/docling_mcp/tools/generation.py)). 
+
+**Оценка:** оставить Docling для текстовых документов, спецификаций и OCR с обязательной проверкой чисел/букв. Для векторных чертежей сохранить отдельное извлечение текста из PDF и механизмы работы с геометрией (PyMuPDF или CAD/IFC; PDF Reader как вспомогательный инструмент). Docling не заменяет инженерную экспертизу, чертёжный анализ или проверку норм. Это один синтетический четырёхстраничный образец, не статистика качества на проектной документации. Официальное приложение Goose, main и рабочие документы не изменялись. Полная автономность и отсутствие исходящих запросов не проверены.
 
 ## Итоговая рабочая конфигурация расширений (23.12.2026)
 
@@ -247,7 +272,7 @@ uvx --python 3.12 --with easyocr --from docling-mcp[local]==3.5.1 docling-mcp-se
 | DCH AutoCAD 2023 | STDIO | Установленный bridge 0.1.0; см. [пилот и ограничения](evidence/autocad/README.md) | PARTIAL предыдущие испытания, универсальное проектирование не доказано |
 | Code Mode | встроенное | Временно выключен в контрольных чатах, остальные штатные возможности сохранены | Циклы также наблюдались без него; не считать причиной доказанно |
 | PDF Reader | STDIO | Отключён | Непригоден как основной инструмент для сканов/таблиц по предыдущему испытанию |
-| Docling Local | STDIO | 3.5.1, Python 3.12, EasyOCR ru,en; локальный режим; десять переменных см. DOCLING-LIVE-01 | PARTIAL установка/настройка подтверждены оператором, конверсия предстоит |
+| Docling Local HTTP | Streamable HTTP | 3.5.1 + Python 3.12 + EasyOCR ru,en; `http://127.0.0.1:5188/mcp`, старт сервера и env см. DOCLING-LIVE-02; STDIO выключен | PASS конверсия, текст и таблица; PARTIAL OCR, FAIL подписи чертежа в Markdown |
 | Supabase MCP | не используется | Не подключать по текущему решению владельца | N/A |
 
 Включать подходящие инструменты для конкретного задания, не удаляя оригинальную функциональность Goose. Токены, приватные данные и исходные рабочие документы не публиковать. Основная ветка репозитория и рабочий сайт не менялись.
