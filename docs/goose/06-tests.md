@@ -260,6 +260,29 @@ $env:UV_CACHE_DIR='D:\Projects\Docling-Lab\uv-cache'; $env:UV_PYTHON_INSTALL_DIR
 
 **Оценка:** оставить Docling для текстовых документов, спецификаций и OCR с обязательной проверкой чисел/букв. Для векторных чертежей сохранить отдельное извлечение текста из PDF и механизмы работы с геометрией (PyMuPDF или CAD/IFC; PDF Reader как вспомогательный инструмент). Docling не заменяет инженерную экспертизу, чертёжный анализ или проверку норм. Это один синтетический четырёхстраничный образец, не статистика качества на проектной документации. Официальное приложение Goose, main и рабочие документы не изменялись. Полная автономность и отсутствие исходящих запросов не проверены.
 
+### CDP-LIVE-01 — Chrome DevTools на рабочем ПК, dchai.ru (23.12.2026)
+
+Цель: дополнить живые тесты адаптивности Playwright проверкой console/network на публичной главной странице. Предложенная конфигурация стандартного расширения Goose (STDIO, новый чат, только Chrome DevTools, Code Mode выключен):
+```text
+npx -y chrome-devtools-mcp@1.17.0 --isolated --no-usage-statistics --no-performance-crux
+```
+[Первичный источник](https://github.com/ChromeDevTools/chrome-devtools-mcp). Параметры изоляции и отказа от статистики/CrUX ранее подтверждены на лабораторном стенде; установленная версия процесса/сохранённые параметры Windows отдельно не сняты.
+
+**PASS по отчёту оператора в 17:19:** открытие https://dchai.ru/, заголовок «Бесплатное обучение искусственному интеллекту — AI Research DCH School»; 26 наблюдаемых GET, 26 HTTP 200, 0 неуспешных запросов, 0 ошибок/предупреждений консоли. Сырой журнал и снимок карточки инструмента не приложены, поэтому это операторский результат с живой Qwen, не новый независимый прогон Dot. Ранее независимо зафиксировано 25/25 HTTP 200 на другом стенде.
+
+| Группа | Наблюдавшиеся ресурсы |
+|---|---|
+| Страница | / |
+| Стили | main.css, home-planet-orbits.css, account.css, theme-system.css, lesson-visual-palette.css, code-blocks.css |
+| Скрипты | main.js, supabase-config.js, account-ui.js, language-switcher.js, home-knowledge-map.js, theme-system.js, code-blocks.js |
+| Изображения/иконки | site-brand-icon.jpg, titanium-v3 PNG (точный путь в отчёте сокращён), planet-track-a/b/c.svg, favicon.svg |
+| Шрифты | 1 CSS Google Fonts и 3 файла WOFF2 (DM Sans, Manrope) |
+| Данные | data/catalog/catalog-v3.json, accounts/session/ |
+
+Все перечисленные ресурсы в отчёте имеют HTTP 200. Ответ 200 на неавторизованный запрос accounts/session/ сам по себе не подтверждает утечку или безопасность; содержание ответа и авторизацию в этом испытании не оценивали. Наличие файла supabase-config.js не доказывает использование Supabase как действующего backend. HTTPS и чистая консоль одного прогона не являются доказательством безопасности или корректности всех сценариев. Google Fonts — внешняя зависимость; пригодность при их блокировке не проверялась. Дефекты горизонтального переполнения 390/800 из Playwright остаются открытыми. Рабочий сайт не менялся.
+
+**Рекомендация:** оставить Chrome DevTools для диагностики console/network/performance, Playwright для сценариев и адаптивности. Рекомендуемое отдельное испытание: воспроизвести ошибки кабинета и производительность без входа в реальные аккаунты или изменения сайта.
+
 ## Итоговая рабочая конфигурация расширений (23.12.2026)
 
 | Расширение | Тип | Команда / настройки | Статус живого испытания |
@@ -268,7 +291,7 @@ $env:UV_CACHE_DIR='D:\Projects\Docling-Lab\uv-cache'; $env:UV_PYTHON_INSTALL_DIR
 | Playwright | STDIO | `npx -y @playwright/mcp@latest --isolated`; отдельный профиль | PASS по отчётам оператора, 390/800; устранён конфликт профилей |
 | Repomix | STDIO | `npx -y repomix --mcp`; remote pack, выбор includePatterns, compress и формата | PASS упаковка/сжатие и содержательный поиск; версия Windows отдельно не снята |
 | Excalidraw Local | STDIO | `node D:\Projects\Excalidraw-MCP\dist\index.js --stdio`; build 0.3.2 от 157aa23, timeout 300 | PASS схема, правка, локальный файл и открытие/PNG/SVG через отдельный локальный Excalidraw; штатного экспорта в Goose нет |
-| Chrome DevTools | STDIO | `npx -y chrome-devtools-mcp@latest`; лабораторно проверен pinned 1.17.0 с изоляцией и выключенной статистикой | PASS лаборатория; Windows/Qwen отдельно не проверены |
+| Chrome DevTools | STDIO | `npx -y chrome-devtools-mcp@1.17.0 --isolated --no-usage-statistics --no-performance-crux` (рекомендованная конфигурация) | PASS лаборатория и живой отчёт Windows/Qwen: 26/26 HTTP 200; версия процесса отдельно не снята |
 | DCH AutoCAD 2023 | STDIO | Установленный bridge 0.1.0; см. [пилот и ограничения](evidence/autocad/README.md) | PARTIAL предыдущие испытания, универсальное проектирование не доказано |
 | Code Mode | встроенное | Временно выключен в контрольных чатах, остальные штатные возможности сохранены | Циклы также наблюдались без него; не считать причиной доказанно |
 | PDF Reader | STDIO | Отключён | Непригоден как основной инструмент для сканов/таблиц по предыдущему испытанию |
