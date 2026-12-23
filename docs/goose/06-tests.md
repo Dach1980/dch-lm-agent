@@ -195,6 +195,46 @@ docker run --rm -d --name dch-excalidraw-lab -p 127.0.0.1:5187:80 excalidraw/exc
 
 Рекомендация: PNG 2×/3× для отчётов и вставок на слайды, SVG для масштабируемых схем веб-уроков. Рабочий процесс: Goose + Excalidraw Local → проверка и ручная правка → локальный checkpoint → отдельный .excalidraw → локальный веб-редактор → PNG/SVG. Это **не** штатный экспорт внутри Goose; вызов облачного Open in Excalidraw не применялся. Полная автономность сети и документы с вложенными изображениями отдельно не проверены. Оригинальные скриншоты с интерфейсом пользователя не публикуются.
 
+### DOCLING-LIVE-01 — установка и заполнение параметров Goose (23.12.2026)
+
+Цель: сравнить с испытанием PDF Reader на том же [четырёхстраничном синтетическом PDF](https://github.com/Dach1980/dch-lm-agent/blob/c3f7d25f23fe0104cce352efabbfa54b82b0ea3e/docs/goose/evidence/practical-20261222/pdf/synthetic-project.pdf), blob `047beea0cdb9388c15ae7dd98fa7456f47065911`. Проверить текст на русском, таблицу, растровый скан, подписи на чертеже, не смешивая извлечение текста с распознаванием геометрии.
+
+Рабочий ПК: uvx.exe найден, tesseract в PATH не обнаружен; свободно C: 144,9 GB, D: 658,8 GB (вывод PowerShell оператора). Выбрано отдельное дерево `D:\Projects\Docling-Lab`, без смены глобальных настроек.
+
+**Установка в PowerShell одной командой:**
+```powershell
+$env:UV_CACHE_DIR='D:\Projects\Docling-Lab\uv-cache'; $env:UV_PYTHON_INSTALL_DIR='D:\Projects\Docling-Lab\python'; $env:HF_HOME='D:\Projects\Docling-Lab\huggingface'; $env:EASYOCR_MODULE_PATH='D:\Projects\Docling-Lab\easyocr'; uvx --python 3.12 --with easyocr --from "docling-mcp[local]==3.5.1" docling-mcp-server --help
+```
+PASS: 16:21 оператор получил Installed 128 packages in 8.79s и справку docling-mcp-server с STDIO. Время относится только к сообщённой стадии установки, не ко всему скачиванию или OCR.
+
+**Goose → Settings → Extensions → Add custom extension:**
+- Name: `Docling Local`.
+- Type: Standard IO.
+- Timeout: рекомендовано 900 секунд, если доступно; точное сохранённое значение ещё не снято.
+- Command:
+```text
+uvx --python 3.12 --with easyocr --from docling-mcp[local]==3.5.1 docling-mcp-server --transport stdio
+```
+
+Переменные окружения: **в интерфейсе Goose вводить имя и значение в разные поля, без знака `=`; после каждой пары нажимать «Добавить»**.
+
+| Поле «Имя» | Поле «Значение» |
+|---|---|
+| DOCLING_MCP_CONVERSION_MODE | local |
+| DOCLING_MCP_DO_OCR | true |
+| DOCLING_MCP_OCR_ENGINE | easyocr |
+| DOCLING_MCP_OCR_LANG | ru,en |
+| DOCLING_MCP_DO_TABLE_STRUCTURE | true |
+| CUDA_VISIBLE_DEVICES | -1 |
+| UV_CACHE_DIR | D:\Projects\Docling-Lab\uv-cache |
+| UV_PYTHON_INSTALL_DIR | D:\Projects\Docling-Lab\python |
+| HF_HOME | D:\Projects\Docling-Lab\huggingface |
+| EASYOCR_MODULE_PATH | D:\Projects\Docling-Lab\easyocr |
+
+В 16:25 оператор сообщил, что параметры заполнены. Обнаружение MCP-инструментов и реальная конверсия не подтверждены. Первый запуск может загружать веса; CPU-настройка предназначена для сохранения VRAM Qwen, фактическое размещение вычислений не измерено. Локальный режим не означает проверенную автономность. Тестировать только синтетический PDF.
+
+Первичные источники: [Docling MCP 3.5.1 README](https://github.com/docling-project/docling-mcp/blob/v3.5.1/README.md), [зависимости](https://github.com/docling-project/docling-mcp/blob/v3.5.1/pyproject.toml), [uv cache](https://docs.astral.sh/uv/concepts/cache/), [uv storage](https://docs.astral.sh/uv/reference/storage/), [EasyOCR config](https://github.com/JaidedAI/EasyOCR/blob/master/easyocr/config.py). По умолчанию Docling MCP использует remote, поэтому `DOCLING_MCP_CONVERSION_MODE=local` обязателен.
+
 ## Итоговая рабочая конфигурация расширений (23.12.2026)
 
 | Расширение | Тип | Команда / настройки | Статус живого испытания |
@@ -207,7 +247,7 @@ docker run --rm -d --name dch-excalidraw-lab -p 127.0.0.1:5187:80 excalidraw/exc
 | DCH AutoCAD 2023 | STDIO | Установленный bridge 0.1.0; см. [пилот и ограничения](evidence/autocad/README.md) | PARTIAL предыдущие испытания, универсальное проектирование не доказано |
 | Code Mode | встроенное | Временно выключен в контрольных чатах, остальные штатные возможности сохранены | Циклы также наблюдались без него; не считать причиной доказанно |
 | PDF Reader | STDIO | Отключён | Непригоден как основной инструмент для сканов/таблиц по предыдущему испытанию |
-| Docling | внешний STDIO, кандидат | Локальный режим требует отдельной установки/проверки | NOT TESTED в Goose/Windows |
+| Docling Local | STDIO | 3.5.1, Python 3.12, EasyOCR ru,en; локальный режим; десять переменных см. DOCLING-LIVE-01 | PARTIAL установка/настройка подтверждены оператором, конверсия предстоит |
 | Supabase MCP | не используется | Не подключать по текущему решению владельца | N/A |
 
 Включать подходящие инструменты для конкретного задания, не удаляя оригинальную функциональность Goose. Токены, приватные данные и исходные рабочие документы не публиковать. Основная ветка репозитория и рабочий сайт не менялись.
