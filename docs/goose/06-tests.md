@@ -297,6 +297,25 @@ npx -y chrome-devtools-mcp@1.17.0 --isolated --no-usage-statistics --no-performa
 
 Следующий контроль B: те же модель, репозиторий, файл, коммит, цель и новый чат; Code Mode ON, с явной инструкцией обнаружить инструмент get_file_contents и вызвать ровно один раз через tools.call, без fetch/curl. Это проверка корректного маршрута, не строго одинаковый prompt: добавлена инструкционная поправка. Сравнение числа видимых вызовов и UI-контекста ориентировочное; универсальную экономию токенов по одному файлу не утверждать.
 
+### CODE-LIVE-03 — ветвь B, Code Mode ON с корректным tools.call (24.12.2026)
+
+**FAIL:** в 09:05 оператор показал не менее четырёх повторных карточек Execute Javascript. В раскрытой карточке использован ровно нужный инструмент `tools.call("githublocal__get_file_contents", {owner:"Dach1980", repo:"dch-lm-agent", path:"src/main/llm.ts", sha:"0ee31406fd268ed530984af8cf6c4b34746ff5c3"})`. Вывод диагностического JavaScript:
+```text
+typeof: string
+length: 81
+first 500: successfully downloaded text file (SHA: ec9553528baf4bc5e0279389ac1b25852d383be8)
+```
+SHA совпадает с [эталонным файлом](https://github.com/Dach1980/dch-lm-agent/blob/0ee31406fd268ed530984af8cf6c4b34746ff5c3/src/main/llm.ts#L59-L62). Тем не менее строка результата не содержит ни одной строки запрошенного исходника. Снимок подтверждает результат именно tools.call, а не произвольного fetch. Финальная корректная цитата не получена, UI 6,2k/128k, два расширения. Точное полное число вызовов не установлено.
+
+**Причина отсутствия текста в ветви B подтверждается исходниками:** в установленной версии GitHub MCP v2.4.2 [repositories.go:1188–1197](https://github.com/github/github-mcp-server/blob/v2.4.2/pkg/github/repositories.go#L1188-L1197) помещает текст файла в ResourceContents, возвращая отдельно строку успеха; [NewToolResultResource](https://github.com/github/github-mcp-server/blob/v2.4.2/pkg/utils/result.go) формирует два блока TextContent и EmbeddedResource. [Goose Code Mode](https://goose-docs.ai/docs/guides/managing-tools/code-mode/) ограничивает доступ скрипта текстовыми результатами, что согласуется с полученными 81 символом. Это вывод из сопоставления живого вывода и первичных исходников; полный необработанный MCP wire-ответ на ПК отдельно не захватывался. Причина повторов модели после неполного результата и других циклов не установлена.
+
+| Вариант | Результат | Показание UI |
+|---|---|---|
+| A: Code Mode OFF | PASS, один прямой Get File Contents, точный исходник | 11k/128k |
+| B: Code Mode ON, явный tools.call | FAIL, не менее 4 повторов, только сообщение SHA, тела файла нет | 6,2k/128k |
+
+Меньшее число в UI у неуспешной ветви не означает экономию при выполнении эквивалентной задачи. Промпты различались инструкцией маршрута, токены LM Studio не измерялись. **Для текущего GitHub MCP и Qwen использовать прямые вызовы без Code Mode.** Для больших репозиториев ранее успешно испытан Repomix. Code Mode с инструментами, выдающими обычный текст, не признан непригодным в целом; отдельное сравнение возможно. Не менять ядро Goose и не ослаблять ограничения JavaScript. Исходные репозитории и пользовательские данные не изменялись.
+
 ## Итоговая рабочая конфигурация расширений (23.12.2026)
 
 | Расширение | Тип | Команда / настройки | Статус живого испытания |
@@ -307,7 +326,7 @@ npx -y chrome-devtools-mcp@1.17.0 --isolated --no-usage-statistics --no-performa
 | Excalidraw Local | STDIO | `node D:\Projects\Excalidraw-MCP\dist\index.js --stdio`; build 0.3.2 от 157aa23, timeout 300 | PASS схема, правка, локальный файл и открытие/PNG/SVG через отдельный локальный Excalidraw; штатного экспорта в Goose нет |
 | Chrome DevTools | STDIO | `npx -y chrome-devtools-mcp@1.17.0 --isolated --no-usage-statistics --no-performance-crux` (рекомендованная конфигурация) | PASS лаборатория и живой отчёт Windows/Qwen: 26/26 HTTP 200; версия процесса отдельно не снята |
 | DCH AutoCAD 2023 | STDIO | Установленный bridge 0.1.0; см. [пилот и ограничения](evidence/autocad/README.md) | PARTIAL предыдущие испытания, универсальное проектирование не доказано |
-| Code Mode | встроенное | Временно выключен в контрольных чатах, остальные штатные возможности сохранены | Циклы также наблюдались без него; не считать причиной доказанно |
+| Code Mode | встроенное | Для GitHub get_file_contents выключить; другие сценарии оценивать отдельно | OFF PASS; ON FAIL: fetch недоступен, tools.call теряет EmbeddedResource (CODE-LIVE-01–03) |
 | PDF Reader | STDIO | Отключён | Непригоден как основной инструмент для сканов/таблиц по предыдущему испытанию |
 | Docling Local HTTP | Streamable HTTP | 3.5.1 + Python 3.12 + EasyOCR ru,en; `http://127.0.0.1:5188/mcp`, старт сервера и env см. DOCLING-LIVE-02; STDIO выключен | PASS конверсия, текст и таблица; PARTIAL OCR, FAIL подписи чертежа в Markdown |
 | Supabase MCP | не используется | Не подключать по текущему решению владельца | N/A |
