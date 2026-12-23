@@ -3,7 +3,7 @@ Skill описывает *как* выполнить задачу; MCP выпо�
 
 | Проект | Разбор | Статус |
 |---|---|---|
-| [DCH — инженерная экспертиза](skills/dch-engineering-review/SKILL.md) | Проверка комплектности и согласованности ПД/РД, доказательные цитаты, неопределённость, без записи | Goose CLI 1.63 обнаруживает; Windows и Qwen не приняты |
+| [DCH — инженерная экспертиза](skills/dch-engineering-review/SKILL.md) | Проверка комплектности и согласованности ПД/РД, доказательные цитаты, неопределённость, без записи | PASS обнаружение и загрузка в Windows Goose, 3/3 учебных замечаний в паре с Recipe ([испытание](06-tests.md)); реальная ПД/РД не проверена |
 | [AutoCAD-Skill](https://github.com/salahkhafaga1/AutoCAD-Skill) | MIT, методика уточнить → спланировать → выполнить → перечитать → проверить → исправить; проектная память, workflows, schemas, tool_contracts | Авторские mock-тесты и 33 инструмента; live AutoCAD у автора pending по изученному README; проект ориентирован на OpenCode и другой MCP. Не наш протестированный DCH MCP |
 | [BIM Skills](https://github.com/chuongmep/bim-skills) | MIT, AutoCAD/Revit/Bonsai/IFC/BCF/IDS, QA/QC и таблицы; часть требует конкретных сервисов | изучены, не проверены |
 | [Anthropic Skills](https://github.com/anthropics/skills) | PDF/DOCX/XLSX/PPTX; проверить LICENSE и зависимости каждого используемого навыка | кандидаты, не установлены |
