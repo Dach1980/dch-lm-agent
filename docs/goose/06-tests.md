@@ -352,6 +352,29 @@ $d="$env:USERPROFILE\.agents\skills\dch-engineering-review"; New-Item -ItemType 
 
 **Результат:** 3/3 эталонных несоответствий (учебный комплект), все входы неизменны. Навык и рецепт рекомендованы для дальнейших испытаний на синтетических текстовых документах. Это не заключение ГИПа и не доказательство работоспособности на полноразмерных сканах, чертежах или нормативных текстах. Рекомендация по следующей редакции — улучшить формат таблицы, отдельно проверять включение Developer и не ограничивать штатный Goose. Исходный SKILL/YAML не изменялись. Снимки пользователя с личными данными/историей не публикуются.
 
+### RECIPE-LIVE-02 — готовый Code Complexity Analyzer (24.12.2026)
+
+Исследован официальный архивный [Technical Debt Tracker](https://github.com/aaif-goose/goose/blob/583482f0b93dd7f33972eade5d6daf3cacda57dc/documentation/src/pages/recipes/data/recipes/technical-debt-tracker.yaml), содержащий 5 подрецептов: complexity, test coverage, documentation, dependency, duplication. Все пять YAML доступны по закреплённому коммиту; полный родительский workflow не запускался. Для ограниченного контекста выбран только [оригинальный complexity-analysis.yaml](https://github.com/aaif-goose/goose/blob/583482f0b93dd7f33972eade5d6daf3cacda57dc/documentation/src/pages/recipes/data/recipes/subrecipes/complexity-analysis.yaml). Его инструкция требует CC > 15, Critical > 2× threshold, High > 1,5×, Medium > threshold. Пользоваться им без изменений исходника; не устанавливать анализаторы или запускать неизвестные команды.
+
+Подготовка отдельной рабочей копии (Windows, 09:55; checkout detached подтверждён оператором):
+```powershell
+git clone --filter=blob:none --no-checkout https://github.com/Dach1980/dch-lm-agent.git D:\Projects\Goose-TechDebt-Lab; if ($LASTEXITCODE -eq 0) { git -C D:\Projects\Goose-TechDebt-Lab checkout --detach 0ee31406fd268ed530984af8cf6c4b34746ff5c3 }
+$d='D:\Projects\Goose-TechDebt-Recipes'; New-Item -ItemType Directory -Force $d | Out-Null; curl.exe -fL 'https://raw.githubusercontent.com/aaif-goose/goose/583482f0b93dd7f33972eade5d6daf3cacda57dc/documentation/src/pages/recipes/data/recipes/subrecipes/complexity-analysis.yaml' -o "$d\complexity-analysis.yaml"
+```
+Импорт YAML в Goose, repository_path = D:\Projects\Goose-TechDebt-Lab\src\main, complexity_threshold = 15, Developer включён, Code Mode выключен (предписанная конфигурация; сырой журнал не приложен). Отчёт предоставлен оператором в 10:04. В 10:08 локальный `git ls-files src/main` показал 15 файлов, из них 11 исходных и 4 тестовых: danger.test.ts, launch.test.ts, paths.test.ts, wslpaths.test.ts; `git status --porcelain` пуст. Контроль чистоты tracked/untracked рабочего дерева PASS, не доказательство отсутствия всех внешних действий.
+
+| Проверка | Отчёт Goose | Независимая сверка |
+|---|---|---|
+| Число файлов | 15, 10 исходных + 5 тестовых | PARTIAL: 15 верно, разбивка 11+4 |
+| Сильные кандидаты | runTool, streamChat | PASS локализация: [tools.ts:45–83](https://github.com/Dach1980/dch-lm-agent/blob/0ee31406fd268ed530984af8cf6c4b34746ff5c3/src/main/tools.ts#L45-L83), [llm.ts:36–74](https://github.com/Dach1980/dch-lm-agent/blob/0ee31406fd268ed530984af8cf6c4b34746ff5c3/src/main/llm.ts#L36-L74), обе по 6 параметров; действительно ветвления, операции и обработка SSE. |
+| Классификация | ~22 и ~18 CRITICAL | FAIL: по собственным правилам рецепта обе оценки Medium, Critical >30, High >22,5. |
+| IPC | ~16, High (агрегат, lines 45–107) | FAIL: [несколько отдельных callback](https://github.com/Dach1980/dch-lm-agent/blob/0ee31406fd268ed530984af8cf6c4b34746ff5c3/src/main/index.ts#L45-L107), не одна функция; даже 16 не High. |
+| runShell/readAttachment | ~12/~8 Medium | FAIL критерий >15, оба ниже порога. [shells.ts:38–59](https://github.com/Dach1980/dch-lm-agent/blob/0ee31406fd268ed530984af8cf6c4b34746ff5c3/src/main/shells.ts#L38-L59), [explorer.ts:32–46](https://github.com/Dach1980/dch-lm-agent/blob/0ee31406fd268ed530984af8cf6c4b34746ff5c3/src/main/explorer.ts#L32-L46). |
+| Количественные метрики | 42 функции, среднее ~4,2, max ~22 | NOT VERIFIED: алгоритм/AST/полный расчёт отсутствуют; приближённые значения не использовать как измеренные CC. |
+| Рекомендации | декомпозиция, SSE parsing, стратегии | PARTIAL: пригодны как направления; пример readAttachment по st.size > 0 ошибочно использует размер вместо признака binary (в исходнике проверяется buf.includes(0)), нельзя копировать как готовое исправление. |
+
+**Вердикт:** PARTIAL обзор реальных участков кода, FAIL воспроизводимое измерение и применение собственных порогов. Это подсказки для инженера, не отчёт статического анализатора. Для количественного техдолга нужны детерминированные AST/coverage/duplication инструменты и независимая валидация, иначе не присваивать категории и не заявлять проценты. Исторический исходник не является текущим ядром Goose. Код и рабочие репозитории не изменялись. Полный Technical Debt Tracker и остальные подрецепты — NOT TESTED.
+
 ## Итоговая рабочая конфигурация расширений (23.12.2026)
 
 | Расширение | Тип | Команда / настройки | Статус живого испытания |
